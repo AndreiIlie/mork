@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+// A stand-in for Claude in the container demo: no model, no login, no network. It speaks Claude's stream format.
+// Its input holds lines `@demo <seat> <step> {"run", "records", "gap", "hold", "message", "outcome"}`, each done once.
+'use strict'
+const fs = require('fs')
+const path = require('path')
+const { spawnSync } = require('child_process')
+
+const args = process.argv.slice(2)
+const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const session = option('--session-id') ?? option('--resume')
+const seat = (process.env.MORK_AGENT ?? '').split('/').pop()
+const home = path.join(process.env.HOME, 'demo')
+const seen = path.join(home, 'steps')
+fs.mkdirSync(seen, { recursive: true })
+
+const log = (event, more = {}) =>
+  fs.appendFileSync(path.join(home, 'log'), JSON.stringify({ event, pid: process.pid, at: Date.now(), ...more }) + '\n')
+const out = (line) => fs.writeSync(1, JSON.stringify({ session_id: session, ...line }) + '\n')
+const say = (text) =>
+  out({
+    type: 'assistant',
+    parent_tool_use_id: null,
+    message: {
+      id: `m${process.hrtime.bigint()}`,
+      model: 'stand-in',
+      role: 'assistant',
+      content: [{ type: 'text', text }],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  })
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+
+// The smallest value the reply's schema allows.
+function smallest(s) {
+  if (s.anyOf) return s.anyOf.some((x) => x.type === 'null') ? null : smallest(s.anyOf[0])
+  if (s.enum) return s.enum[0]
+  const type = Array.isArray(s.type) ? s.type[0] : s.type
+  if (type === 'object') return Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, v]) => [k, smallest(v)]))
+  return { array: [], string: '', integer: 0, number: 0, boolean: false }[type] ?? null
+}
+
+const steps = []
+function take(text) {
+  for (const [, name, spec] of [...text.matchAll(/^\s*@demo (\S+) (\S+) (\{.*\})\s*$/gm)]
+    .filter((m) => m[1] === seat)
+    .map((m) => [m[0], m[2], m[3]])) {
+    const mark = path.join(seen, name)
+    if (fs.existsSync(mark)) continue
+    fs.writeFileSync(mark, '')
+    steps.push({ name, ...JSON.parse(spec) })
+  }
+}
+
+let begun
+const first = new Promise((done) => (begun = done))
+let ended
+const closed = new Promise((done) => (ended = done))
+let over = false
+require('readline')
+  .createInterface({ input: process.stdin })
+  .on('line', (line) => {
+    const { uuid, message } = JSON.parse(line)
+    log('input', { delivered: Boolean(uuid), length: line.length })
+    if (over) return
+    take(typeof message.content === 'string' ? message.content : message.content.map((c) => c.text ?? '').join('\n'))
+    if (uuid) out({ type: 'command_lifecycle', command_uuid: uuid, state: 'started' })
+    begun()
+  })
+  .on('close', () => ended())
+
+async function perform(step) {
+  log('step', { step: step.name })
+  for (const command of step.run ?? []) {
+    const r = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' })
+    log('ran', { step: step.name, code: r.status, out: (r.stdout + r.stderr).slice(-3000) })
+  }
+  const from = Date.now()
+  for (let i = 0; i < (step.records ?? 0); i++) {
+    say(`${step.name} ${i}`)
+    if (step.gap) await sleep(step.gap)
+  }
+  if (step.records) log('wrote', { step: step.name, from })
+  if (step.hold) await sleep(step.hold * 1000)
+}
+
+async function main() {
+  log('launch', { parent: process.ppid, resumed: args.includes('--resume') })
+  process.on('SIGTERM', () => {
+    log('term')
+    process.exit(143)
+  })
+  await first
+  out({ type: 'system', subtype: 'init', model: 'stand-in', tools: [], cwd: process.cwd() })
+  let last = {}
+  while (steps.length) {
+    last = steps.shift()
+    await perform(last)
+  }
+  over = true
+  const schema = JSON.parse(option('--json-schema'))
+  const reply = smallest(schema)
+  const outcomes = schema.properties.outcome.enum
+  reply.outcome = last.outcome ?? (outcomes.includes('reported') ? 'reported' : outcomes[0])
+  Object.assign(reply.hand, { color: 'green', headline: 'Stand-in turn', message: last.message ?? 'Nothing more to do.' })
+  log('done', { step: last.name ?? null })
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'ok',
+    structured_output: reply,
+    total_cost_usd: 0,
+    usage: { input_tokens: 1, output_tokens: 1 },
+  })
+  await Promise.race([closed, sleep(20000)])
+  process.exit(0)
+}
+main()

@@ -1,0 +1,94 @@
+# Seats in Docker containers: the disposable run
+
+In a project with `[projects.<name>.container]`, each seat of a report card runs in a rootless Docker container of its own.
+The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
+This page is about trying it: one script runs the whole path on a host you can throw away, with a stand-in for Claude.
+
+## What the host needs
+
+- Linux with cgroup 2 and systemd, and a user of its own that runs everything below.
+- Rootless Docker for that user, on the systemd cgroup driver: `docker info` lists `name=rootless`, cgroup version 2 and driver `systemd`.
+- Lingering for that user (`loginctl enable-linger <user>`), or a login that stays open.
+- `agents.slice` with the shared limit:
+
+  ```sh
+  mkdir -p ~/.config/systemd/user
+  printf '[Slice]\nMemoryHigh=16G\n' > ~/.config/systemd/user/agents.slice
+  systemctl --user daemon-reload
+  ```
+
+- `git`, `python3` and a `bwrap` that can make a user namespace.
+  Mork makes the card's clone in one on the host.
+- An image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`, already pulled: `docker pull node:24-bookworm-slim`.
+- A `mork` binary, built from a commit on that host or on one with the same or an older glibc.
+
+The script checks these first, and stops with a remedy when one is missing.
+It changes none of them and never pulls an image.
+
+## The run
+
+```sh
+cargo build --release -p mork-app
+MORK_BIN=target/release/mork DEMO_RESTART_DOCKER=1 docs/container-agents-demo.sh
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MORK_BIN` | `mork` | The build to try |
+| `BASE_IMAGE` | `node:24-bookworm-slim` | The local image the stand-in is added to |
+| `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
+| `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
+
+It takes a few minutes.
+Each check prints `PASS` or `FAIL` with what it saw, and the last line counts passed, failed and skipped.
+The exit code is 1 when a check failed.
+
+**What runs.**
+A real Mork, with its own home, configuration, board, repository and placeholder login in `/tmp/mork-demo.*`.
+It starts one report card, whose foreman spawns a researcher.
+`claude` in their containers is [a small Node program](container-agents-demo/claude) that speaks Claude's stream format and does what `@demo` lines in its messages say.
+[run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, kills parts of the setup, and compares what Mork saved.
+
+**What it leaves alone.**
+It ends only processes and removes only containers of its own folder.
+No provider is contacted: the containers have no network, and Mork finds no CLI on the host.
+
+At the end its containers, processes and image are gone.
+After a failure the folder stays, with Mork's log, its state, and each container's files under `left/`.
+
+## What has been shown, and where
+
+**In the build sandbox** there is no Docker daemon.
+The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
+Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
+
+**On a disposable host** this script runs on real rootless Docker.
+That run hasn't been made yet.
+
+| Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
+|---|---|---|
+| Two seats, each with its own container, files and Mini-Mork | shown | not run yet |
+| Both containers under one `agents.slice` limited to 16 GiB | only that Mork checks it | not run yet |
+| No limit of a container's own | no | not run yet |
+| Read-only mounts, no network, no host files or sockets inside | only what Mork asks Docker for | not run yet |
+| Requests by root and by the image's user count as the container's seat | one user only | not run yet |
+| A host process is refused on a seat's socket | shown | not run yet |
+| A full card, a look-back and a researcher's `spawn` are refused | shown | not run yet |
+| One request ID in two seats, a lost reply, a changed body | shown | not run yet |
+| A check outlives its turn and a reload, and wakes its seat once | shown | not run yet |
+| Two seats writing at the same time, each record once | shown | not run yet |
+| A reload to another build, and the refusal of another protocol | shown | not run yet |
+| Main or a Mini-Mork killed during a turn: one launch, each record once | shown | not run yet |
+| Docker starts one process ID only once | no | not run yet |
+| A killed holder, a stopped container: the turn is lost, and waits for `resume` | shown | not run yet |
+| Docker restarted during a turn | shown, by restarting the stand-in | not run yet |
+| Nothing left after `done` | shown | not run yet |
+| Random kills under load; output waiting at 16 MiB; Docker silent or frozen; each missing prerequisite; crashes at each step of making a container | shown | not in this script |
+
+## What neither shows
+
+- A real Claude, Codex or any account: no login reaches a container yet.
+- The slowdown at 16 GiB: the limit is read, never reached.
+- A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
+- Code of two different versions across a reload: the script's other build is the same program under another commit ID.
+- Full cards, reviews and look-backs, which such a project refuses.

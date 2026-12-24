@@ -229,6 +229,12 @@ Mork checks these before each use and changes none of them:
 - Rootless Docker on cgroup 2 with the systemd driver, at a local `unix://` `DOCKER_HOST` or else at `docker.sock` in `XDG_RUNTIME_DIR`.
   Turn on lingering for its user (`loginctl enable-linger`), so that it outlives a logout.
 - The user's systemd slice `agents.slice` with `MemoryHigh=16G`: all containers share that soft limit, and none has a limit of its own.
+  As that user:
+  ```sh
+  mkdir -p ~/.config/systemd/user
+  printf '[Slice]\nMemoryHigh=16G\n' > ~/.config/systemd/user/agents.slice
+  systemctl --user daemon-reload
+  ```
 - An image with glibc 2.35 or newer and `libgcc_s`, since Mork's own build runs in it.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
@@ -262,6 +268,7 @@ Mork keeps trying, and after 30 seconds to a minute says so once on the card.
 When Docker stopped the container, it is started again to read what was recorded there, and the seat's next turn is told that its scripts ended.
 A reply recorded whole still counts.
 A turn whose end nobody recorded is lost, as when its container stopped or was removed in the middle: that raises a red ask at once, and nothing more of the seat runs until `resume`.
+The ask closes when the seat's next turn begins.
 In a new container the seat begins a new session.
 
 **How it reaches Mork.**
@@ -280,6 +287,8 @@ From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, 
 The container, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container for the operator to remove with `docker rm --force <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
+
+Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker with a stand-in CLI; `docs/container-agents.md` says what it needs, what it shows and what nothing has shown yet.
 
 ### web_port and web_assets
 
