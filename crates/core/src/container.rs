@@ -2,7 +2,7 @@
 //! container, what its Mini-Mork's words change, and its removal once the seat or the run has ended.
 
 use mork_types::action::ActionWhat;
-use mork_types::ask::{AskKind, Color};
+use mork_types::ask::{Ask, AskKind, Color};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::{Recorded, Said};
 use mork_types::state::{Agent, AgentStatus, Fresh, MessageKind, Sender, Settlement};
@@ -79,8 +79,17 @@ pub(crate) fn turn_line(state: &State, a: &Agent, images: usize) -> Option<Strin
     Some(out)
 }
 
-/// A turn begins in the container: what it was told of a restart is said.
+/// A turn begins in the container: what it was told of a restart is said, and an ask about a lost turn is answered.
 pub(crate) fn launched(p: &mut Poster<'_>, a: &Agent) {
+    if !holds(p.state, a) {
+        return;
+    }
+    // Left open, it would swallow the next loss: an open ask isn't raised twice in the same words.
+    let mine = |x: &&Ask| x.open && x.kind == AskKind::Cut && x.agent.as_ref() == Some(&a.key);
+    let lost: Vec<_> = p.all_asks().filter(mine).map(|x| x.id.clone()).collect();
+    for id in lost {
+        asks::close_one(p, id.as_str());
+    }
     if let Some(c) = of_seat(p.state, a).filter(|c| c.restarted).cloned() {
         put(p, Container { restarted: false, ..c });
     }
