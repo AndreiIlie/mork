@@ -146,6 +146,11 @@ impl Conn {
         outcome
     }
 
+    /// Whether a member of the operator group is behind it: another user, who shares no private file with the engine.
+    pub fn is_anothers(&self) -> bool {
+        self.origin == Origin::Operator && self.peer.is_some_and(|p| p.uid != mork_sys::effective_uid())
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.load(Ordering::SeqCst)
     }

@@ -117,6 +117,10 @@ pub enum Command {
         #[serde(skip_serializing_if = "Option::is_none")]
         target: Option<String>,
     },
+    /// The next bytes, in base64, of an image this connection's `say` will name, for a caller of another user than
+    /// the engine's.
+    #[serde(rename = "say.image")]
+    SayImage { image: String, data: String },
     #[serde(rename = "say")]
     Say {
         place: crate::PlaceId,
@@ -370,6 +374,9 @@ pub enum Command {
     TestDone { lease: crate::LeaseId, exit: u64 },
     #[serde(rename = "door")]
     Door { target: String, op: String, params: serde_json::Value },
+    /// A piece of the file an orchestrator's finished `file.get` copied, for a caller of another user than the engine's.
+    #[serde(rename = "door.file")]
+    DoorFile { action: crate::ActionId, offset: u64 },
     #[serde(rename = "door.once")]
     DoorOnce { ask: crate::AskId },
     #[serde(rename = "door.no")]

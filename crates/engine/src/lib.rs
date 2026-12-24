@@ -19,7 +19,7 @@ mod config_checks;
 mod config_edit;
 pub mod doctor;
 pub mod door;
-mod encoding;
+pub mod encoding;
 pub mod files;
 mod forge;
 pub mod git;

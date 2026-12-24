@@ -112,6 +112,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("build", Engine, &[req("commit", Str)]),
     cmd("pin", Engine, &[req("commit", Str)]),
     cmd("reload", Engine, &[opt("target", Str)]),
+    cmd("say.image", Engine, &[req("image", Str), req("data", Str)]),
     cmd(
         "say",
         Messages,
@@ -204,6 +205,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("test.resume", Queue, &[req("lease", Str)]),
     cmd("test.done", Queue, &[req("lease", Str), req("exit", U64)]),
     cmd("door", Engine, &[req("target", Str), req("op", Str), req("params", Object)]),
+    read("door.file", Engine, &[req("action", Str), req("offset", U64)]),
     cmd("door.once", Door, &[req("ask", Str)]),
     cmd("door.no", Door, &[req("ask", Str)]),
     read("door.help", Engine, &[opt("target", Str)]),

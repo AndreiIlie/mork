@@ -1,4 +1,7 @@
-pub(crate) fn base64(data: &[u8]) -> String {
+//! Standard base64, padded.
+
+/// `data` in padded standard base64.
+pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in data.chunks(3) {
@@ -16,7 +19,7 @@ pub(crate) fn base64(data: &[u8]) -> String {
 }
 
 /// The bytes of padded standard base64; none for anything else.
-pub(crate) fn unbase64(text: &str) -> Option<Vec<u8>> {
+pub fn unbase64(text: &str) -> Option<Vec<u8>> {
     let (body, pad) = match text.as_bytes() {
         [body @ .., b'=', b'='] => (body, 2),
         [body @ .., b'='] => (body, 1),

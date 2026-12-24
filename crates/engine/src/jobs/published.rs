@@ -11,7 +11,8 @@ use serde_json::Value;
 /// The folder of a job's published copies, in its job folder, outside every wall.
 pub const FOLDER: &str = "published";
 const MAX_IMAGE_BYTES: u64 = 20 << 20;
-pub(crate) const MAX_TOTAL_BYTES: u64 = 50 << 20;
+/// The most one message's or reply's images hold together.
+pub const MAX_TOTAL_BYTES: u64 = 50 << 20;
 
 /// Replaces reply images with confined, size-bounded copies and returns their paths. On failure, keeps
 /// the refusal reason in the reply and removes the copies it made.
@@ -84,7 +85,8 @@ fn read_in(io: &Path, src: &str, remaining: &mut u64) -> io::Result<(String, Vec
     Ok((name, bytes))
 }
 
-pub(crate) fn read_bounded(file: File, remaining: u64) -> io::Result<Vec<u8>> {
+/// A regular file's bytes, refused above 20 MiB or `remaining`.
+pub fn read_bounded(file: File, remaining: u64) -> io::Result<Vec<u8>> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"));
@@ -97,7 +99,7 @@ pub(crate) fn read_bounded(file: File, remaining: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn check_length(size: u64, remaining: u64) -> io::Result<()> {
+pub(crate) fn check_length(size: u64, remaining: u64) -> io::Result<()> {
     let reason = if size > MAX_IMAGE_BYTES {
         "image exceeds 20 MiB"
     } else if size > remaining {

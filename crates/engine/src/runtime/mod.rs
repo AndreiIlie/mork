@@ -46,6 +46,7 @@ mod snapshot_work;
 mod startup;
 mod suite_logs;
 mod suite_watch;
+mod transfers;
 mod tunnels;
 mod turn_images;
 mod unloaded;
@@ -243,6 +244,7 @@ pub struct Engine {
     pub codex_resets: codex_resets::Poller,
     update_check: update_check::Poller,
     relay: relayed::RelayRt,
+    uploads: transfers::Uploads,
 }
 
 pub enum Input {

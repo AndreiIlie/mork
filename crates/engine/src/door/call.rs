@@ -59,7 +59,7 @@ pub(crate) fn prune<'a>(home: &Home, actions: impl Iterator<Item = &'a Action>, 
             let _ = std::fs::remove_file(entry.path());
         }
     }
-    for entry in old_entries(&home.door().join("files"), before) {
+    for entry in old_entries(&copies(home), before) {
         let name = entry.file_name();
         let busy = name
             .to_str()
@@ -70,7 +70,8 @@ pub(crate) fn prune<'a>(home: &Home, actions: impl Iterator<Item = &'a Action>, 
     }
 }
 
-fn old_entries(dir: &Path, before: i64) -> impl Iterator<Item = DirEntry> {
+/// What `dir` holds that was last changed before `before`, in milliseconds.
+pub fn old_entries(dir: &Path, before: i64) -> impl Iterator<Item = DirEntry> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().filter(move |entry| {
         let modified = || {
             let age = entry.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
@@ -135,7 +136,7 @@ fn into(home: &Home, a: &Action, e: &Envelope) -> Result<Option<String>, ActionF
     let dir = match &call.job {
         Some(job) => turn_io(home, job.as_str())?,
         None if matches!(call.from, Sender::Orchestrator(_)) => {
-            let dir = home.door().join("files");
+            let dir = copies(home);
             match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
                 Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => {
                     return Err(guard(format!("its copies folder can't be made: {err}")));
@@ -151,8 +152,30 @@ fn into(home: &Home, a: &Action, e: &Envelope) -> Result<Option<String>, ActionF
         }
         None => return Err(guard("file.get copies into a turn's io/ folder: ask it from a turn")),
     };
-    let name = path.rsplit('/').next().unwrap_or(path);
-    Ok(Some(dir.join(format!("{}-{name}", a.id)).display().to_string()))
+    Ok(Some(dir.join(copy_name(a, path)).display().to_string()))
+}
+
+fn copies(home: &Home) -> PathBuf {
+    home.door().join("files")
+}
+
+fn copy_name(a: &Action, path: &str) -> String {
+    format!("{}-{}", a.id, path.rsplit('/').next().unwrap_or(path))
+}
+
+/// The copy a finished `file.get` made for the orchestrator `from` outside a turn, or why there is none for it.
+pub fn copy_for(home: &Home, a: Option<&Action>, from: &Sender) -> Result<std::fs::File, String> {
+    let own = a.filter(|a| {
+        a.status == ActionStatus::Done
+            && matches!(from, Sender::Orchestrator(_))
+            && mork_core::door::parts(a).is_some_and(|(call, _)| call.from == *from && call.job.is_none())
+    });
+    let plan = own.and_then(|a| Some((a, of(a).ok()?.0.plan)));
+    let Some((a, Plan::Get { path, .. })) = plan else {
+        return Err("this isn't a finished `file.get` you asked for as this orchestrator, outside a turn".into());
+    };
+    crate::files::regular_file_beneath(&copies(home), Path::new(&copy_name(a, &path)))
+        .map_err(|e| format!("its copy can't be read: {e}"))
 }
 
 // The asking turn's `MORK_IO`, as its spec names it (fac-654): its seat's folder or its job's `io/`, nothing else.

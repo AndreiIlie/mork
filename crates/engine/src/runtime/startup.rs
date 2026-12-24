@@ -253,8 +253,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     t.step("config");
     let access = prepare(&opts, &config)?;
     mork_sys::install_term_flag().map_err(|e| e.to_string())?;
-    let home = opts.home.root().display().to_string();
-    let shared = Shared::new(opts.commit.clone(), opts.dirty, home, access.clone());
+    let shared = Shared::new(opts.commit.clone(), opts.dirty, opts.home.root().display().to_string(), access.clone());
     let (tx, rx) = channel();
     let (mork, agent) = open_sockets(&opts, access.as_ref(), &shared, &tx, sock_fds)?;
     let (reserved_ports, bound_web_port, web_assets) =
@@ -309,6 +308,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         codex_resets: Default::default(),
         update_check: Default::default(),
         relay: Default::default(),
+        uploads: Default::default(),
     };
     t.step("context");
     Ok((engine, rx, reload_note, fallback))

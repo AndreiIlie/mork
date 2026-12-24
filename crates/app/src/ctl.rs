@@ -11,18 +11,32 @@ use mork_engine::paths::Home;
 use mork_types::protocol::HelloLine;
 use serde_json::{Value, json};
 
+use crate::transfer;
+
 const NO_ANSWER: &str = "no answer: the command may or may not have happened; look before sending it again.";
 
-fn socket(home: &Home) -> PathBuf {
-    std::env::var_os("MORK_AGENT_SOCK").filter(|v| !v.is_empty()).map_or_else(|| home.mork_sock(), PathBuf::from)
+fn agent_socket() -> Option<PathBuf> {
+    std::env::var_os("MORK_AGENT_SOCK").filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-struct Link {
+fn socket(home: &Home) -> PathBuf {
+    agent_socket().unwrap_or_else(|| home.mork_sock())
+}
+
+pub(super) struct Link {
     stream: UnixStream,
     reader: BufReader<UnixStream>,
     build: String,
     // From `hello`: inside a wall, the only way to the engine's `builds/` (1.6.4).
     home: Option<PathBuf>,
+}
+
+impl Link {
+    // The engine runs as another user, so neither can count on reading the other's files.
+    fn is_anothers(&self) -> bool {
+        agent_socket().is_none()
+            && mork_sys::peer_cred(&self.stream).is_ok_and(|engine| engine.uid != mork_sys::effective_uid())
+    }
 }
 
 fn connect(home: &Home) -> Result<Link, String> {
@@ -98,7 +112,15 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
         },
         None => asked.cmd,
     };
-    send(&mut link, &request_line(&cmd, sent_as))
+    let anothers = link.is_anothers();
+    if anothers && let Err(status) = transfer::send_images(&mut link, &cmd, sent_as) {
+        return status;
+    }
+    let mut answer = exchange(&mut link, &request_line(&cmd, sent_as));
+    if anothers && let Some(v) = &mut answer {
+        transfer::bring_file(&mut link, &cmd, sent_as, v);
+    }
+    print_answer(answer)
 }
 
 /// Prints words that send nothing; returns their exit code.
@@ -121,7 +143,7 @@ fn text_of(p: &Pending) -> Result<String, String> {
     read.map(|()| text).map_err(|e| p.unread(e))
 }
 
-fn exchange(link: &mut Link, line: &str) -> Option<Value> {
+pub(super) fn exchange(link: &mut Link, line: &str) -> Option<Value> {
     link.stream.write_all(format!("{line}\n").as_bytes()).ok()?;
     loop {
         let mut l = String::new();
@@ -143,8 +165,8 @@ fn exchange(link: &mut Link, line: &str) -> Option<Value> {
     }
 }
 
-fn send(link: &mut Link, line: &str) -> i32 {
-    let Some(v) = exchange(link, line) else {
+pub(super) fn print_answer(answer: Option<Value>) -> i32 {
+    let Some(v) = answer else {
         let _ = writeln!(io::stderr().lock(), "{NO_ANSWER}");
         return 3;
     };
@@ -154,7 +176,7 @@ fn send(link: &mut Link, line: &str) -> i32 {
     output_status(writeln!(io::stdout().lock(), "{}", json!({"err": v["err"]})), 1)
 }
 
-fn usage(text: &str) -> i32 {
+pub(super) fn usage(text: &str) -> i32 {
     let _ = writeln!(io::stderr().lock(), "{text}");
     2
 }

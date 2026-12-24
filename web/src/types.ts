@@ -315,6 +315,10 @@ export type Command =
   | { reload: {
       target?: string;
     } }
+  | { "say.image": {
+      image: string;
+      data: string;
+    } }
   | { say: {
       place: PlaceId;
       to?: string;
@@ -519,6 +523,10 @@ export type Command =
       target: string;
       op: string;
       params: unknown;
+    } }
+  | { "door.file": {
+      action: ActionId;
+      offset: number;
     } }
   | { "door.once": {
       ask: AskId;

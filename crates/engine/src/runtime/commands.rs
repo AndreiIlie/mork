@@ -85,6 +85,7 @@ impl Engine {
                 self.waiting_wakes_closed(conn);
                 self.conn_closed(conn);
                 self.door_closed(conn);
+                self.uploads.remove(&conn);
             }
         }
     }
@@ -188,7 +189,7 @@ impl Engine {
             Command::DoorHelp { target } => self.door_help(target.as_deref()),
             Command::Preview { card, action } => self.preview_cmd(card, action, false, from),
             Command::Demo { card } => self.preview_cmd(card, None, true, from),
-            other => self.decided(other, from, job.as_ref()),
+            other => self.carried(conn, other, from, job.as_ref()),
         })
     }
 

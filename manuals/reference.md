@@ -247,6 +247,7 @@ Start the engine from its own build, never from the copy in the access folder.
    The checkouts named in `mork.toml` must belong to `mork`, since git refuses another user's.
 3. Set `MORK_ACCESS=/srv/mork` in the engine's environment, stop the engine fully and start it.
    A reload keeps the environment the engine started with.
+   Changing the folder's group later takes a full restart too, since a reload keeps the socket with its old group.
 4. For `alex`, set `MORK_HOME=/srv/mork` for shells, the graphical session and every orchestrator, and link the command with `ln -sfn /srv/mork/mork ~/.local/bin/mork`.
    That link follows the running build, while a link to one build breaks when its copy is removed.
    `mork install` then adds the desktop entry.
@@ -257,6 +258,7 @@ Start the engine from its own build, never from the copy in the access folder.
 `mork doctor`, `mork login`, `mork init` and `mork live-check` run only as the engine's user.
 An orchestrator there uses `orchestrator_waits = true` and runs `wakes` again after each batch: `orchestrator_session` reaches only sessions of the engine's user.
 The engine's desktop notifications don't reach that account.
+`say --images` and an orchestrator's `door file.get` carry the file's bytes over the socket, as their entries say.
 
 **Going back to a build without `MORK_ACCESS`** shuts the group out until a newer build runs again.
 To stop using it, unset the variable and restart the engine fully.
@@ -271,6 +273,10 @@ To stop using it, unset the variable and restart the engine fully.
 5. As a member, try to remove or replace `/srv/mork/mork.sock`, `/srv/mork/mork` and the running copy: each is refused.
    Reading Mork's home, its `logins/`, `web.key` and the engine user's Docker socket is refused too.
 6. In a walled seat's turn, `/srv/mork` is empty.
+7. As a member, `mork ctl say <place> 'Look at this' --images <path>` with an image over 1 MiB that only that account can read, to a paused card's seat, then delete the image and resume the card: the seat sees it.
+   With an unreadable path, or a file over 20 MiB, nothing is posted.
+8. As a member, `file.get` a file over 1 MiB with `mork ctl --as orchestrator:<project> door`: the `file` it answers has the source's checksum and mode `0600`.
+   `mork ctl door.file <action> 0` for that call is refused, and so is the same command as another project's orchestrator.
 
 ### context_cap
 
@@ -1046,6 +1052,19 @@ A failed reload is said in main, and the old build carries on.
 
 Example: `mork ctl reload`
 
+### say.image
+
+Sends the next bytes of an image that the same connection's `say` will name, from an account other than the one Mork runs as (`MORK_ACCESS`).
+`mork ctl say --images` sends these itself.
+
+`image` is the path exactly as the `say` names it, and `data` its next bytes in padded base64, at most 512 KiB a piece from `mork ctl`.
+The engine holds them until that connection's next `say` or its end, at most 20 MiB per image and 50 MiB together.
+A `say` from such an account that names an image without its bytes is refused.
+Answers `{"say.image": {"size"}}`, the bytes held of that image so far.
+Refused from the engine's own user, whose `say` names the path alone, and from every agent.
+
+Example: `mork ctl say.image /home/alex/cart.png iVBORw0KGgo=`
+
 ### say
 
 Posts a message in a place for its recipient to read during its current or next turn.
@@ -1069,6 +1088,9 @@ An agent's plain words in main, and a `to` or `@name` of `operator`, `room`, `ru
 The message is a request: the agent is owed a turn, an error, cut or stopped agent is retried, and a paused card's agents wait for its `resume`.
 Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
 An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
+From an account other than the one Mork runs as (`MORK_ACCESS`), `mork ctl` reads the images itself and sends their bytes ahead of the message, within the same limits.
+The engine keeps copies in its home for the delivery.
+An image that can't be read exits 2, one that can't be sent exits 1, and no message is posted either way.
 Only the operator or the orchestrator responsible for the ask can use `--ask`.
 The ID must still name an open `answer` ask of the addressed seat that the sender can answer.
 If it was replaced, closed or otherwise unavailable, Mork refuses the whole message without posting it, waking the seat or closing another ask.
@@ -1973,6 +1995,9 @@ It sends `scope` only when configured.
 Set `scope = "default"` if the service requires that literal value.
 An orchestrator's `file.get` outside a turn copies to `<mork home>/door/files/<call id>-<file name>` (`<call id>` is the action id), private to the operator's user and outside every wall.
 The answer's `file` gives the full path; the caller never chooses a destination.
+From an account other than the one Mork runs as (`MORK_ACCESS`), `mork ctl` brings that copy over the socket and `file` names the caller's own: `$XDG_CACHE_HOME/mork/door/<call id>-<file name>`, or under `~/.cache`, private to that account.
+Each such `file.get` removes copies there older than three days.
+When the copy can't be brought whole, the answer is an error, and asking again fetches the file anew.
 The daily sweep removes copies, call logs and local dispatcher receipts older than three days.
 It preserves the receipts store identity and recovery records for calls still in progress.
 `elapsed` is the dispatcher's milliseconds for the run, its ssh and the client's login included, not the engine's bookkeeping; `server_us` is the server's own time for the statement in microseconds, null when it can't be told, including a SQL client cut at the target's size cap: unknown, never cheap.
@@ -1987,6 +2012,18 @@ mork ctl door --target staging --op sql.select --params "$(cat <<'JSON'
 JSON
 )"
 ```
+
+### door.file
+
+A piece of the file that an orchestrator's `file.get` copied, for an account other than the one Mork runs as (`MORK_ACCESS`).
+`mork ctl door` with `file.get` asks for these itself.
+
+`action` is the `action` in the door's answer, and `offset` the byte to start from.
+Answers `{"door.file": {"data", "size"}}`: up to 512 KiB in padded base64, and the whole file's size.
+Refused to anyone but the orchestrator that asked for the file outside a turn, once the copy is gone, and from the engine's own user, who reads the path itself.
+A read: allowed during a reload.
+
+Example: `mork ctl --as orchestrator:example.com door.file act-12 0`
 
 ### door.once
 

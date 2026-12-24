@@ -8,6 +8,9 @@ pub const PROTOCOL: u32 = 1;
 /// The longest line either side reads.
 pub const MAX_LINE: usize = 1 << 20;
 
+/// The most of a file's bytes one line carries: in base64 they stay well under [`MAX_LINE`].
+pub const MAX_PIECE: usize = 512 << 10;
+
 /// The engine's first message (1.6.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
