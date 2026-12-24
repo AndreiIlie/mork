@@ -1,6 +1,7 @@
 """The scenario of docs/container-agents-demo.sh: a real Mork in a scratch folder, its seats in real containers.
 
-usage: run.py <scratch folder> <image>, with DOCKER_HOST naming the local rootless Docker.
+usage: run.py <scratch folder> <image> <the other build's commit>, with DOCKER_HOST naming the local rootless Docker
+and MORK_BIN and OTHER_MORK_BIN the two builds.
 """
 
 import hashlib
@@ -16,7 +17,7 @@ import sys
 import threading
 import time
 
-ROOT, IMAGE = os.path.realpath(sys.argv[1]), sys.argv[2]
+ROOT, IMAGE, OTHER = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
 HOME, TOOLS, BIN = f"{ROOT}/home", f"{ROOT}/tools", f"{ROOT}/bin/mork"
 DOCKER = os.environ["DOCKER_HOST"].removeprefix("unix://")
 CARD = "demo-1"
@@ -43,7 +44,7 @@ def skip(what, why):
 
 
 class Stuck(Exception):
-    """A seat has stopped, so that what the scenario waits for can't come."""
+    """Mork or a seat has stopped, so that what the scenario waits for can't come."""
 
 
 def stuck():
@@ -52,10 +53,13 @@ def stuck():
 
 
 def wait(what, ready, patience=PATIENCE, losing=False):
-    """Waits for `ready`, and gives up at once when a seat is held behind a red ask, unless one is being lost."""
+    """Waits for `ready`, and gives up at once when Mork ended, or a seat is held behind a red ask and none is being
+    lost."""
     end = time.monotonic() + patience
     while time.monotonic() < end:
         try:
+            if main.poll() is not None:
+                raise Stuck(f"waiting for {what}: Mork ended with {main.returncode}, see {ROOT}/mork.log")
             if not losing and (asks := stuck()):
                 raise Stuck(f"waiting for {what}: {'; '.join(asks)}")
             if value := ready():
@@ -110,7 +114,9 @@ def environment():
 
 def git(*words):
     who = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"]
-    r = subprocess.run(["git", *who, *words], cwd=f"{ROOT}/repo", env=environment(), capture_output=True, text=True)
+    # Fixed dates make the same commit IDs in every run, so that the other build can be made for one beforehand.
+    env = environment() | {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+    r = subprocess.run(["git", *who, *words], cwd=f"{ROOT}/repo", env=env, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"git {' '.join(words)}: {r.stderr.strip()}")
     return r.stdout.strip()
@@ -176,12 +182,7 @@ def start():
 
 
 def ready():
-    def up():
-        if main.poll() is not None:
-            raise RuntimeError(f"Mork ended with {main.returncode}; see {ROOT}/mork.log")
-        return ctl("status")[0]
-
-    wait("Mork to answer", up)
+    wait("Mork to answer", lambda: ctl("status")[0])
 
 
 def kill_main():
@@ -223,6 +224,17 @@ def idle(seat):
         return a["status"]["state"] != "working" and not a["owed"] and all(j.get("settled") for j in turns(seat))
 
     wait(f"{seat} to be idle", still)
+
+
+def quiet():
+    """Both seats are idle, and Mork has already asked the foreman, once, to carry on a card where nothing moves."""
+    wait("the card to be quiet", lambda: next(c for c in entities("card") if c["id"] == CARD).get("stalled"))
+    for seat in PLACES:
+        idle(seat)
+
+
+def prompts(seat, since):
+    return [open(f"{folder(j)}/stdin").read() for j in turns(seat)[since:]]
 
 
 def did(seat, step):
@@ -275,7 +287,7 @@ def prepare():
     # Mork finds only these programs, so that nothing there can start a real CLI.
     for tool in ("git", "sh", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
-    shutil.copy2(shutil.which(os.environ.get("MORK_BIN", "mork")), BIN)
+    shutil.copy2(os.environ["MORK_BIN"], BIN)
     login = f"{HOME}/logins/claude/main"
     oauth = {"accessToken": "placeholder", "refreshToken": "placeholder", "expiresAt": 4102444800000,
              "scopes": ["user:inference"]}
@@ -323,10 +335,10 @@ A disposable card.
 <!-- SECTION:DESCRIPTION:END -->
 """)
     write(f"{ROOT}/repo/README.md", "A disposable repository.\n")
-    git("init", "-q", "-b", "master")
+    git("init", "-q", "-b", "master", "--object-format=sha1")
     git("add", "-A")
     git("commit", "-qm", "Start")
-    return build(True), build(False)
+    return install("The other build"), install("A build with another protocol", [1000])
 
 
 def write(path, text):
@@ -334,24 +346,21 @@ def write(path, text):
         f.write(text)
 
 
-def build(compatible):
-    """Installs this binary under another commit's ID, or a build that says it speaks only another protocol."""
-    git("commit", "-q", "--allow-empty", "-m", "Another build")
+def install(subject, protocols=None):
+    """Installs the other build for the repository's next commit, or as a build that speaks only `protocols`."""
+    git("commit", "-q", "--allow-empty", "-m", subject)
     commit = git("rev-parse", "HEAD")
-    version = json.loads(subprocess.check_output([BIN, "version", "--json"], env=environment()))
-    own, code = version["commit"].encode(), open(BIN, "rb").read()
-    if len(own) != len(commit) or own not in code:
-        raise RuntimeError(f"the commit ID {own.decode()} isn't in {BIN}: build Mork from a commit")
-    code = code.replace(own, commit.encode())
+    if protocols is None and commit != OTHER:
+        raise RuntimeError(f"the other build is for {OTHER}, and the repository's commit is {commit}")
     at = f"{HOME}/builds/{commit}"
     os.makedirs(at)
-    with open(f"{at}/mork", "wb") as f:
-        f.write(code)
-    os.chmod(f"{at}/mork", 0o755)
-    manifest = version | {"format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
-                          "sha256": hashlib.sha256(code).hexdigest(), "size": len(code), "subject": "Another build"}
-    if not compatible:
-        manifest["mini_protocols"] = [p + 1000 for p in version["mini_protocols"]]
+    shutil.copy2(os.environ["OTHER_MORK_BIN"], f"{at}/mork")
+    code = open(f"{at}/mork", "rb").read()
+    manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=environment()))
+    manifest |= {"format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
+                 "sha256": hashlib.sha256(code).hexdigest(), "size": len(code), "subject": subject}
+    if protocols is not None:
+        manifest["mini_protocols"] = protocols
     write(f"{at}/manifest.json", json.dumps(manifest))
     return commit
 
@@ -405,8 +414,14 @@ def placement():
         wanted = [(f"{HOME}/containers/{name}/agent", "/run/mork", False),
                   (f"{HOME}/containers/{name}/bin/mork", "/usr/local/bin/mork", False)]
         check(f"{seat} has two mounts, both read-only", sorted(mounts) == sorted(wanted), mounts)
-        code, said = inside(seat, "sh", "-c", "touch /run/mork/x; echo x >> /usr/local/bin/mork", user="0")
-        check(f"{seat}'s container can't write to them even as root", said.count("Read-only file system") == 2, said)
+        table = [m.split() for m in inside(seat, "cat", "/proc/self/mountinfo")[1].splitlines()]
+        options = {m[4]: m[5].split(",") for m in table if m[4] in ("/run/mork", "/usr/local/bin/mork")}
+        check(f"the kernel has both of {seat}'s mounts read-only",
+              len(options) == 2 and all("ro" in o for o in options.values()), options)
+        # The program is running, so this refusal alone wouldn't prove its mount read-only.
+        for what, write_to in (("socket folder", "touch /run/mork/x"), ("program", "echo x >> /usr/local/bin/mork")):
+            code, said = inside(seat, "sh", "-c", write_to, user="0")
+            check(f"root in {seat}'s container can't write to its {what}", code != 0, said)
         probe = ("ls /sys/class/net; find / -xdev -type s 2>/dev/null; ls -d /run/mork/*.sock; "
                  f"ls -d '{ROOT}' '{DOCKER}' 2>/dev/null; true")
         code, said = inside(seat, "sh", "-c", probe, user="0")
@@ -472,15 +487,21 @@ def example(good, bad):
           records(RESEARCHER, "work") == list(range(100)), len(records(RESEARCHER, "work")))
     check("both Mini-Morks and both containers live through it",
           processes("mini") == minis and [container(s)["id"] for s in PLACES] == boxes, sorted(minis.values()))
+    quiet()
     before = {s: len(turns(s)) for s in PLACES}
     done = lambda: [m for m in messages("CHECK-DONE") if m["from"] == {"agent": FOREMAN}]
     check("the check still runs, its seat idle", not done())
     inside(FOREMAN, "sh", "-c", 'touch "$HOME/go"')
     did(FOREMAN, "look")
+    quiet()
     found = log(FOREMAN, "ran", "look")[0]["out"].strip()
-    woken = {s: len(turns(s)) - before[s] for s in PLACES}
-    check("the check's message, its text read from a file, wakes the foreman once and nobody else",
-          len(done()) == 1 and woken == {FOREMAN: 1, RESEARCHER: 0}, woken)
+    new = {s: prompts(s, before[s]) for s in PLACES}
+    read = ["CHECK-DONE" in p for p in new[FOREMAN]]
+    nudges = ["nothing would ever wake you" in p for p in new[FOREMAN]]
+    check("the check's message, its text read from a file, wakes the foreman once",
+          len(done()) == 1 and read[0] and not nudges[0] and read.count(True) == 1, f"{len(done())} message, read by {read}")
+    check("nothing else ran but Mork's own request to carry on, and no turn of the researcher",
+          all(nudges[1:]) and not new[RESEARCHER], (len(new[FOREMAN]) - 1, len(new[RESEARCHER])))
     check("the foreman's next turn finds the check's file", found == "made-by-the-check", found)
 
 

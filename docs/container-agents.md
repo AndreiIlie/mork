@@ -20,7 +20,8 @@ This page is about trying it: one script runs the whole path on a host you can t
 - `git`, `python3` and a `bwrap` that can make a user namespace.
   Mork makes the card's clone in one on the host.
 - An image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`, already pulled: `docker pull node:24-bookworm-slim`.
-- A `mork` binary, built from a commit on that host or on one with the same or an older glibc.
+- Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
+  The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
 
 The script checks these first, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
@@ -28,13 +29,18 @@ It changes none of them and never pulls an image.
 ## The run
 
 ```sh
+mkdir -p target/demo
 cargo build --release -p mork-app
-MORK_BIN=target/release/mork DEMO_RESTART_DOCKER=1 docs/container-agents-demo.sh
+cp target/release/mork target/demo/mork
+MORK_BUILD_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450 cargo build --release -p mork-app
+cp target/release/mork target/demo/mork-other
+MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOCKER=1 docs/container-agents-demo.sh
 ```
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `MORK_BIN` | `mork` | The build to try |
+| `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
 | `BASE_IMAGE` | `node:24-bookworm-slim` | The local image the stand-in is added to |
 | `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
@@ -55,7 +61,8 @@ It ends only processes and removes only containers of its own folder.
 No provider is contacted: the containers have no network, and Mork finds no CLI on the host.
 
 At the end its containers, processes and image are gone.
-After a failure the folder stays, with Mork's log, its state, and each container's files under `left/`.
+After a failure the folder stays, with Mork's log, its state, and the home of each container still running, as `left/<id>/home.tar`.
+A container that has stopped can't give its files, and the run says so.
 
 ## What has been shown, and where
 
@@ -64,9 +71,13 @@ The built Mork ran against a stand-in for Docker's API whose containers are ordi
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
 **On a disposable host** this script runs on real rootless Docker.
-A first run, of an earlier commit, stopped before any turn: Docker refused its own start time when Mork passed it back to read a container's log.
-That is fixed, and the stand-in now refuses it too.
-No later run has been made yet.
+Two runs of earlier commits ended early, and each led to a fix:
+- Docker refused its own start time when Mork passed it back to read a container's log.
+  Mork now converts it, and the stand-in refuses it too.
+- The script's second build was a copy with its commit ID overwritten, and Mork's own check at the reload stopped it.
+  The second build is now a real one.
+
+The script as it stands hasn't had its run yet.
 
 | Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
@@ -93,5 +104,5 @@ No later run has been made yet.
 - A real Claude, Codex or any account: no login reaches a container yet.
 - The slowdown at 16 GiB: the limit is read, never reached.
 - A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
-- Code of two different versions across a reload: the script's other build is the same program under another commit ID.
+- Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - Full cards, reviews and look-backs, which such a project refuses.

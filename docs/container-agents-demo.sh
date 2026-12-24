@@ -5,6 +5,8 @@ set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 BASE_IMAGE="${BASE_IMAGE:-node:24-bookworm-slim}"
+# The commit that run.py's repository gives the other build: the same in every run.
+OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
 here="$(cd "$(dirname "$0")" && pwd)"
 
 . "$here/docker-local-guard.sh"
@@ -24,7 +26,12 @@ if [ -z "${DOCKER_HOST:-}" ]; then
     [ -n "${XDG_RUNTIME_DIR:-}" ] || missing "XDG_RUNTIME_DIR is unset" "log in as the user that runs rootless Docker"
     DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 fi
-export MORK_BIN DOCKER_HOST
+made_for="$("${OTHER_MORK_BIN:-false}" version --json 2>/dev/null \
+    | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || made_for=none
+[ "$made_for" = "$OTHER_COMMIT" ] || missing "OTHER_MORK_BIN must name a second build, made for $OTHER_COMMIT" \
+    "MORK_BUILD_COMMIT=$OTHER_COMMIT cargo build --release -p mork-app, then copy it away from the first build"
+OTHER_MORK_BIN="$(command -v "$OTHER_MORK_BIN")"
+export MORK_BIN OTHER_MORK_BIN DOCKER_HOST
 
 facts="$(docker info --format '{{.ServerVersion}} {{.CgroupVersion}} {{.CgroupDriver}} {{.SecurityOptions}}' 2>&1)" \
     || missing "no Docker answers at $DOCKER_HOST: $facts" "systemctl --user start docker"
@@ -49,7 +56,8 @@ result=1
 own_processes() {
     local p
     for p in /proc/[0-9]*; do
-        if tr '\0' '\n' <"$p/cmdline" 2>/dev/null | head -n 3 | grep -qF "$scratch/"; then echo "${p#/proc/}"; fi
+        # A process may end between the listing and the read.
+        if { tr '\0' '\n' <"$p/cmdline"; } 2>/dev/null | head -n 3 | grep -qF "$scratch/"; then echo "${p#/proc/}"; fi
     done
 }
 own_containers() {
@@ -66,7 +74,9 @@ cleanup() {
         if [ "$result" -ne 0 ]; then
             mkdir -p "$scratch/left/$id"
             docker logs "$id" >"$scratch/left/$id/docker.log" 2>&1
-            docker cp "$id:/home/node/." "$scratch/left/$id/" >/dev/null 2>&1
+            # Not `docker cp`: rootless Docker can't copy out of a container with a read-only mount.
+            docker exec "$id" sh -c 'tar -C "$HOME" -cf - .' >"$scratch/left/$id/home.tar" 2>"$scratch/left/$id/tar.log" \
+                || echo "The files of container $id couldn't be saved: $(tail -n 1 "$scratch/left/$id/tar.log")" >&2
         fi
     done
     pids="$(own_processes)"
@@ -91,5 +101,5 @@ echo "Docker $version, rootless, $DOCKER_HOST"
 echo "Kernel $(uname -r), $(. /etc/os-release && echo "$PRETTY_NAME")"
 echo "Image $image from $BASE_IMAGE"
 result=0
-python3 -I "$here/container-agents-demo/run.py" "$scratch" "$image" || result=$?
+python3 -I "$here/container-agents-demo/run.py" "$scratch" "$image" "$OTHER_COMMIT" || result=$?
 exit "$result"
