@@ -155,6 +155,7 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     for k in agents_of(&p, &cid) {
         let Some(mut a) = p.agent(&k) else { continue };
         crate::agents::seats::resumed(state, &mut a);
+        crate::container::resumed(&mut p, &a);
         p.put_agent(a);
     }
     let cancelled: Vec<_> = p.all_actions().filter(|a| a.cancelled && a.what.card() == Some(&cid)).cloned().collect();

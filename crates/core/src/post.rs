@@ -308,9 +308,9 @@ impl<'a> Poster<'a> {
         if matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped) {
             a.status = AgentStatus::Idle;
             a.cuts = 0;
-            // A paused card's agents wait for its `resume` (4.13.2).
+            // A paused card's agents wait for its `resume` (4.13.2), and so does a seat whose container is gone.
             let card = crate::messages::places::card_of(self.state, &a.place).and_then(|c| self.card(&c));
-            if !card.is_some_and(|c| c.paused) {
+            if !card.is_some_and(|c| c.paused) && !crate::container::gone(self.state, &a) {
                 a.paused = false;
             }
         }
@@ -379,10 +379,13 @@ impl<'a> Poster<'a> {
     // agents (M5.35); an orchestrator's, only those given to it. Returns the ids of those given to an orchestrator.
     fn close_by_message(&mut self, who: &Who, from: &Sender) -> Vec<AskId> {
         let card = crate::messages::places::card_of(self.state, &who.place);
+        // Its error ask names the `resume` such a seat still waits for.
+        let gone = self.agent(&who.key).is_some_and(|a| crate::container::gone(self.state, &a));
         let open: Vec<Ask> = self
             .all_asks()
             .filter(|a| a.open && self.closes_ask(a, Some(from)))
             .filter(|a| match a.kind {
+                AskKind::Error if gone => false,
                 AskKind::Blocked | AskKind::Error => a.agent.as_ref() == Some(&who.key),
                 AskKind::Stuck => card.as_ref().is_some_and(|c| a.place == c.as_str()),
                 // `answer` is closed above; the rest are answered by their own commands.

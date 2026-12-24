@@ -55,12 +55,13 @@ pub fn card_ended(p: &mut Poster<'_>, id: &CardId, remove: bool, config: &Config
     }
 }
 
-/// Drops any owed closing turn whose prompt cache has gone cold before launching (fac-670).
+/// Drops any owed closing turn whose prompt cache has gone cold before launching (fac-670), or whose container is gone.
 pub fn expire(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     let keys: Vec<AgentKey> = p.state.agents.keys().cloned().collect();
     for key in keys {
         let Some(a) = p.agent(&key) else { continue };
-        if a.retiring.is_none() || running(p, &key) || super::cache::warm(ctx.config, &a, false, p.now) {
+        let askable = super::cache::warm(ctx.config, &a, false, p.now) && !crate::container::gone(p.state, &a);
+        if a.retiring.is_none() || running(p, &key) || askable {
             continue;
         }
         settled(p, a, &Settlement::Stopped);

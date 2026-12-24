@@ -250,7 +250,7 @@ A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Doc
 It lives on through a reload, and Mork starts another when it ends.
 Everything of a container on the host is in `containers/<name>/` under Mork home.
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
-One that Docker no longer has raises a red ask, and `resume` makes a new, empty one.
+One that Docker no longer has raises a red ask, and only `resume` makes a new, empty one: a message to the seat waits until then and leaves the ask open.
 A changed `image` counts for containers made after it.
 
 **How a turn runs.**

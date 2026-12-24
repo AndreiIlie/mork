@@ -49,6 +49,11 @@ pub(crate) fn unready(state: &State, a: &Agent) -> bool {
     holds(state, a) && !of_seat(state, a).is_some_and(|c| c.phase == Phase::Live && c.up)
 }
 
+/// Whether Docker no longer has the seat's container: only `resume` replaces it, so until then no turn runs.
+pub(crate) fn gone(state: &State, a: &Agent) -> bool {
+    of_seat(state, a).is_some_and(|c| c.phase == Phase::Gone)
+}
+
 /// The seat a request from the container of this name speaks for, while the container is in use.
 pub fn speaker<'a>(state: &'a State, name: &str) -> Option<&'a AgentKey> {
     let c = state.containers.get(name).filter(|c| c.phase == Phase::Live)?;
@@ -85,13 +90,17 @@ pub(crate) fn launched(p: &mut Poster<'_>, a: &Agent) {
         return;
     }
     // Left open, it would swallow the next loss: an open ask isn't raised twice in the same words.
-    let mine = |x: &&Ask| x.open && x.kind == AskKind::Cut && x.agent.as_ref() == Some(&a.key);
-    let lost: Vec<_> = p.all_asks().filter(mine).map(|x| x.id.clone()).collect();
-    for id in lost {
-        asks::close_one(p, id.as_str());
-    }
+    close_asks(p, &a.key, &[AskKind::Cut]);
     if let Some(c) = of_seat(p.state, a).filter(|c| c.restarted).cloned() {
         put(p, Container { restarted: false, ..c });
+    }
+}
+
+fn close_asks(p: &mut Poster<'_>, key: &AgentKey, kinds: &[AskKind]) {
+    let mine = |x: &&Ask| x.open && kinds.contains(&x.kind) && x.agent.as_ref() == Some(key);
+    let open: Vec<_> = p.all_asks().filter(mine).map(|x| x.id.clone()).collect();
+    for id in open {
+        asks::close_one(p, id.as_str());
     }
 }
 
@@ -312,16 +321,26 @@ pub(crate) fn started(p: &mut Poster<'_>) {
     }
 }
 
-// Whether its seat may still have a turn in it.
+/// `resume` frees the seat of a container gone from Docker: its asks are answered, and its next turn gets a new one.
+pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent) {
+    let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone && !in_use(p.state, c)).cloned() else {
+        return;
+    };
+    close_asks(p, &a.key, &[AskKind::Error, AskKind::Cut]);
+    remove(p, c);
+}
+
+fn in_use(state: &State, c: &Container) -> bool {
+    state.jobs.values().any(|j| j.owner == c.agent && j.settled.is_none())
+}
+
+// Whether its seat may still have a turn in it, or waits for `resume` to replace it.
 fn needed(p: &Poster<'_>, c: &Container) -> bool {
-    if p.state.jobs.values().any(|j| j.owner == c.agent && j.settled.is_none()) {
+    if in_use(p.state, c) {
         return true;
     }
     let Some(a) = p.agent(&c.agent) else { return false };
-    // A gone one is kept only until `resume` frees its seat for another.
-    let replaced = c.phase == Phase::Gone && !a.paused && !matches!(a.status, AgentStatus::Cut);
-    let runs = p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()));
-    runs && !replaced
+    p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()))
 }
 
 /// Retires each container whose seat has ended, or whose run has, its closing turn over.
@@ -329,11 +348,14 @@ pub(crate) fn retire(p: &mut Poster<'_>) {
     let done: Vec<Container> =
         p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
     for c in done {
-        let what =
-            ActionWhat::RemoveContainer { card: c.card.clone(), name: c.name.clone(), recorded: Recorded::of(&c) };
-        put(p, Container { phase: Phase::Retiring, up: false, ..c });
-        p.act(what);
+        remove(p, c);
     }
+}
+
+fn remove(p: &mut Poster<'_>, c: Container) {
+    let what = ActionWhat::RemoveContainer { card: c.card.clone(), name: c.name.clone(), recorded: Recorded::of(&c) };
+    put(p, Container { phase: Phase::Retiring, up: false, ..c });
+    p.act(what);
 }
 
 /// Its removal ended, by Mork or by the operator's word.
