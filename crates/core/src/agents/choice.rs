@@ -5,12 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mork_types::card::Card;
 use mork_types::choice::{Deciding, Difficulty, Key, Row, Topic};
-use mork_types::config::{Cli, Config, ReviewKind};
+use mork_types::config::{Cli, Config};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Choice};
 use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
 
+use super::models::Standing;
 use super::pools::{self, Reservations, walls_kept};
 use crate::decide::Ctx;
 use crate::post::Poster;
@@ -145,7 +146,7 @@ pub(crate) fn eligible(
     state: &State,
     ctx: Ctx<'_>,
     seat: &str,
-    at: Option<ReviewKind>,
+    at: Standing,
     key: &Key,
     account: Option<&str>,
     pool: &str,
@@ -181,7 +182,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     let seat = a.seat.as_str();
     let card = card_of(p, a);
     let pin = card.as_ref().and_then(pinned_pool);
-    let at = card.as_ref().and_then(|c| super::models::standing_on(p.state, c));
+    let at = super::models::standing_on(p.state, card.as_ref());
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
     let penalties = penalties(p, &view, a, card.as_ref(), at, ctx.config);
@@ -252,7 +253,7 @@ fn penalties<'a>(
     view: &[&'a Agent],
     a: &Agent,
     card: Option<&Card>,
-    at: Option<ReviewKind>,
+    at: Standing,
     config: &Config,
 ) -> Penalties<'a> {
     let Some(rc) = card.filter(|_| a.role == Role::Reviewer) else { return Penalties::default() };
@@ -283,7 +284,7 @@ fn reviewers(
     view: &[&Agent],
     me: &AgentKey,
     card: &CardId,
-    at: Option<ReviewKind>,
+    at: Standing,
     config: &Config,
 ) -> BTreeMap<&'static str, u32> {
     let mut out = BTreeMap::new();
@@ -368,7 +369,7 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         return None;
     }
     let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
-    let at = card.and_then(|c| super::models::standing_on(state, c));
+    let at = super::models::standing_on(state, card);
     let Some(c) = super::models::next(ctx.config, a, at) else {
         return Some(if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start });
     };
@@ -427,7 +428,7 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
         (c.cli, c.account.as_deref(), &c.model, c.effort)
             == (pair.cli, pair.account.as_deref(), &pair.model, pair.effort)
     };
-    let at = card_of(p, dm).and_then(|c| super::models::standing_on(p.state, &c));
+    let at = super::models::standing_on(p.state, card_of(p, dm).as_ref());
     if super::models::next(ctx.config, dm, at).is_some_and(same) {
         let hit = pools::pool(pair.cli, &pair.model, pair.account.as_deref());
         if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {

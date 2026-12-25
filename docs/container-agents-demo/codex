@@ -53,7 +53,7 @@ async function turn(params) {
   over = true
   log('done', { step: last.name ?? null })
   if (last.fail) {
-    const error = { message: last.fail, codexErrorInfo: 'other' }
+    const error = { message: last.fail, codexErrorInfo: last.why ?? 'other' }
     tell('error', { error, willRetry: false })
     return tell('turn/completed', { turn: { id: 'turn-1', status: 'failed', error } })
   }

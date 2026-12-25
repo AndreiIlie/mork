@@ -34,9 +34,8 @@ pub(crate) fn new_dm(p: &Poster<'_>, who: &Who) -> Agent {
 
 // The pair a card seat's DM inherits: its room's offered next pair.
 pub(crate) fn rooms_pair(p: &Poster<'_>, room: &Agent) -> Option<Choice> {
-    let at = crate::messages::places::card_of(p.state, &room.place)
-        .and_then(|c| p.card(&c))
-        .and_then(|c| super::models::standing_on(p.state, &c));
+    let card = crate::messages::places::card_of(p.state, &room.place).and_then(|c| p.card(&c));
+    let at = super::models::standing_on(p.state, card.as_ref());
     super::models::next(p.ctx.config, room, at).cloned()
 }
 

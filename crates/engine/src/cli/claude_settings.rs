@@ -11,10 +11,14 @@ pub const LOGIN_DIR: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
 const SETTINGS: &str = r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"autoMemoryEnabled":false,"enabledPlugins":{"cc-plugin-privacy@builtin":false}}"#;
 
 // Every other way Claude can sign in, or reach a provider.
-const BLANKED: [&str; 13] = [
+const BLANKED: [&str; 17] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_IDENTITY_TOKEN",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_PROFILE",
     "ANTHROPIC_UNIX_SOCKET",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK",

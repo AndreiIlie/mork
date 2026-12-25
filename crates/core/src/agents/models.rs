@@ -18,14 +18,22 @@ fn choices() -> impl Iterator<Item = ModelChoice> {
     MODEL_CATALOG.iter().map(|&(cli, model, label)| ModelChoice { cli, model: model.into(), label: label.into() })
 }
 
-/// The review kind that governs the seat's wall.
-pub fn standing(state: &State, a: &Agent) -> Option<ReviewKind> {
-    let card = places::card_of(state, &a.place).and_then(|c| state.cards.get(&c))?;
-    standing_on(state, card)
+/// What a seat's card says of the CLIs its place can keep: nothing for a seat without a card.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Standing {
+    pub(crate) outside: bool,
+    pub(crate) contained: bool,
 }
 
-pub(crate) fn standing_on(state: &State, card: &Card) -> Option<ReviewKind> {
-    (card.mode == Mode::Review).then(|| crate::reviews::gate::kind(state, card))
+pub(crate) fn standing(state: &State, a: &Agent) -> Standing {
+    standing_on(state, places::card_of(state, &a.place).and_then(|c| state.cards.get(&c)))
+}
+
+pub(crate) fn standing_on(state: &State, card: Option<&Card>) -> Standing {
+    card.map_or_else(Standing::default, |card| Standing {
+        outside: card.mode == Mode::Review && crate::reviews::gate::kind(state, card) == ReviewKind::Outside,
+        contained: card.contained,
+    })
 }
 
 /// The catalog models permitted by this seat's wall.
@@ -33,12 +41,12 @@ pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice
     offers(config, a, standing(state, a))
 }
 
-fn offers(config: &Config, a: &Agent, at: Option<ReviewKind>) -> Vec<ModelChoice> {
+fn offers(config: &Config, a: &Agent, at: Standing) -> Vec<ModelChoice> {
     let wall = config.seat_wall(&a.seat);
     choices().filter(|m| walls_kept(wall, &a.seat, at, m.cli)).collect()
 }
 
-pub(crate) fn offered(config: &Config, a: &Agent, at: Option<ReviewKind>, c: &Choice) -> bool {
+pub(crate) fn offered(config: &Config, a: &Agent, at: Standing, c: &Choice) -> bool {
     let account_ok = c.cli != Cli::Claude || c.account.as_deref().is_some_and(|acc| config.claude_pool(acc).is_some());
     c.cli.takes(&c.model, c.effort) && walls_kept(config.seat_wall(&a.seat), &a.seat, at, c.cli) && account_ok
 }
@@ -59,7 +67,7 @@ pub fn seat(config: &Config, a: &Agent) -> Option<Seat> {
 }
 
 // A launched pair may still identify its session after a change in review standing disqualifies it.
-pub(crate) fn next<'a>(config: &Config, a: &'a Agent, at: Option<ReviewKind>) -> Option<&'a Choice> {
+pub(crate) fn next<'a>(config: &Config, a: &'a Agent, at: Standing) -> Option<&'a Choice> {
     a.pending.iter().chain(&a.choice).find(|c| offered(config, a, at, c))
 }
 
@@ -75,11 +83,7 @@ pub(crate) fn turn_pair_on<'a>(
     a: &'a Agent,
     card: Option<&Card>,
 ) -> Option<&'a Choice> {
-    if super::closing::ending_turn(a) {
-        a.choice.as_ref()
-    } else {
-        next(config, a, card.and_then(|c| standing_on(state, c)))
-    }
+    if super::closing::ending_turn(a) { a.choice.as_ref() } else { next(config, a, standing_on(state, card)) }
 }
 
 // The pair the seat's next turn runs on: a closing turn keeps the one its session launched with.
@@ -214,6 +218,14 @@ pub(super) fn switch_line(p: &mut Poster<'_>, a: &Agent, s: &Switch) {
     p.journal("pick.switch", card.as_ref().map(|c| c.as_str()), data);
 }
 
+/// The line that asks the operator to sign a Claude pool in again.
+pub fn needs_sign_in(config: &Config, account: &str) -> String {
+    let label = config.pool_label(account);
+    format!(
+        "Claude pool `{label}` (`{account}`) needs re-authentication: run `mork login claude {account}`. The pool stays closed until its credentials refresh. Engine-chosen seats wait if they have no eligible pair."
+    )
+}
+
 /// A CLI's name in prose.
 pub(super) fn cli_name(cli: Cli) -> &'static str {
     match cli {
@@ -225,13 +237,7 @@ pub(super) fn cli_name(cli: Cli) -> &'static str {
 }
 
 // The model named, on the CLI named if any: exactly one, else why not.
-fn model_of(
-    config: &Config,
-    a: &Agent,
-    at: Option<ReviewKind>,
-    want: &str,
-    cli: Option<&str>,
-) -> Result<ModelChoice, String> {
+fn model_of(config: &Config, a: &Agent, at: Standing, want: &str, cli: Option<&str>) -> Result<ModelChoice, String> {
     let cli = match cli.map(str::trim) {
         None => None,
         Some(w) => Some(Cli::parse(w).ok_or_else(|| format!("`{w}` isn't a CLI: claude, codex, agy or vibe"))?),
@@ -351,7 +357,7 @@ struct PickRequest<'a> {
 fn selection(
     config: &Config,
     a: &Agent,
-    at: Option<ReviewKind>,
+    at: Standing,
     req: PickRequest<'_>,
     operator: bool,
 ) -> Result<(Setting, Option<String>), String> {

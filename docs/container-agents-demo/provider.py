@@ -247,10 +247,14 @@ class Provider:
             return False
         path = asked[1].split("?")[0]
         token = fields.get("authorization", "").removeprefix("Bearer ")
+        # Whatever it asks for: Claude sends an API key in a field of its own, Codex as it sends its access.
+        for how in [h for h, v in (("x-api-key", "x-api-key" in fields), ("bearer", token and token not in self.access))
+                    if v]:
+            self.note("key", side=side, host=host, path=path, how=how)
         if fields.get("upgrade", "").lower() == "websocket":
             return self.websocket(s, f, side, token, fields)
         body = self.body(f, fields)
-        code, kind, answer = self.answer(side, host, path, token, fields, body)
+        code, kind, answer = self.answer(side, host, path, token, body)
         extra = ""
         if (account := self.access.get(token)) and account.cli == "claude":
             reset, week = int(time.time()) + 9000, int(time.time()) + 300000
@@ -279,13 +283,12 @@ class Provider:
         except ValueError:
             return {}
 
-    def answer(self, side, host, path, token, fields, body):
+    def answer(self, side, host, path, token, body):
         told = lambda code, value: (code, "application/json", json.dumps(value).encode())
         if path.endswith("/oauth/token"):
             return told(*self.renew(side, body))
         account = self.access.get(token)
-        known = {"side": side, "token": mark(token), "account": account and account.name,
-                 "key": "x-api-key" in fields}
+        known = {"side": side, "token": mark(token), "account": account and account.name}
         ok = account is not None and token not in self.refused
         denied = told(401, {"type": "error", "error": {"type": "authentication_error", "code": "token_expired",
                                                        "message": "This made-up access is refused."}, "status": 401})
@@ -310,6 +313,7 @@ class Provider:
         # Codex, once refused over its WebSocket, asks here.
         if path.endswith("/responses") and not ok:
             return denied
+        self.note("other", **known, host=host, path=path)
         return told(404, {"type": "error", "error": {"type": "not_found_error", "message": "Nothing is here."}})
 
     @staticmethod

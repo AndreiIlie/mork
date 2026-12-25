@@ -21,7 +21,7 @@ pub(crate) fn assign(p: &mut Poster<'_>, review: &Card, rating: Option<Rating>, 
     let Some(rating) = rating else { return };
     let new = foremen::foreman(&review.id, true);
     let mut a = p.remaining_agent(&new.key).unwrap_or(new);
-    let at = Some(gate::kind(p.state, review));
+    let at = models::standing_on(p.state, Some(review));
     if a.pending.as_ref().is_some_and(|c| !models::offered(ctx.config, &a, at, c)) {
         a.pending = None;
     }
@@ -36,7 +36,7 @@ pub(crate) fn assign(p: &mut Poster<'_>, review: &Card, rating: Option<Rating>, 
 /// Rates a seat and chooses its pair again, keeping a manual pick; with no open pool its launched pair waits.
 pub(crate) fn rate(p: &mut Poster<'_>, a: &mut Agent, difficulty: Difficulty, ctx: Ctx<'_>) -> Result<(), String> {
     a.difficulty = Some(difficulty);
-    let at = p.card(&CardId::new(a.place.as_str())).and_then(|c| models::standing_on(p.state, &c));
+    let at = models::standing_on(p.state, p.card(&CardId::new(a.place.as_str())).as_ref());
     if models::next(ctx.config, a, at).is_some_and(|c| c.by != choice::ENGINE) {
         return Ok(());
     }

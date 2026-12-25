@@ -310,7 +310,7 @@ A try is cut after 45 seconds, Codex's after 60, and the next follows 30 seconds
 Mork's own read of Codex's usage never runs beside its renewal.
 A reload or a stop ends such a read without waiting: if Codex is just renewing a refused or ending login in it, the login can be lost, and `mork login codex` signs in again.
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
-When Claude's provider refuses the renewal, Mork says so in `main`, and the pool's seats wait until `mork login claude <pool>`.
+When Claude's provider refuses the renewal, Mork says so in `main`, and the pool stays closed until `mork login claude <pool>`: a seat whose pair the engine chose moves to another open pool, or waits if it has none.
 A reload or a stop of Mork waits for a renewal under way.
 When Claude's access is refused during a turn and the login is due, Mork waits for one renewal and then runs the turn again; otherwise the pool closes until its login changes, for host seats too.
 When Codex's access is refused during a turn, the turn ends in a red ask that says so, and the seat's next turn starts with a renewal.
@@ -342,7 +342,8 @@ A lost link, Mini-Mork or engine loses nothing: another goes on from what those 
 Output the host hasn't taken yet waits in the container, up to 16 MiB of each stream; after that the CLI waits.
 
 **When a turn can't go on.**
-`stop`, and the CLI's first usable reply, end the CLI alone: it is asked to end, and killed after 10 seconds.
+`stop`, and Claude's first usable reply, end the CLI alone: it is asked to end, and killed after 10 seconds.
+Codex ends by itself after its reply, once its input is closed.
 A script it left running with `setsid nohup` goes on in the container.
 While Docker doesn't answer, the turn is neither settled nor run again.
 Mork keeps trying, and after 30 seconds to a minute says so once on the card.
@@ -1344,6 +1345,7 @@ A rating is a number from 1.0 to 5.9 with at most one decimal: its whole number 
 Whoever spawns a child rates it; the instance's guideline, a skill in the operator's configured skills folder, says how.
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
 The engine leaves out every pair the seat's wall doesn't keep: `agy` and `vibe` require a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
+A seat in a container runs `claude` or `codex` whatever its `wall` is.
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 A researcher on an auto look-back is an exception when its triggering pool has a priced, scored and otherwise eligible pair closed only by the five-hour window.
 The engine creates the child and keeps its first task owed until a pair on that pool opens.
@@ -1612,6 +1614,7 @@ Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and
 On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
 The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
+A seat in a container runs `claude` or `codex` whatever its `wall` is.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` is operator-only (orchestrators are refused it); it names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool, and is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.

@@ -2,24 +2,25 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::{Cli, Config, ReviewKind, Wall, agy_bucket, bench};
+use mork_types::config::{Cli, Config, Wall, agy_bucket, bench};
 use mork_types::state::{Agent, AgentStatus, MessageKind, PoolWait, Sender};
 use mork_types::usage::{
     ClaudeAccountStatus, ClaudeAuth, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name,
 };
 use serde_json::json;
 
+use super::models::Standing;
 use super::resets;
 use super::usage::{burn_rate, five_hour_normal, pace};
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-// An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall.
-pub(crate) fn walls_kept(wall: Wall, seat: &str, review: Option<ReviewKind>, cli: Cli) -> bool {
-    let claude_only =
-        seat == "foreman" || matches!(seat, "reviewer" | "review-foreman") && review != Some(ReviewKind::Outside);
-    wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
+// An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall. A container is outside the
+// host whatever the seat's wall is there.
+pub(crate) fn walls_kept(wall: Wall, seat: &str, at: Standing, cli: Cli) -> bool {
+    let claude_only = seat == "foreman" || matches!(seat, "reviewer" | "review-foreman") && !at.outside;
+    at.contained || wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
 }
 
 pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, account: Option<&str>, model: &str) -> bool {
@@ -91,10 +92,7 @@ pub(crate) fn mark_auth_expired(
     if !recorded {
         p.other.push(Change::PutAuthExpired { account: account.to_owned(), stamp });
         p.journal("auth.expired", None, json!({"account": account, "pool": pool}));
-        let label = ctx.config.pool_label(account);
-        let text = format!(
-            "Claude pool `{label}` (`{account}`) needs re-authentication: run `mork login claude {account}`. The pool stays closed until its credentials refresh. Engine-chosen seats wait if they have no eligible pair."
-        );
+        let text = super::models::needs_sign_in(ctx.config, account);
         p.post(crate::messages::places::MAIN, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
     }
     Some(pool)

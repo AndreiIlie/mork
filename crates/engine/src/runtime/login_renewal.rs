@@ -351,11 +351,7 @@ impl Engine {
         if login.is_none()
             && let Pool::Claude(pool) = pool
         {
-            let label = self.ctx.config.pool_label(pool);
-            let text = format!(
-                "Claude pool `{label}` (`{pool}`) needs re-authentication: run `mork login claude {pool}`. The provider \
-                 refused to renew its login, and its seats wait until it is signed in."
-            );
+            let text = mork_core::agents::models::needs_sign_in(&self.ctx.config, pool);
             self.apply(&Event::EngineSays { place: "main".into(), text, key: None });
         }
     }

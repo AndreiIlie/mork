@@ -856,7 +856,7 @@ def codex():
 
 def codex_logins():
     pick(RESEARCHER, MODEL, "high")
-    for seat, more in ((FOREMAN, {}), (RESEARCHER, {"fail": "the stand-in's usage limit"})):
+    for seat, more in ((FOREMAN, {}), (RESEARCHER, {"fail": "the stand-in's refusal", "why": "cyberPolicy"})):
         pause(seat, "together", **more)
     for seat in PLACES:
         text = inside(seat, "cat", CODEX_HANDED)[1]
@@ -890,7 +890,8 @@ def codex_logins():
     did(FOREMAN, "together")
     count = len(turns(RESEARCHER))
     release(RESEARCHER, "together")
-    ok, said = held_with(RESEARCHER, "the stand-in's usage limit")
+    # On its own login such a refusal goes to the parent and raises no ask.
+    ok, said = held_with(RESEARCHER, "the stand-in's refusal")
     time.sleep(5)
     check("a turn whose login was replaced and that ends in an error raises an ask and isn't run again",
           ok and len(turns(RESEARCHER)) == count, said)

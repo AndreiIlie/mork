@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::lookback::{self, Start};
 use crate::agents::{
     choice::{Eligible, eligible, pool_accounts},
+    models::Standing,
     pools,
 };
 use crate::decide::Ctx;
@@ -36,7 +37,7 @@ fn headroom(state: &State, ctx: Ctx<'_>) -> Option<Headroom> {
         .flat_map(|(key, _)| pool_accounts(ctx.config, key.cli).into_iter().map(move |account| (key, account)))
         .filter_map(|(key, account)| {
             let pool = pools::pool(key.cli, &key.model, account);
-            match eligible(state, ctx, "foreman", None, key, account, &pool, &reserved, None) {
+            match eligible(state, ctx, "foreman", Standing::default(), key, account, &pool, &reserved, None) {
                 Eligible::Runs { quote } => Some(Headroom { pool, spare: quote.spare }),
                 Eligible::Barred
                 | Eligible::Unpriced

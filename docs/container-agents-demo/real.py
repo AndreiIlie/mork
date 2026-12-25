@@ -220,8 +220,12 @@ def messaged(seat, cli):
 
 def at_home(seat):
     gone = no_login(seat)
-    left = inside(seat, "sh", "-c", f'grep -rlE "{TOKEN}" "$HOME" /tmp /run/mork 2> /dev/null', user="0")[1]
-    check(f"no token is left in {seat}'s container after a turn", gone and not left, (gone, left))
+    # The CLIs' home is that of the image's user, whom root's own `$HOME` doesn't name.
+    home = inside(seat, "sh", "-c", 'echo "$HOME"')[1]
+    having = lambda what: inside(seat, "grep", "-rslE", what, home, "/tmp", "/run/mork", user="0")[1].splitlines()
+    left = having(TOKEN)
+    check(f"no token is left in {seat}'s container after a turn, where its sessions are",
+          gone and not left and any(f.startswith(f"{home}/.") for f in having("@demo")), (gone, left))
 
 
 def talking():
@@ -608,8 +612,8 @@ def whole():
     check(f"all {len(renewals)} renewals were asked for by the host, and none spent a token twice",
           all(r["side"] == "outside" and not r["spent"] for r in renewals),
           [r for r in renewals if r["side"] != "outside" or r["spent"]])
-    check("no request came with an API key", not [r for k in ("model", "aside", "account", "usage", "other")
-                                                  for r in provider.seen(k) if r.get("key")])
+    keys = {(r["side"], r["host"], r["path"], r["how"]) for r in provider.seen("key")}
+    check("no request came with an API key, or with any access that wasn't handed out", not keys, sorted(keys))
     beyond = sorted({(r["side"], r["host"]) for r in provider.seen("elsewhere")}
                     | {(r["side"], f"{r['host']}{r['path']}") for r in provider.seen("other")})
     print(f"Also asked for, and not answered: {beyond}")
