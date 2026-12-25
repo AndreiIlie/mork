@@ -253,7 +253,7 @@ fn waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Option<Settlement> {
-    if job.login_replaced && session.refused() {
+    if crate::container_login::final_error(job, session) {
         return None;
     }
     if session.credit_rejected.is_some() {

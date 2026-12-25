@@ -4,6 +4,7 @@ usage: run.py <scratch folder> <image> <the other build's commit>, with DOCKER_H
 and MORK_BIN and OTHER_MORK_BIN the two builds.
 """
 
+import base64
 import hashlib
 import http.client
 import ipaddress
@@ -26,7 +27,7 @@ FOREMAN, RESEARCHER = f"{CARD}/foreman", f"{CARD}/researcher-1"
 PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
 SLICE, LIMIT = "agents.slice", "17179869184"
 PATIENCE = 90
-LOGIN = f"{HOME}/logins/claude/main"
+LOGIN, CODEX_LOGIN = f"{HOME}/logins/claude/main", f"{HOME}/logins/codex/auth.json"
 FAR = 4102444800000  # A time in 2100, in milliseconds.
 counts = {"passed": 0, "failed": 0, "skipped": 0}
 main = None
@@ -99,7 +100,7 @@ def api(method, path, body):
 
 
 def environment():
-    dropped = ("MORK_", "DBUS_", "ANTHROPIC_", "CLAUDE_")
+    dropped = ("MORK_", "DBUS_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(dropped)}
     closed = "http://127.0.0.1:9"
     return env | {
@@ -293,10 +294,11 @@ def records(seat, step):
     for job in turns(seat):
         for text in open(f"{folder(job)}/out.jsonl", errors="replace"):
             v = json.loads(text) if text.endswith("\n") else {}
-            if v.get("type") == "assistant":
-                words = v["message"]["content"][0].get("text", "").split()
-                if len(words) == 2 and words[0] == step:
-                    found.append(int(words[1]))
+            item = v.get("params", {}).get("item", {}) if v.get("method") == "item/completed" else {}
+            text = v["message"]["content"][0].get("text", "") if v.get("type") == "assistant" else item.get("text", "")
+            words = text.split()
+            if len(words) == 2 and words[0] == step:
+                found.append(int(words[1]))
     return found
 
 
@@ -433,15 +435,16 @@ def online(seat):
 
 def prepare():
     for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
-              "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main"):
+              "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     # Mork finds only these programs, so that nothing there can start a real CLI.
     for tool in ("git", "sh", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
     shutil.copy2(os.environ["MORK_BIN"], BIN)
     sign_in("demo-access-1")
-    write(f"{ROOT}/bin/claude", RENEWER)
-    os.chmod(f"{ROOT}/bin/claude", 0o755)
+    for cli, program in (("claude", RENEWER), ("codex", CODEX_RENEWER)):
+        write(f"{ROOT}/bin/{cli}", program)
+        os.chmod(f"{ROOT}/bin/{cli}", 0o755)
     for name in ("kept", "removed", "protected", "unlisted"):
         listen(name)
     opened = [listeners[n] for n in ("kept", "removed", "protected")]
@@ -534,6 +537,26 @@ login["claudeAiOauth"].update(accessToken=f"demo-renewed-{{time.time_ns()}}", ex
 with open(path + ".new", "w") as f:
     json.dump(login, f)
 os.replace(path + ".new", path)
+"""
+
+# Codex there: Mork also asks it for the usage each minute, which it doesn't know. It holds the access for a day.
+CODEX_RENEWER = f"""#!{sys.executable} -I
+import base64, json, os, sys, time
+asked = [json.loads(sys.stdin.readline()) for _ in range(3)][2]
+if "OPENAI_API_KEY" in os.environ or sys.argv[1:] != ["app-server"]:
+    sys.exit("asked for something else")
+answer = {{"error": {{"code": -32600, "message": "no usage here"}}}}
+if asked["method"] == "account/read" and asked["params"] == {{"refreshToken": True}}:
+    path = os.path.realpath(os.environ["HOME"] + "/.codex/auth.json")
+    login = json.load(open(path))
+    ends = base64.urlsafe_b64encode(json.dumps({{"exp": int(time.time()) + 86400}}).encode()).decode().rstrip("=")
+    login["tokens"]["access_token"] = f"e30.{{ends}}.demo-renewed-{{time.time_ns()}}"
+    with open(path + ".new", "w") as f:
+        json.dump(login, f)
+    os.replace(path + ".new", path)
+    answer = {{"result": {{}}}}
+print(json.dumps({{"id": 2}} | answer), flush=True)
+sys.stdin.read()
 """
 
 
@@ -766,9 +789,9 @@ def soon():
     return int(time.time() * 1000) + 60000
 
 
-def pause(seat, step):
+def pause(seat, step, **more):
     """Begins a turn that goes on until `release`."""
-    tell(seat, step, run=[f'while [ ! -e "$HOME/go-{step}" ]; do sleep 0.2; done'])
+    tell(seat, step, run=[f'while [ ! -e "$HOME/go-{step}" ]; do sleep 0.2; done'], **more)
     wait(f"{seat} to begin `{step}`", lambda: log(seat, "step", step))
 
 
@@ -828,7 +851,7 @@ def logins():
     renewals()
     accounts()
     killed()
-    traces()
+    traces("Claude's turns")
 
 
 def renewals():
@@ -885,21 +908,21 @@ def killed():
           left and no_login(FOREMAN) and not os.path.exists(file))
 
 
-def traces():
-    secrets = [b"demo-access-", b"demo-renewed-", b"demo-refresh"]
+def traces(after):
+    secrets = [b"demo-access-", b"demo-renewed-", b"demo-refresh", b"demo-identity", b"demo-key"]
     found = []
     for at, folders, names in os.walk(HOME):
         folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds")]
         for name in names:
             path = f"{at}/{name}"
-            # A running turn's own copy is where its access belongs.
-            if not os.path.isfile(path) or path.endswith("/agent/login/.credentials.json"):
+            # A running turn's own copy is where its access belongs, and a link leads to the logins.
+            if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
                 continue
             if any(s in open(path, "rb").read() for s in secrets):
                 found.append(path)
     text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
         docker("container", what, container(s)["id"]).stdout.encode() for s in PLACES for what in ("inspect", "logs"))
-    check("no access or refresh token is in Mork's home outside its logins, in its log or in what Docker tells",
+    check(f"after {after} no token is in Mork's home outside its logins, in its log or in what Docker tells",
           not found and not any(s in text for s in secrets), found)
 
 
@@ -1054,8 +1077,240 @@ def losing():
         check(f"{seat} reaches the host port again", *carried(seat, "kept"))
 
 
+CODEX_HANDED = "/run/mork/login/auth.json"
+CLAIMS = "https://api.openai.com/auth"
+MODEL = "gpt-6-luna"
+
+
+def jwt(claims, mark):
+    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"e30.{body}.{mark}"
+
+
+def codex_sign_in(mark, user="1", expires=FAR):
+    """Signs Codex in on the host with made-up tokens, or gives its login new access, told apart by `mark`."""
+    own = {"chatgpt_account_id": "account-1", "chatgpt_user_id": f"user-{user}", "chatgpt_plan_type": "pro"}
+    tokens = {"id_token": jwt({"email": "demo@example.invalid", CLAIMS: own}, "demo-identity"),
+              "access_token": jwt({"exp": expires // 1000}, mark),
+              "refresh_token": "demo-refresh", "account_id": "account-1"}
+    replace(CODEX_LOGIN, {"auth_mode": "chatgpt", "OPENAI_API_KEY": None, "tokens": tokens,
+                          "last_refresh": "2026-01-01T00:00:00Z"})
+
+
+def mark_of(access):
+    return access.rsplit(".", 1)[1]
+
+
+def mark(seat):
+    return mark_of(json.loads(inside(seat, "cat", CODEX_HANDED)[1])["tokens"]["access_token"])
+
+
+def last_login(seat):
+    return mark_of(log(seat, "login")[-1]["access"])
+
+
+def pick(seat, effort):
+    ok, said = ctl("pick", seat, "--model", MODEL, "--effort", effort)
+    if not ok:
+        raise RuntimeError(f"pick for {seat}: {said}")
+
+
+def asks(seat):
+    return [a["text"] for a in entities("ask") if a["open"] and a["agent"] == seat]
+
+
+def held_with(seat, words):
+    """Waits for the seat's red ask, and whether it says so."""
+    text = wait(f"an ask of {seat}", lambda: asks(seat), losing=True)[0]
+    return words in text, text
+
+
+def resume(seat):
+    ctl("resume", "--agent", seat)
+    wait("the ask to close", lambda: not asks(seat), losing=True)
+
+
+def asked(seat, pid):
+    """The requests that the Codex of that process was sent."""
+    return [e for e in log(seat, "asked") if e["pid"] == pid]
+
+
+def last_asked(seat):
+    return asked(seat, log(seat, "launch")[-1]["pid"])
+
+
+def methods(requests):
+    return [e["method"] for e in requests]
+
+
+OPENING = ["initialize", "initialized", "account/read"]
+
+
+def codex():
+    scene("12. Codex in the containers")
+    quiet()
+    count = len(turns(FOREMAN))
+    replace(CODEX_LOGIN, {"auth_mode": "apikey", "OPENAI_API_KEY": "demo-key"})
+    pick(FOREMAN, "low")
+    tell(FOREMAN, "keyless", records=3)
+    ok, said = held_with(FOREMAN, "mork login codex")
+    check("with only an API key on the host no turn starts, and the ask names the sign-in",
+          ok and len(turns(FOREMAN)) == count, said)
+    codex_sign_in("demo-access-c1")
+    resume(FOREMAN)
+    did(FOREMAN, "keyless")
+    check("signed in, the picked Codex does the task", records(FOREMAN, "keyless") == [0, 1, 2])
+    codex_logins()
+    codex_resumed()
+    codex_steered()
+    codex_accounts()
+    codex_refused()
+    traces("Codex's turns")
+
+
+def codex_logins():
+    pick(RESEARCHER, "high")
+    for seat, more in ((FOREMAN, {}), (RESEARCHER, {"fail": "the stand-in's usage limit"})):
+        pause(seat, "together", **more)
+    for seat in PLACES:
+        text = inside(seat, "cat", CODEX_HANDED)[1]
+        login = json.loads(text)
+        body = login["tokens"]["id_token"].split(".")[1]
+        shown = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        check(f"{seat}'s turn has Codex's access alone, with no refresh token and none of the real identity token",
+              sorted(login) == ["auth_mode", "last_refresh", "mork", "tokens"] and login["tokens"]["refresh_token"] == ""
+              and list(shown) == [CLAIMS] and len(shown[CLAIMS]) == 3 and "demo-identity" not in text
+              and login["mork"]["job"] == turns(seat)[-1]["id"], (sorted(login), shown))
+        said = [inside(seat, "sh", "-c", c, user=u)[0] for u in ("node", "0")
+                for c in (f"echo x >> {CODEX_HANDED}", f"rm {CODEX_HANDED}")]
+        files = inside(seat, "ls", "-A", "/run/mork/login")[1]
+        check(f"{seat}'s login folder holds that file alone, which nobody there can change or remove",
+              files == "auth.json" and all(said), (files, said))
+    before = {s: turns(s)[-1]["id"] for s in PLACES}
+    running = lambda: all(turns(s)[-1]["id"] == before[s] and not turns(s)[-1].get("settled") for s in PLACES)
+    codex_sign_in("demo-access-c2", expires=int(time.time() * 1000) + 20 * 60000)
+    renewed = lambda: all(mark(s).startswith("demo-renewed-") for s in PLACES) and mark(FOREMAN) == mark(RESEARCHER)
+    came = within("the renewed access", renewed)
+    check("access with 20 minutes left is renewed on the host and reaches both running Codex turns",
+          came and running(), [mark(s) for s in PLACES])
+    had = mark(FOREMAN)
+    codex_sign_in("demo-access-c3", user="2")
+    told = lambda: messages("Codex was signed in to another account")
+    within("the line on the card", told)
+    time.sleep(2)
+    check("another user is told once on the card, and both turns go on with what they had",
+          len(told()) == 1 and [mark(s) for s in PLACES] == [had] * 2 and running(), [m["text"] for m in told()])
+    release(FOREMAN, "together")
+    did(FOREMAN, "together")
+    count = len(turns(RESEARCHER))
+    release(RESEARCHER, "together")
+    ok, said = held_with(RESEARCHER, "the stand-in's usage limit")
+    time.sleep(5)
+    check("a turn whose login was replaced and that ends in an error raises an ask and isn't run again",
+          ok and len(turns(RESEARCHER)) == count, said)
+    resume(RESEARCHER)
+    tell(RESEARCHER, "after", records=1)
+    did(RESEARCHER, "after")
+    check("the next turn has the new user's access", last_login(RESEARCHER) == "demo-access-c3", last_login(RESEARCHER))
+    for seat in PLACES:
+        check(f"{seat}'s login is gone after its turn", no_login(seat))
+
+
+def codex_resumed():
+    first = next(e for e in log(FOREMAN, "launch") if "set" in e)
+    begun = asked(FOREMAN, first["pid"])
+    check("a picked Codex starts a thread with its model and effort",
+          methods(begun) == [*OPENING, "thread/start", "turn/start"] and first["args"][-1] == "app-server"
+          and (begun[-1]["model"], begun[-1]["effort"]) == (MODEL, "low"), begun[-1])
+    inside(FOREMAN, "sh", "-c", 'echo \'model = "other"\' > "$HOME/.mork/codex/config.toml"')
+    quiet()
+    pick(FOREMAN, "medium")
+    tell(FOREMAN, "resumed", records=1)
+    did(FOREMAN, "resumed")
+    then, launch = last_asked(FOREMAN), log(FOREMAN, "launch")[-1]
+    check("its next turn resumes that thread with the effort picked since",
+          methods(then) == [*OPENING, "thread/resume", "turn/start"] and then[-2]["thread"] == begun[-1]["thread"]
+          and [(e["model"], e["effort"]) for e in then[-2:]] == [(MODEL, "medium")] * 2, then[-2:])
+    check("neither the image's own OPENAI_ and CODEX_ variables nor settings left in the home reach it",
+          launch["set"] == ["CODEX_HOME", "CODEX_REFRESH_TOKEN_URL_OVERRIDE"] and launch["settings"] == "",
+          (launch["set"], launch["settings"]))
+
+
+def kill_mini(seat):
+    at = f"{HOME}/containers/{container(seat)['name']}"
+    old = processes("mini")[at]
+    os.kill(old, signal.SIGKILL)
+    wait("another Mini-Mork", lambda: processes("mini").get(at, old) != old)
+
+
+def codex_steered():
+    quiet()
+    count = len(turns(FOREMAN))
+    inside(FOREMAN, "sh", "-c", 'touch "$HOME/demo/slow"')
+    launches = len(log(FOREMAN, "launch"))
+    tell(FOREMAN, "guided", records=3, until="enough")
+    wait("Codex to be asked for its account",
+         lambda: len(log(FOREMAN, "launch")) > launches and "account/read" in methods(last_asked(FOREMAN)))
+    kill_mini(FOREMAN)
+    inside(FOREMAN, "rm", "/home/node/demo/slow")
+    wait("the task", lambda: records(FOREMAN, "guided") == [0, 1, 2])
+    kill_mini(FOREMAN)
+    steers = lambda: methods(last_asked(FOREMAN)).count("turn/steer")
+    tell(FOREMAN, "steer-1", records=1)
+    wait("the first message", lambda: steers() == 1)
+    kill_mini(FOREMAN)
+    tell(FOREMAN, "steer-2", records=1)
+    wait("the second message", lambda: steers() == 2)
+    inside(FOREMAN, "sh", "-c", 'touch "$HOME/demo/enough"')
+    for step in ("guided", "steer-1", "steer-2"):
+        wait(f"`{step}`", lambda: records(FOREMAN, step))
+    idle(FOREMAN)
+    sent = last_asked(FOREMAN)
+    ids = [e["id"] for e in sent if "id" in e]
+    check("two messages steer one running turn, which does what they say",
+          len(turns(FOREMAN)) == count + 1 and records(FOREMAN, "steer-1") == [0] == records(FOREMAN, "steer-2"),
+          len(turns(FOREMAN)) - count)
+    check("with its Mini-Mork killed before the thread, after the task and after a message, each is sent once",
+          methods(sent) == [*OPENING, "thread/resume", "turn/start", "turn/steer", "turn/steer"]
+          and len(ids) == len(set(ids)) and len(log(FOREMAN, "launch")) == launches + 1,
+          [(e.get("id"), e["method"]) for e in sent])
+
+
+def codex_accounts():
+    inside(RESEARCHER, "sh", "-c", 'touch "$HOME/demo/another"')
+    tell(RESEARCHER, "misled", records=1)
+    ok, said = held_with(RESEARCHER, "another account")
+    check("a Codex that shows another user is never sent a thread or the task",
+          ok and methods(last_asked(RESEARCHER)) == OPENING, (said, methods(last_asked(RESEARCHER))))
+    inside(RESEARCHER, "rm", "/home/node/demo/another")
+    resume(RESEARCHER)
+    did(RESEARCHER, "misled")
+    check("after `resume` the task is done once", records(RESEARCHER, "misled") == [0])
+    inside(RESEARCHER, "sh", "-c", 'touch "$HOME/demo/silent"')
+    tell(RESEARCHER, "unshown", records=1)
+    did(RESEARCHER, "unshown")
+    sent = methods(last_asked(RESEARCHER))
+    check("a Codex that shows no account is asked again, and then given the task",
+          sent == [*OPENING, "account/read", "thread/resume", "turn/start"] and records(RESEARCHER, "unshown") == [0], sent)
+
+
+def codex_refused():
+    codex_sign_in("demo-access-c4", user="2")
+    tell(RESEARCHER, "refused", fail="error sending request for url (http://127.0.0.1:1/none)")
+    ok, said = held_with(RESEARCHER, "refused its login")
+    before = len(log(RESEARCHER, "login"))
+    check("access refused during a turn raises an ask that says so",
+          ok and last_login(RESEARCHER) == "demo-access-c4", said)
+    resume(RESEARCHER)
+    tell(RESEARCHER, "again-in", records=1)
+    did(RESEARCHER, "again-in")
+    since = [mark_of(e["access"]) for e in log(RESEARCHER, "login")[before:]]
+    check("and the seat's next turn starts on access renewed first",
+          all(m.startswith("demo-renewed-") for m in since), since)
+
+
 def ending():
-    scene("12. The end")
+    scene("13. The end")
     elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
     check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
     ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
@@ -1086,6 +1341,7 @@ def run():
     streams()
     losses()
     losing()
+    codex()
     ending()
 
 

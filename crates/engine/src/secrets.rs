@@ -138,9 +138,14 @@ impl Secrets {
     // A turn may run on access that its pool's login no longer holds.
     fn add_container_copies(&mut self, containers: &Path) {
         for dir in files::child_dirs(containers).unwrap_or_default() {
-            let file = login_files::regular(&dir, &Path::new("agent/login").join(login_files::CLAUDE_CREDENTIALS));
-            for v in json_values(file, &["/claudeAiOauth/accessToken"]) {
-                self.add("the Claude login", &v);
+            for (kind, file, pointer) in [
+                ("the Claude login", login_files::CLAUDE_CREDENTIALS, "/claudeAiOauth/accessToken"),
+                ("the Codex login", login_files::CODEX_HANDED, "/tokens/access_token"),
+            ] {
+                let file = login_files::regular(&dir, &Path::new("agent/login").join(file));
+                for v in json_values(file, &[pointer]) {
+                    self.add(kind, &v);
+                }
             }
         }
     }

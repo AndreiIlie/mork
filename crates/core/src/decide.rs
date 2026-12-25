@@ -2,7 +2,7 @@
 //! intents for the engine to carry out after it commits, and the answer to a command.
 
 use mork_types::Command;
-use mork_types::config::Config;
+use mork_types::config::{Cli, Config};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::state::{Job, Sender};
 use mork_types::{AgentKey, CardId, JobId};
@@ -90,9 +90,10 @@ pub enum Event {
         agent: AgentKey,
         reason: String,
     },
-    /// A Claude pool was signed in to another account while these container turns ran on it.
+    /// A CLI was signed in to another account, a Claude one in its pool `account`, while these container turns ran on it.
     LoginReplaced {
-        account: String,
+        cli: Cli,
+        account: Option<String>,
         jobs: Vec<JobId>,
     },
     /// A build job ended: its build is in place, or it failed and left none (1.8.3).
@@ -345,7 +346,9 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         }
         Event::MasterSeen { tip, current, pinned } => updates::seen(state, tip, current, pinned.as_ref(), ctx),
         Event::LoginHeld { agent, reason } => crate::container_login::held(state, agent, reason, ctx),
-        Event::LoginReplaced { account, jobs } => crate::container_login::replaced(state, account, jobs, ctx),
+        Event::LoginReplaced { cli, account, jobs } => {
+            crate::container_login::replaced(state, *cli, account.as_deref(), jobs, ctx)
+        }
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
         Event::MockPortCollision { card, port } => crate::lifecycle::mock::collided(state, card, *port, ctx),
         Event::SandboxNamed { card, vm } => crate::sandbox::named(state, card, vm),

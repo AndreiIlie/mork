@@ -3,7 +3,8 @@
 
 use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
-use mork_types::config::Ports;
+use mork_types::card::Card;
+use mork_types::config::{Cli, Ports};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::{Recorded, Said};
 use mork_types::state::{Agent, AgentStatus, Fresh, MessageKind, Sender, Settlement};
@@ -32,6 +33,18 @@ pub(crate) fn refusal(project: &str, what: &str, ctx: Ctx<'_>) -> Result<(), Str
         "{project} runs its seats in containers ([projects.{project}.container]), where only report cards run yet: {what} \
          can't start there, and nothing of it runs on the host instead"
     ))
+}
+
+/// Whether a CLI of a container's image can be signed in there by this host's Mork.
+pub(crate) fn runs(cli: Cli) -> bool {
+    matches!(cli, Cli::Claude | Cli::Codex)
+}
+
+/// Whether the place the seat's turns run in takes the CLI, in a decision that may be starting its card.
+pub(crate) fn takes(p: &Poster<'_>, card: Option<&Card>, a: &Agent, cli: Cli) -> bool {
+    let sandboxed = card.is_some_and(|c| crate::sandbox::holds_seat(p, &c.id, a));
+    let contained = card.is_some_and(|c| c.contained);
+    (cli == Cli::Claude || !sandboxed) && (runs(cli) || !contained)
 }
 
 /// Whether the seat's turns run in a container of its own, made or not.

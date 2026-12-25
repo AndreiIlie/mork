@@ -3,11 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::state::{MessageKind, Sender, Settlement};
+use mork_types::config::Cli;
+use mork_types::job::Live;
+use mork_types::state::{Job, MessageKind, Sender, Settlement};
 use mork_types::{AgentKey, JobId};
 use serde_json::json;
 
-use crate::decide::{Ctx, Decision};
+use crate::decide::{Ctx, Decision, SessionSeen};
 use crate::messages::places::card_of;
 use crate::post::Poster;
 use crate::state::{Change, State};
@@ -28,8 +30,14 @@ pub(crate) fn held(state: &State, key: &AgentKey, reason: &str, ctx: Ctx<'_>) ->
     d
 }
 
+/// Whether a turn that ended in error isn't run again: it would go on under the account that replaced its own. Codex's
+/// stream doesn't tell a reached limit from another error.
+pub(crate) fn final_error(job: &Job, session: &SessionSeen) -> bool {
+    job.login_replaced && (session.refused() || matches!(job.spec.live, Some(Live::Codex { .. })))
+}
+
 /// Marks the running turns, whose readings and refusals are no longer their pool's, and tells each card once.
-pub(crate) fn replaced(state: &State, account: &str, jobs: &[JobId], ctx: Ctx<'_>) -> Decision {
+pub(crate) fn replaced(state: &State, cli: Cli, account: Option<&str>, jobs: &[JobId], ctx: Ctx<'_>) -> Decision {
     let mut d = Decision::default();
     let mut p = Poster::for_ctx(state, ctx);
     let mut cards: BTreeMap<String, Vec<&str>> = BTreeMap::new();
@@ -41,11 +49,12 @@ pub(crate) fn replaced(state: &State, account: &str, jobs: &[JobId], ctx: Ctx<'_
         let card = state.agents.get(&job.owner).and_then(|a| card_of(state, &a.place));
         cards.entry(card.map(|c| c.to_string()).unwrap_or_default()).or_default().push(job.owner.as_str());
     }
-    let label = ctx.config.pool_label(account);
+    let login =
+        account.map_or_else(|| "Codex".to_owned(), |name| format!("Claude pool `{}`", ctx.config.pool_label(name)));
     for (card, seats) in cards.iter().filter(|(card, _)| !card.is_empty()) {
-        p.journal("login.replaced", Some(card), json!({"account": account, "agents": seats}));
+        p.journal("login.replaced", Some(card), json!({"cli": cli.as_str(), "account": account, "agents": seats}));
         let text = format!(
-            "Claude pool `{label}` was signed in to another account during a turn of {}. A running turn \
+            "{login} was signed in to another account during a turn of {}. A running turn \
              finishes on the account it started with, its later usage readings are left out, and the next turn uses the \
              new account.",
             seats.join(" and ")

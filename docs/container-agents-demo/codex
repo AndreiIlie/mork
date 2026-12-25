@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+// A stand-in for Codex in the container demo. It speaks `codex app-server`'s requests, and shows the account of the login
+// in its home, as Codex does once its provider has confirmed it. It logs every request it is sent.
+'use strict'
+const fs = require('fs')
+const path = require('path')
+const { randomUUID } = require('crypto')
+const { log, sleep, told, forget, steps, take, perform, reply } = require('/usr/local/lib/steps.js')
+
+const home = process.env.CODEX_HOME
+const threads = path.join(home, 'sessions')
+const out = (line) => fs.writeSync(1, JSON.stringify(line) + '\n')
+const claims = (token) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url'))['https://api.openai.com/auth']
+
+let threadId, model
+let over = false
+const tell = (method, params) => out({ method, params: { threadId, ...params } })
+const item = (type, more) => tell('item/completed', { item: { id: randomUUID(), type, ...more } })
+const say = (text) => item('agentMessage', { text })
+
+// `slow` holds the answer back, `silent` fails it once and `another` names a wrong user, while they are there.
+async function account() {
+  while (told('slow')) await sleep(100)
+  const { tokens } = JSON.parse(fs.readFileSync(path.join(home, 'auth.json')))
+  log('login', { access: tokens.access_token })
+  if (told('silent')) {
+    forget('silent')
+    throw new Error('the stand-in shows no account this time')
+  }
+  const own = claims(tokens.id_token)
+  return {
+    account: { type: 'chatgpt', email: null, planType: own.chatgpt_plan_type },
+    userId: told('another') ? 'another' : own.chatgpt_user_id,
+    workspaceRouting: { chatgptAccountId: own.chatgpt_account_id },
+  }
+}
+
+function open(id) {
+  fs.mkdirSync(threads, { recursive: true })
+  if (id && !fs.existsSync(path.join(threads, id))) throw new Error(`no rollout found for thread id ${id}`)
+  threadId = id ?? randomUUID()
+  fs.writeFileSync(path.join(threads, threadId), '')
+  return { thread: { id: threadId }, model }
+}
+
+async function turn(params) {
+  tell('turn/started', { turn: { id: 'turn-1' } })
+  let last = {}
+  while (steps.length) {
+    last = steps.shift()
+    await perform(last, say)
+  }
+  over = true
+  log('done', { step: last.name ?? null })
+  if (last.fail) {
+    const error = { message: last.fail, codexErrorInfo: 'other' }
+    tell('error', { error, willRetry: false })
+    return tell('turn/completed', { turn: { id: 'turn-1', status: 'failed', error } })
+  }
+  say(JSON.stringify(reply(params.outputSchema, last)))
+  const count = { totalTokens: 2, inputTokens: 1, cachedInputTokens: 0, outputTokens: 1 }
+  tell('thread/tokenUsage/updated', { tokenUsage: { total: count, last: count, modelContextWindow: 100000 } })
+  tell('turn/completed', { turn: { id: 'turn-1', status: 'completed' } })
+}
+
+const words = (params) => params.input.map((i) => i.text ?? '').join('\n')
+const answers = {
+  initialize: () => ({}),
+  'account/read': account,
+  'thread/start': () => open(),
+  'thread/resume': (params) => open(params.threadId),
+  'turn/start': (params) => {
+    log('input', { delivered: false })
+    take(words(params))
+    setImmediate(() => turn(params))
+    return { turn: { id: 'turn-1' } }
+  },
+  'turn/steer': (params) => {
+    if (over) throw new Error('no active turn to steer')
+    log('input', { delivered: true })
+    take(words(params))
+    item('userMessage', { clientId: params.clientUserMessageId })
+    return { turnId: 'turn-1' }
+  },
+}
+
+process.on('SIGTERM', () => {
+  log('term')
+  process.exit(143)
+})
+const set = Object.keys(process.env).filter((name) => /^(OPENAI|CODEX)_/.test(name))
+const settings = ['config.toml', 'environments.toml'].map((f) => fs.readFileSync(path.join(home, f), 'utf8')).join('')
+log('launch', { parent: process.ppid, args: process.argv.slice(2), set: set.sort(), settings })
+require('readline')
+  .createInterface({ input: process.stdin })
+  .on('line', async (line) => {
+    const { id, method, params } = JSON.parse(line)
+    const effort = params?.effort ?? params?.config?.model_reasoning_effort
+    log('asked', { id, method, thread: params?.threadId, model: params?.model, effort })
+    if (id === undefined) return
+    model = params?.model ?? model
+    try {
+      out({ id, result: await answers[method](params) })
+    } catch (e) {
+      out({ id, error: { code: -32600, message: e.message } })
+    }
+  })
+  .on('close', () => process.exit(0))

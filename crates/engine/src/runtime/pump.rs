@@ -149,7 +149,7 @@ impl Engine {
                 continue;
             }
             let ctx = self.ctx_now();
-            let codex_exec = seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
+            let codex_exec = !contained && seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
             let Some(plan) = turns::plan(&self.state, &key, ctx, codex_exec) else { continue };
             let made = match (contained, boxed) {
                 (true, _) => self.container_turn(&plan),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
-# a real Mork in a scratch folder runs two seats in containers with a stand-in CLI. See docs/container-agents.md.
+# a real Mork in a scratch folder runs two seats in containers with stand-in CLIs. See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
@@ -100,8 +100,12 @@ cleanup() {
 trap cleanup EXIT
 
 draft="$(docker create --network none "$BASE_IMAGE" true)"
-docker cp "$here/container-agents-demo/claude" "$draft:/usr/local/bin/claude" >/dev/null
-docker commit --change 'USER node' --change 'WORKDIR /home/node' "$draft" "$image" >/dev/null
+for file in bin/claude bin/codex lib/steps.js; do
+    docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
+done
+# Settings of an image's own, which must not reach its Codex.
+docker commit --change 'USER node' --change 'WORKDIR /home/node' \
+    --change 'ENV OPENAI_API_KEY=image-key CODEX_HOME=/nowhere' "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null
 draft=""
 

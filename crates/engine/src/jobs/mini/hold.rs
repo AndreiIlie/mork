@@ -5,12 +5,15 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::login::{Expected, STARTS, Unproved, clean};
+use mork_types::config::Cli;
+
+use super::login::{Expected, STARTS, Unproved, clean, codex_home};
 use super::record::{Ended, Recorder, STEP, TurnDir};
 use crate::jobs::procs::libc_sig;
 use crate::{clock, files};
@@ -51,8 +54,27 @@ fn refused(why: String) -> Ended {
     Ended { error: Some(why), ..Ended::default() }
 }
 
-// Runs the CLI, started again only while it neither shows its account nor was told or said anything.
+// How the turn's CLI is started.
+struct Start<'a> {
+    argv: &'a [String],
+    named: &'a str,
+    // The account Claude must show before it is given anything.
+    login: Option<Expected>,
+    codex_home: Option<PathBuf>,
+}
+
 fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<Ended> {
+    if argv[0] != Cli::Codex.as_str() {
+        return claude(dir, job, named, argv);
+    }
+    match codex_home(job) {
+        Ok(home) => Ok(ran(dir, &Start { argv, named, login: None, codex_home: Some(home) })?.0),
+        Err(why) => Ok(refused(why)),
+    }
+}
+
+// Runs Claude, started again only while it neither shows its account nor was told or said anything.
+fn claude(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<Ended> {
     let mut starts = 0;
     loop {
         starts += 1;
@@ -60,8 +82,9 @@ fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Resu
             Ok(login) => login,
             Err(why) => return Ok(refused(why)),
         };
-        let (ended, unproved) = ran(dir, &login, named, argv)?;
-        let Some(why) = unproved else { return Ok(ended) };
+        let start = Start { argv, named, login: Some(login), codex_home: None };
+        let (ended, unproved) = ran(dir, &start)?;
+        let (Some(why), Some(login)) = (unproved, &start.login) else { return Ok(ended) };
         let untouched = (ended.out, ended.err) == (0, 0) && ended.error.is_none() && !dir.end().exists();
         if why != Unproved::Silent || starts == STARTS || !untouched {
             return Ok(Ended { error: Some(login.words(why)), ..ended });
@@ -99,10 +122,14 @@ fn others(dir: &TurnDir) -> io::Result<Option<String>> {
 }
 
 // The CLI's end, and why it was given nothing, if so.
-fn ran(dir: &TurnDir, login: &Expected, named: &str, argv: &[String]) -> io::Result<(Ended, Option<Unproved>)> {
+fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)> {
+    let argv = start.argv;
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    clean(&mut cmd, named);
+    clean(&mut cmd, if start.codex_home.is_some() { Cli::Codex } else { Cli::Claude }, start.named);
+    if let Some(home) = &start.codex_home {
+        cmd.env("CODEX_HOME", home);
+    }
     // It dies with this process: nobody else would know that it runs.
     mork_sys::prepare_held_spawn(&mut cmd);
     let mut child = match cmd.spawn() {
@@ -126,7 +153,9 @@ fn ran(dir: &TurnDir, login: &Expected, named: &str, argv: &[String]) -> io::Res
         let err = record("err", err.map(|p| Box::new(p) as Box<dyn Pipe>));
         s.spawn(|| {
             let pipe = stdin?;
-            let Some(why) = login.unproved(&exited) else { return fed(dir, pipe, &exited).ok() };
+            let Some(why) = start.login.as_ref().and_then(|l| l.unproved(&exited)) else {
+                return fed(dir, pipe, &exited).ok();
+            };
             let _ = unproved.set(why);
             broken.store(true, Ordering::SeqCst);
             // Its input stays open until it is gone: closed, it would begin a turn of nothing.

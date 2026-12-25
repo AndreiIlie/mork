@@ -64,6 +64,10 @@ impl Reader {
         self.vibe.last_ms = None;
     }
 
+    pub(super) fn codex_running(&self) -> bool {
+        self.codex.running.is_some()
+    }
+
     pub(super) fn vibe_running(&self) -> bool {
         self.vibe.running.is_some()
     }
@@ -79,6 +83,8 @@ impl Engine {
     }
 
     fn read_limits_of(&mut self, cli: Cli) {
+        // Both could spend the same refresh token.
+        let renewing = cli == Cli::Codex && self.renewing_codex();
         let slot = self.limits_read.slot(cli);
         if let Some(rx) = &slot.running {
             let answered = match rx.try_recv() {
@@ -99,6 +105,7 @@ impl Engine {
         if slot.last_ms.is_some_and(|t| now - t < EVERY_MS)
             || !matches!(self.phase, Phase::Ready)
             || super::super::jobs::context::wall_unavailable().is_some()
+            || renewing
         {
             return;
         }
@@ -260,7 +267,7 @@ impl Engine {
         let argv: Vec<String> = match cli {
             Cli::Agy => ["agy", "usage", "--json"].map(str::to_owned).to_vec(),
             Cli::Vibe => cli::vibe::argv(),
-            _ => vec!["codex".into(), "app-server".into()],
+            _ => cli::codex::app_server(),
         };
         self.host_spec(cli, None, argv, now)
     }

@@ -1,4 +1,5 @@
-// A turn whose Claude runs in its card's Docker Sandbox: its job, the client that replaces a dead one, and its stop.
+// A turn whose Claude runs in its card's Docker Sandbox: its job, the client that replaces a dead one, and its stop. A
+// container's turn is made here too.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -10,6 +11,7 @@ use mork_types::JobId;
 use mork_types::config::Cli;
 use mork_types::job::{InSandbox, JobKind, Live, WallMode};
 use mork_types::state::{Agent, Job};
+use serde_json::Value;
 
 use super::Engine;
 use super::pump::{job_of, turn_prompt};
@@ -20,6 +22,8 @@ use crate::jobs::{launch, procs, sandbox};
 use crate::{cli, clock, files, random};
 
 const LONGEST_WAIT: u64 = 30;
+
+type Boxed = (Vec<String>, Live, Option<String>);
 
 /// What a turn outside a wall of this host is made with, beside its plan.
 pub(super) struct BoxedTurn<'a> {
@@ -34,10 +38,11 @@ pub(super) struct BoxedTurn<'a> {
     pub env: BTreeMap<String, String>,
 }
 
-/// All that Claude is told by its environment there: no setting of this host's, and no job a script could outlive.
-pub(super) fn boxed_env(a: &Agent, card: &str, project: &str) -> BTreeMap<String, String> {
+/// All that a CLI is told by its environment there: no setting of this host's, and no job a script could outlive.
+pub(super) fn boxed_env(a: &Agent, cli: Cli, card: &str, project: &str) -> BTreeMap<String, String> {
     let identity = [("MORK_AGENT", a.key.as_str()), ("MORK_CARD", card), ("MORK_PROJECT", project)];
-    identity.into_iter().chain(crate::jobs::context::CLAUDE_ENV).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
+    let own = crate::jobs::context::CLAUDE_ENV.into_iter().filter(|_| cli == Cli::Claude);
+    identity.into_iter().chain(own).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
 }
 
 impl Engine {
@@ -52,33 +57,49 @@ impl Engine {
         job.spec.env.insert("MORK_JOB".into(), job.id.as_str().to_owned());
         let account = self.seat_of(&a.key)?.account;
         let account = account.ok_or("the turn has no Claude account to compare the sandbox's with")?;
-        job.spec.sandbox = Some(InSandbox { card: s.card.clone(), account, env: boxed_env(a, &s.card, &s.project) });
-        Ok((job, Some(session)))
+        job.spec.sandbox =
+            Some(InSandbox { card: s.card.clone(), account, env: boxed_env(a, Cli::Claude, &s.card, &s.project) });
+        Ok((job, session))
     }
 
-    /// The job of such a turn, and its session.
-    pub(super) fn boxed_turn(&self, plan: &TurnPlan, turn: BoxedTurn<'_>) -> Result<(Job, String), String> {
+    // Its command line, how its input is spoken and the session it is given: Codex, which only a container runs, names
+    // its own.
+    fn boxed_cli(&self, plan: &TurnPlan, turn: &BoxedTurn<'_>, schema: &Value) -> Result<Boxed, String> {
         let a = &plan.agent;
         let seat = &self.seat_of(&a.key)?;
-        if seat.cli != Cli::Claude {
-            return Err(format!("a {} runs only Claude, and {} is given {}", turn.place, a.key, seat.cli.as_str()));
+        let (style, cap) = (self.style(a), self.ctx.config.mork.context_cap());
+        if seat.cli == Cli::Codex && turn.login.is_some() {
+            let thread = plan.session.as_deref().filter(|_| plan.resume).map(str::to_owned);
+            let (model, effort) = (Some(seat.model.clone()), Some(seat.effort));
+            let live = Live::Codex { thread, images: Vec::new(), model, effort };
+            return Ok((cli::codex::app_server_argv(seat, &[], style.as_deref(), cap), live, None));
         }
-        let now = clock::now_ms();
-        let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
-        let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
+        if seat.cli != Cli::Claude {
+            return Err(format!("{} is given {}, which runs in no {}", a.key, seat.cli.as_str(), turn.place));
+        }
         let session = match &plan.session {
             Some(id) => id.to_string(),
             None => random::uuid().map_err(|e| e.to_string())?,
         };
         let dirs =
             cli::claude::Dirs { images: None, skills: turn.skills, program: Some(turn.program), login: turn.login };
-        let (style, cap) = (self.style(a), self.ctx.config.mork.context_cap());
-        let argv = cli::claude::argv(seat, &session, plan.resume, &schema, dirs, style.as_deref(), cap);
+        let argv = cli::claude::argv(seat, &session, plan.resume, schema, dirs, style.as_deref(), cap);
+        Ok((argv, Live::Claude { session: session.clone() }, Some(session)))
+    }
+
+    /// The job of such a turn, and the session it is given.
+    pub(super) fn boxed_turn(&self, plan: &TurnPlan, turn: BoxedTurn<'_>) -> Result<(Job, Option<String>), String> {
+        let a = &plan.agent;
+        let seat = &self.seat_of(&a.key)?;
+        let now = clock::now_ms();
+        let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
+        let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
+        let (argv, live, session) = self.boxed_cli(plan, &turn, &schema)?;
         let places = WallPlaces::default();
         let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, turn.cwd, &places, turn.env, None, now);
         spec.mounts.clear();
         spec.wall = WallMode::None;
-        spec.live = Some(Live::Claude { session: session.clone() });
+        spec.live = Some(live);
         // The session is out of a short retry's sight there: each try sends its whole request.
         let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
         let mut job = job_of(spec, turn_prompt(plan, None, &[], ""), files);

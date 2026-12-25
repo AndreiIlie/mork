@@ -11,19 +11,22 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use mork_types::job::ExitRecord;
+use mork_types::config::Cli;
+use mork_types::job::{ExitRecord, Live};
 use mork_types::mini::{Run, Said};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::keep::{Keeper, Standing};
 use super::record::{CHUNK, Ended, PIECE, STEP, Tell, Told};
 use crate::cli::live::seq_of;
+use crate::container_login::Handed;
 use crate::jobs::docker_attach::DockerClient;
 use crate::jobs::docker_attach::exec::Started;
 use crate::jobs::docker_attach::frame::{FrameReader, PrefixedReader, StreamKind};
 use crate::jobs::docker_attach::http::Upgraded;
 use crate::jobs::docker_attach::owned::BINARY;
-use crate::jobs::feed::Feed;
+use crate::jobs::feed::{Before, Feed};
 use crate::jobs::folder::JobDir;
 use crate::jobs::supervisor;
 use crate::{clock, encoding, files, random};
@@ -115,7 +118,10 @@ impl Turn {
             lost: None,
         };
         match end {
-            End::Ended(e) => (exit.code, exit.signal, exit.error) = (e.code, e.signal, e.error),
+            End::Ended(e) => {
+                let refused = kept.feed.refused().map(str::to_owned);
+                (exit.code, exit.signal, exit.error) = (e.code, e.signal, e.error.or(refused));
+            }
             End::Lost(what) => exit.lost = Some(what),
             End::Refused(words) => exit.error = Some(words),
             End::Unstarted => {}
@@ -131,14 +137,26 @@ impl Turn {
         let text = std::fs::read(self.dir.fed())?;
         let whole = text.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
         fed.set_len(whole as u64)?;
-        let seq = |line: &[u8]| {
-            let said = serde_json::from_slice::<serde_json::Value>(line).ok()?;
-            seq_of(&self.job, said.get("uuid")?.as_str()?)
-        };
-        let given = (whole > 0).then(|| text[..whole].split(|b| *b == b'\n').filter_map(seq).collect::<BTreeSet<_>>());
-        let mut feed = Feed::new(&self.dir, &self.run.live, given)?;
+        let mut feed = Feed::new(&self.dir, &self.run.live, self.before(&text[..whole])?)?;
         feed.speak_to(fed.try_clone()?);
         Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed })
+    }
+
+    // What the input that was handed on already says: each CLI's lines name the message they bring in their own way.
+    fn before(&self, input: &[u8]) -> io::Result<Before> {
+        let lines: Vec<Value> =
+            input.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice(line).ok()).collect();
+        let codex = matches!(self.run.live, Live::Codex { .. });
+        let at = if codex { "/params/clientUserMessageId" } else { "/uuid" };
+        let seq = |line: &Value| seq_of(&self.job, line.pointer(at)?.as_str()?);
+        let given = (!input.is_empty()).then(|| lines.iter().filter_map(seq).collect::<BTreeSet<_>>());
+        if !codex {
+            return Ok(Before { given, ..Before::default() });
+        }
+        // The engine puts it back within a moment when it is missing, and asks for the turn again.
+        let login = Handed::read(&self.keeper.login(), Cli::Codex).filter(|h| h.mork.job == self.job);
+        let login = login.ok_or_else(|| io::Error::other("its container holds no login for it yet"))?;
+        Ok(Before { given, spoken: lines, account: Some(login.mork.account) })
     }
 
     fn followed(&self, kept: &mut Kept) -> io::Result<End> {

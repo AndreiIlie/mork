@@ -103,7 +103,7 @@ fn fed(job: &JobDir, spec: &JobSpec) -> io::Result<Option<Feed>> {
     // A sandbox's Claude may have its task from an earlier client.
     let given = spec.sandbox.is_some() && job.turn()?.is_some_and(|t| t.task != Task::None);
     let given = given.then(|| feed::delivered(job, &BTreeSet::new()).into_iter().map(|(seq, _)| seq).collect());
-    Feed::new(job, live, given).map(Some)
+    Feed::new(job, live, feed::Before { given, ..Default::default() }).map(Some)
 }
 
 fn watch_child(

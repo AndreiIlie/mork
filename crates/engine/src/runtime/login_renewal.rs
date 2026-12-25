@@ -11,19 +11,24 @@ use mork_core::decide::Event;
 use mork_types::config::Cli;
 use mork_types::{AgentKey, JobId};
 
+use super::limits_read::LINES;
 use super::{Engine, Phase};
+use crate::cli;
 use crate::clock;
-use crate::container_login::{self, Handed, Login, Turn};
+use crate::container_login::{self, Handed, Login, Pool, Turn};
 use crate::jobs::folder::JobDir;
 use crate::jobs::launch::{self, Answer};
 use crate::jobs::mini::Folder;
 use crate::login_files::{self, Stamp};
 
-// Claude renews a login only once less than this is left of its access.
+// Claude renews a login only once less than this is left of its access, and a running Codex reads its file again only
+// then. No turn starts on less.
 const DUE_MS: i64 = 5 * 60_000;
-// Longer than the CLI's own wait for the provider: one ended halfway can lose the refresh token.
-const CUT: Duration = Duration::from_secs(30);
+// Codex has no lock against two renewals at once, so Mork's comes well before a host seat's own.
+const CODEX_LEAD_MS: i64 = 30 * 60_000;
 const AGAIN: Duration = Duration::from_secs(30);
+// While its access still lasts.
+const AGAIN_EARLY: Duration = Duration::from_secs(5 * 60);
 // Failed tries before a seat that waits for the login is held.
 const TRIES: u32 = 4;
 // How long a refused turn waits for the renewal that is due.
@@ -32,6 +37,10 @@ const REFUSED: Duration = Duration::from_secs(90);
 const ARGV: [&str; 7] =
     ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
 const ASK: &str = r#"{"type":"control_request","request_id":"mork-login","request":{"subtype":"initialize"}}"#;
+
+// Mork's usage read opens with the same two lines.
+const CODEX_ASK: [&str; 3] =
+    [LINES[0], LINES[1], r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{"refreshToken":true}}"#];
 
 #[derive(Debug)]
 struct Tries {
@@ -43,29 +52,44 @@ struct Tries {
 #[derive(Debug)]
 struct Copy {
     job: JobId,
-    stamps: [Option<Stamp>; 2],
+    stamps: Vec<Option<Stamp>>,
     // When its access ends; none once its pool's login is no longer that account's.
     ends_ms: Option<i64>,
 }
 
 #[derive(Debug, Default)]
 pub struct Renewals {
-    running: Option<(String, Receiver<Result<(), String>>)>,
-    tries: BTreeMap<String, Tries>,
+    running: Option<(Pool, Receiver<Result<(), String>>)>,
+    tries: BTreeMap<Pool, Tries>,
     // By container; none once its folder is known to hold no login.
     copies: BTreeMap<String, Option<Copy>>,
     refused: BTreeMap<JobId, Instant>,
+    // Codex's login file as it was when its access was refused: nothing else says that it needs renewing.
+    codex_refused: Option<Stamp>,
 }
 
 // A container's turn that hasn't settled.
 struct Running {
     job: JobId,
-    pool: String,
+    pool: Pool,
     container: String,
 }
 
 fn due(ends_ms: Option<i64>) -> bool {
-    ends_ms.is_some_and(|at| at - clock::now_ms() < DUE_MS)
+    ends_within(ends_ms, DUE_MS)
+}
+
+fn ends_within(ends_ms: Option<i64>, ms: i64) -> bool {
+    ends_ms.is_some_and(|at| at - clock::now_ms() < ms)
+}
+
+fn lead(pool: &Pool) -> i64 {
+    if *pool == Pool::Codex { CODEX_LEAD_MS } else { DUE_MS }
+}
+
+// Longer than the CLI's own wait for the provider: one ended halfway can lose the refresh token.
+fn cut(pool: &Pool) -> Duration {
+    Duration::from_secs(if *pool == Pool::Codex { 60 } else { 30 })
 }
 
 impl Engine {
@@ -78,11 +102,11 @@ impl Engine {
         self.take_renewal();
         let turns = self.container_turns();
         self.keep_copies(&turns);
-        let ending = |c: &Copy| due(c.ends_ms);
         let of = |t: &Running| {
-            self.links.logins.copies.get(&t.container)?.as_ref().filter(|c| ending(c)).map(|_| t.pool.clone())
+            let copy = self.links.logins.copies.get(&t.container)?.as_ref();
+            copy.filter(|c| ends_within(c.ends_ms, lead(&t.pool))).map(|_| t.pool.clone())
         };
-        let pools: BTreeSet<String> = turns.iter().filter_map(of).collect();
+        let pools: BTreeSet<Pool> = turns.iter().filter_map(of).collect();
         for pool in pools {
             self.renew(&pool);
         }
@@ -91,13 +115,14 @@ impl Engine {
     fn container_turns(&self) -> Vec<Running> {
         let of = |j: &mork_types::state::Job| {
             let container = j.spec.container.as_ref()?.name.clone();
-            Some(Running { job: j.id.clone(), pool: j.account.clone()?, container })
+            let pool = Pool::of(super::watch::cli_of(&self.state, &j.id)?, j.account.as_deref())?;
+            Some(Running { job: j.id.clone(), pool, container })
         };
         self.state.jobs.values().filter(|j| j.settled.is_none()).filter_map(of).collect()
     }
 
     fn keep_copies(&mut self, turns: &[Running]) {
-        let mut replaced: BTreeMap<String, Vec<JobId>> = BTreeMap::new();
+        let mut replaced: BTreeMap<Pool, Vec<JobId>> = BTreeMap::new();
         for t in turns {
             let stamps = self.login_stamps(&t.pool);
             let known = self.links.logins.copies.get(&t.container).and_then(Option::as_ref);
@@ -110,8 +135,9 @@ impl Engine {
                 Err(e) => self.log(&format!("{}: its login couldn't be handed on: {e}", t.job)),
             }
         }
-        for (account, jobs) in replaced {
-            self.apply(&Event::LoginReplaced { account, jobs });
+        for (pool, jobs) in replaced {
+            let account = pool.account().map(str::to_owned);
+            self.apply(&Event::LoginReplaced { cli: pool.cli(), account, jobs });
         }
         let used: BTreeSet<&str> = turns.iter().map(|t| t.container.as_str()).collect();
         self.links.logins.copies.retain(|name, _| self.state.containers.contains_key(name));
@@ -125,16 +151,20 @@ impl Engine {
         }
     }
 
-    fn login_stamps(&self, pool: &str) -> [Option<Stamp>; 2] {
-        let dir = login_files::claude_dir(pool);
-        [login_files::CLAUDE_CREDENTIALS, login_files::CLAUDE_CONFIG]
-            .map(|f| login_files::stamp(&self.opts.home.logins(), &dir.join(f)))
+    fn login_stamps(&self, pool: &Pool) -> Vec<Option<Stamp>> {
+        pool.files().iter().map(|f| login_files::stamp(&self.opts.home.logins(), f)).collect()
+    }
+
+    // Whether the provider refused the access that Codex's login still holds.
+    fn known_refused(&self, pool: &Pool) -> bool {
+        let refused = self.links.logins.codex_refused.filter(|_| *pool == Pool::Codex);
+        refused.is_some() && self.login_stamps(pool) == [refused]
     }
 
     /// Hands a turn about to start its pool's login.
     pub(super) fn hand_login(&mut self, id: &JobId) -> Result<(), String> {
         let turn = self.container_turns().into_iter().find(|t| t.job == *id);
-        let turn = turn.ok_or("the turn has no Claude account to sign in with")?;
+        let turn = turn.ok_or("the turn has no account to sign in with")?;
         self.bring(&turn).map(drop)
     }
 
@@ -147,15 +177,16 @@ impl Engine {
         let login = Login::of(&self.opts.home.logins(), &t.pool);
         let dir = Folder::of(&self.opts.home, &t.container).map_err(words)?.login();
         // After a restart the copy itself says which account its turn began on.
-        let kept = Handed::read(&dir).filter(|h| h.mork.job == t.job.as_str());
+        let kept = Handed::read(&dir, t.pool.cli()).filter(|h| h.mork.job == t.job.as_str());
         let same = match (&kept, &login) {
-            (None, None) => return Err(format!("Claude pool `{}` has no usable sign-in on this host", t.pool)),
+            (None, None) => return Err(format!("{} has no usable sign-in on this host", t.pool)),
             (Some(k), Some(l)) => k.mork.account == l.account,
             _ => true,
         };
         if let Some(l) = login.as_ref().filter(|l| same && !kept.as_ref().is_some_and(|k| l.is_in(k))) {
-            let turn = Turn { job: t.job.to_string(), pool: t.pool.clone(), account: l.account.clone() };
-            l.hand(&dir, &turn).map_err(words)?;
+            let pool = t.pool.account().unwrap_or(t.pool.cli().as_str()).to_owned();
+            let turn = Turn { job: t.job.to_string(), pool, account: l.account.clone() };
+            l.hand(&dir, &t.pool, &turn).map_err(words)?;
             // What the turn printed of the access it had stays masked beside the new one.
             let masks = self.reread_secrets();
             if let Some(live) = self.live.get_mut(&t.job) {
@@ -163,24 +194,34 @@ impl Engine {
             }
         }
         if let Some(Some(copy)) = self.links.logins.copies.get_mut(&t.container) {
-            copy.ends_ms = login.filter(|_| same).and_then(|l| l.expires_ms());
+            copy.ends_ms = login.filter(|_| same).and_then(|l| l.ends_ms);
         }
         Ok(same)
     }
 
     /// Whether a container seat's next turn has a login to start on; one that is ending is renewed first.
     pub(super) fn login_ready(&mut self, key: &AgentKey) -> bool {
-        let seat = self.seat_of(key).ok().filter(|s| s.cli == Cli::Claude);
-        let Some(pool) = seat.and_then(|s| s.account) else { return true };
-        // Its pool is seen to be signed out within a second, and the seat then waits for the sign-in.
-        let Some(login) = Login::of(&self.opts.home.logins(), &pool) else { return false };
-        if !due(login.expires_ms()) {
+        let seat = self.seat_of(key).ok();
+        let Some(pool) = seat.and_then(|s| Pool::of(s.cli, s.account.as_deref())) else { return true };
+        let sign_in = pool.sign_in();
+        let Some(login) = Login::of(&self.opts.home.logins(), &pool) else {
+            // A Claude pool is seen to be signed out within a second, and the seat then waits for the sign-in.
+            if pool == Pool::Codex {
+                let reason = format!("Codex isn't signed in with ChatGPT on this host. Run `{sign_in}`");
+                self.apply(&Event::LoginHeld { agent: key.clone(), reason });
+            }
+            return false;
+        };
+        let refused = self.known_refused(&pool);
+        if !refused && !due(login.ends_ms) {
             return true;
         }
         if self.links.logins.tries.get(&pool).is_some_and(|t| t.failed >= TRIES) {
+            let (why, cli) = (if refused { "was refused" } else { "is ending" }, pool.cli());
             let reason = format!(
-                "the login of Claude pool `{pool}` is ending and couldn't be renewed on this host. Check that `claude` \
-                 runs there and reaches its provider, or run `mork login claude {pool}`"
+                "the login of {pool} {why} and couldn't be renewed on this host. Check that `{}` runs there and \
+                 reaches its provider, or run `{sign_in}`",
+                cli.as_str()
             );
             self.apply(&Event::LoginHeld { agent: key.clone(), reason });
             return false;
@@ -193,19 +234,24 @@ impl Engine {
     pub(super) fn refusal_waits(&mut self, id: &JobId, dir: &JobDir) -> bool {
         let of = |j: &&mork_types::state::Job| j.spec.container.is_some() && !j.stop_requested && !j.login_replaced;
         let Some(job) = self.state.jobs.get(id).filter(of) else { return false };
-        let (Some(pool), launched) = (job.account.clone(), job.auth_stamp.clone()) else { return false };
+        let (account, launched) = (job.account.clone(), job.auth_stamp.clone());
         self.read_lines(id, dir, false);
+        let Some(account) = account else {
+            self.note_refused_codex(id, dir);
+            return false;
+        };
+        let pool = Pool::Claude(account.clone());
         let refused = |l: &super::Live| l.stream.auth_expired && !matches!(l.stream.result, Some(Ok(_)));
         if !self.live.get(id).is_some_and(refused) {
             return false;
         }
         let logins = self.opts.home.logins();
         self.views_cache.claude_accounts.reload(&logins);
-        let present = self.views_cache.claude_accounts.statuses.get(&pool).and_then(|s| s.stamp.clone());
+        let present = self.views_cache.claude_accounts.statuses.get(&account).and_then(|s| s.stamp.clone());
         let since = self.links.logins.refused.get(id).copied();
         let tried = since.is_some_and(|at| self.links.logins.tries.get(&pool).is_some_and(|t| t.last > at));
         let late = since.is_some_and(|at| clock::elapsed(at) > REFUSED);
-        if present != launched || tried || late || !due(Login::of(&logins, &pool).and_then(|l| l.expires_ms())) {
+        if present != launched || tried || late || !due(Login::of(&logins, &pool).and_then(|l| l.ends_ms)) {
             self.links.logins.refused.remove(id);
             return false;
         }
@@ -217,23 +263,61 @@ impl Engine {
         true
     }
 
+    // The access of a Codex turn that ends now was refused: the seat's next turn has the login renewed first.
+    fn note_refused_codex(&mut self, id: &JobId, dir: &JobDir) {
+        let Some(turn) = self.container_turns().into_iter().find(|t| t.job == *id && t.pool == Pool::Codex) else {
+            return;
+        };
+        let checked = dir.exit().ok().flatten().and_then(|e| e.error);
+        let Some(live) = self.live.get_mut(id) else { return };
+        let said = match &live.stream.result {
+            Some(Err(words)) => Some(words),
+            Some(Ok(_)) => None,
+            None => checked.as_ref(),
+        };
+        let Some(raw) = said.filter(|words| cli::codex::login_refused(words)).cloned() else { return };
+        if live.stream.result.is_some() {
+            live.stream.result = Some(Err(format!(
+                "Codex's provider refused its login. The seat's next turn has the login renewed on the host first. Codex \
+                 said: {raw}"
+            )));
+        }
+        let handed =
+            Folder::of(&self.opts.home, &turn.container).ok().and_then(|f| Handed::read(&f.login(), Cli::Codex));
+        let present = Login::of(&self.opts.home.logins(), &turn.pool);
+        if handed.zip(present).is_some_and(|(h, l)| l.is_in(&h)) {
+            self.links.logins.codex_refused = self.login_stamps(&turn.pool).first().copied().flatten();
+            self.links.logins.tries.remove(&turn.pool);
+        }
+    }
+
     // Starts the pool's renewal, unless one runs or its last try is too recent.
-    fn renew(&mut self, pool: &str) {
-        let recent = self.links.logins.tries.get(pool).is_some_and(|t| clock::elapsed(t.last) < AGAIN);
+    fn renew(&mut self, pool: &Pool) {
+        let low = self.known_refused(pool) || due(Login::of(&self.opts.home.logins(), pool).and_then(|l| l.ends_ms));
+        let wait = if low { AGAIN } else { AGAIN_EARLY };
+        let recent = self.links.logins.tries.get(pool).is_some_and(|t| clock::elapsed(t.last) < wait);
         if recent || self.links.logins.running.is_some() || !matches!(self.phase, Phase::Ready) {
             return;
         }
+        // Refused, the usage read would spend the same refresh token.
+        if *pool == Pool::Codex && self.limits_read.codex_running() {
+            return;
+        }
         let walled = crate::jobs::context::wall_unavailable().map_or(Ok(()), Err);
-        let argv = ARGV.map(str::to_owned).to_vec();
-        let spec = walled.and_then(|()| self.host_spec(Cli::Claude, Some(pool), argv, clock::now_ms()));
+        let (argv, answer) = match pool {
+            Pool::Claude(_) => (ARGV.map(str::to_owned).to_vec(), Answer::Asked(ASK)),
+            Pool::Codex => (cli::codex::app_server(), Answer::Rpc(&CODEX_ASK)),
+        };
+        let spec = walled.and_then(|()| self.host_spec(pool.cli(), pool.account(), argv, clock::now_ms()));
+        let cut = cut(pool);
         let (tx, rx) = std::sync::mpsc::channel();
         let root = self.opts.home.root().to_path_buf();
         std::thread::spawn(move || {
-            let read = |spec| launch::walled_read(&spec, &root, Answer::Asked(ASK), CUT, &AtomicI32::new(0));
+            let read = |spec| launch::walled_read(&spec, &root, answer, cut, &AtomicI32::new(0));
             // Its output names the account, so none of it is kept.
             let _ = tx.send(spec.and_then(|spec| read(spec).map(drop).map_err(|e| e.to_string())));
         });
-        self.links.logins.running = Some((pool.to_owned(), rx));
+        self.links.logins.running = Some((pool.clone(), rx));
     }
 
     fn take_renewal(&mut self) {
@@ -246,21 +330,22 @@ impl Engine {
     }
 
     // The login file alone says whether it was renewed: the CLI ends well either way.
-    fn renewal_ended(&mut self, pool: &str, ended: Result<(), String>) {
+    fn renewal_ended(&mut self, pool: &Pool, ended: Result<(), String>) {
         let logins = self.opts.home.logins();
         self.views_cache.claude_accounts.reload(&logins);
         self.publish_screen();
         let login = Login::of(&logins, pool);
-        if login.as_ref().is_some_and(|l| !due(l.expires_ms())) {
+        if !self.known_refused(pool) && login.as_ref().is_some_and(|l| !ends_within(l.ends_ms, lead(pool))) {
             self.links.logins.tries.remove(pool);
-            return self.log(&format!("the login of Claude pool `{pool}` was renewed for a container's turn"));
+            return self.log(&format!("the login of {pool} was renewed for a container's turn"));
         }
-        let tries =
-            self.links.logins.tries.entry(pool.to_owned()).or_insert(Tries { failed: 0, last: clock::instant() });
+        let tries = self.links.logins.tries.entry(pool.clone()).or_insert(Tries { failed: 0, last: clock::instant() });
         (tries.failed, tries.last) = (tries.failed + 1, clock::instant());
         let why = ended.err().unwrap_or_else(|| "its login file shows no new access".into());
-        self.log(&format!("the login of Claude pool `{pool}` wasn't renewed: {why}"));
-        if login.is_none() {
+        self.log(&format!("the login of {pool} wasn't renewed: {why}"));
+        if login.is_none()
+            && let Pool::Claude(pool) = pool
+        {
             let label = self.ctx.config.pool_label(pool);
             let text = format!(
                 "Claude pool `{label}` (`{pool}`) needs re-authentication: run `mork login claude {pool}`. The provider \
@@ -275,10 +360,14 @@ impl Engine {
         self.links.logins.running.is_some()
     }
 
+    pub(super) fn renewing_codex(&self) -> bool {
+        matches!(self.links.logins.running, Some((Pool::Codex, _)))
+    }
+
     /// Mork ends: a renewal under way is left to finish, within its own cut.
     pub(super) fn finish_renewal(&mut self) {
-        if let Some((_, rx)) = self.links.logins.running.take() {
-            let _ = rx.recv_timeout(CUT + Duration::from_secs(1));
+        if let Some((pool, rx)) = self.links.logins.running.take() {
+            let _ = rx.recv_timeout(cut(&pool) + Duration::from_secs(1));
         }
     }
 }

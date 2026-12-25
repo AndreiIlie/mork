@@ -223,6 +223,23 @@ pub fn argv(
     a
 }
 
+/// Where a container's Codex is told to renew its login: nothing answers there, as only the host renews.
+pub const RENEWS_AT: &str = "http://127.0.0.1:1/none";
+
+// How Codex words a refused login once it can't renew it: with that address, through a proxy, or at its account check.
+const LOGIN_REFUSED: [&str; 5] =
+    [RENEWS_AT, "Failed to refresh token", "could not be refreshed", "unauthorized (401)", "(HTTP 401)"];
+
+/// Whether a container's Codex ended its turn on a login that its provider refused.
+pub fn login_refused(words: &str) -> bool {
+    LOGIN_REFUSED.iter().any(|w| words.contains(w))
+}
+
+/// The app-server Mork runs for itself on the host, to read the usage or renew the login.
+pub fn app_server() -> Vec<String> {
+    vec!["codex".into(), "app-server".into()]
+}
+
 /// `codex app-server` for a walled turn (fac-389): `exec`'s settings, its user config blanked by the wall. Its
 /// thread, prompt, images and schema are spoken on its stdin, and the messages delivered steer its turn.
 pub fn app_server_argv(seat: &Seat, mcp_off: &[String], style: Option<&str>, context_cap: Option<u64>) -> Vec<String> {

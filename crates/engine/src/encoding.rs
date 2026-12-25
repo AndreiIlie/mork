@@ -47,3 +47,15 @@ pub fn unbase64(text: &str) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+/// `data` in base64 for URLs, unpadded, as a JSON Web Token's parts are.
+pub fn base64url(data: &[u8]) -> String {
+    base64(data).trim_end_matches('=').replace('+', "-").replace('/', "_")
+}
+
+/// The bytes of unpadded base64 for URLs; none for anything else.
+pub fn unbase64url(text: &str) -> Option<Vec<u8>> {
+    let mut standard = text.replace('-', "+").replace('_', "/");
+    standard.push_str(&"=".repeat((4 - text.len() % 4) % 4));
+    unbase64(&standard)
+}

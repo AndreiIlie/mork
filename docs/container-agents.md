@@ -2,7 +2,7 @@
 
 In a project with `[projects.<name>.container]`, each seat of a report card runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
-This page is about trying it: one script runs the whole path on a host you can throw away, with a stand-in for Claude.
+This page is about trying it: one script runs the whole path on a host you can throw away, with stand-ins for Claude and Codex.
 
 ## What the host needs
 
@@ -28,8 +28,9 @@ This page is about trying it: one script runs the whole path on a host you can t
 The script checks these first, apart from the host loopback setting, internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
 
-For real work the host also needs `claude`, with each pool signed in: Mork renews the logins there.
-The run brings a stand-in for that too.
+For real work the image and the host both need `claude` and `codex`, each where seats run it, with every Claude pool and Codex signed in on the host: Mork renews the logins there.
+The run brings stand-ins for both, on both sides.
+An image's own settings in `/etc/claude-code` and `/etc/codex` are its owner's to keep out: Mork doesn't clear them.
 
 ## The run
 
@@ -46,7 +47,7 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 |---|---|---|
 | `MORK_BIN` | `mork` | The build to try |
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
-| `BASE_IMAGE` | `node:24-bookworm-slim` | The local image the stand-in is added to |
+| `BASE_IMAGE` | `node:24-bookworm-slim` | The local image the stand-ins are added to |
 | `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
 
@@ -56,11 +57,12 @@ A seat that Mork holds behind a red ask ends the run at once, with the ask's wor
 The exit code is 1 when a check failed.
 
 **What runs.**
-A real Mork, with its own home, configuration, board, repository and a login with made-up tokens in `/tmp/mork-demo.*`.
+A real Mork, with its own home, configuration, board, repository and logins with made-up tokens in `/tmp/mork-demo.*`.
 It starts one report card, whose foreman spawns a researcher.
-`claude` in their containers is [a small Node program](container-agents-demo/claude) that speaks Claude's stream format, shows the account of the login it was handed and does what `@demo` lines in its messages say.
-[run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, changes the made-up login, kills parts of the setup, and compares what Mork saved.
-It also writes the small program that Mork finds as `claude` on the host, which only puts new made-up access in the login.
+`claude` and `codex` in their containers are small Node programs, [one](container-agents-demo/claude) speaking Claude's stream format and [one](container-agents-demo/codex) Codex's app-server requests.
+Each shows the account of the login it was handed and does what `@demo` lines in its messages say.
+[run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, changes the made-up logins, kills parts of the setup, and compares what Mork saved.
+It also writes the small programs that Mork finds as `claude` and `codex` on the host, which only put new made-up access in their logins.
 
 **What it contacts.**
 The containers ask `https://example.com` and `https://www.iana.org` for their front pages.
@@ -123,9 +125,9 @@ Three earlier runs ended early, and each led to a fix:
 
 ## What neither shows
 
-- A real Claude in a container, a real renewal, or any real account: the stand-ins follow what Claude Code 2.1.354 did with made-up tokens and a provider on loopback.
-- Claude's access refused during a turn, a renewal that fails or that a reload waits for, and a turn refused after its pool was signed in to another account.
-- Codex, which no container runs yet.
+- A real Claude or Codex in a container, a real renewal, or any real account: the stand-ins follow what Claude Code 2.1.354 and Codex 0.177.3 did with made-up tokens and a provider on loopback.
+- What a real Codex does with its login: any process in its container can read the access token, copy it and send it out, and a copy works until it ends or is revoked.
+- Claude's access refused during a turn, a renewal that fails or that a reload waits for, Mork's read of Codex's usage at the time of a renewal, and a turn refused after its pool was signed in to another account.
 - A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
 - The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.
 - The slowdown at 16 GiB: the limit is read, never reached.

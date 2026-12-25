@@ -206,7 +206,7 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
-It is an early stage, for a disposable project: its checks on real Docker ran with a stand-in `claude`.
+It is an early stage, for a disposable project: its checks on real Docker ran with stand-ins for `claude` and `codex`.
 Nothing changes in a project without the section.
 
 ```toml
@@ -224,7 +224,7 @@ A full card at `start`, `review`, `review.merge`, `review.branch`, `rereview` of
 No seat of a container card runs on the host instead, even if the section is removed while the card lives.
 A card already live when the section is added goes on as it was.
 The card's clone and `install` are still made on the host, where no container sees them.
-Its seats run only Claude: `pick` of a model on another CLI is refused.
+Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
 
 **What it needs.**
 Mork checks these before each use and changes none of them:
@@ -241,9 +241,10 @@ Mork checks these before each use and changes none of them:
   Below glibc 2.39 every `mork` command there also prints the loader's line about a weak version `GLIBC_2.39` on stderr, which changes nothing.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
-The image also needs `claude` on the `PATH` of its own user, and a home that user can write to: a turn without them fails with words that say so.
+The image also needs `claude` and `codex` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
 That user can't be root, since Claude refuses to run there without permission prompts as root.
-The host needs `claude` too, and each pool these seats use signed in with `mork login claude <pool>`: Mork renews the login there.
+The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, and Codex signed in to ChatGPT with `mork login codex`: Mork renews the logins there.
+A Codex on the host with only an API key isn't used: the seat is held behind a red ask that names `mork login codex`.
 A Docker that doesn't answer is given 30 seconds first.
 
 Mork doesn't check these, and they are the operator's to see to before running agents there:
@@ -253,7 +254,7 @@ Mork doesn't check these, and they are the operator's to see to before running a
 - Rootless Docker's default setting that disables host loopback.
   With it changed (`DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false`), containers reach every service on the host's loopback, the web bridge's port included.
 - A private network that doesn't use 198.18.0.0/15, where the containers' networks get their addresses.
-- An image without Claude settings of its own in `/etc/claude-code`: those outrank Mork's, and could send Claude to another provider or login.
+- An image without Claude settings of its own in `/etc/claude-code`, or Codex ones in `/etc/codex`: Mork doesn't clear them, and they could send the CLI to another provider or login.
 
 **What a seat gets.**
 Its container is made when its first turn is due, and kept through idle time, reloads and restarts of Mork.
@@ -291,24 +292,30 @@ Once Mork loads a change that takes a port away, each new connection to it is re
 Connections already open to it stay until either side closes them.
 A port added to `host_ports` appears only in containers made after that.
 
-**How Claude signs in.**
-For each turn Mork writes one file, `/run/mork/login/.credentials.json`, that the container can read and not change.
-It holds the access token of the turn's pool, when that ends, its scopes and plan, and which job, pool and account it is for.
+**How a CLI signs in.**
+For each turn Mork writes one file into `/run/mork/login`, that the container can read and not change: `.credentials.json` for Claude, `auth.json` for Codex.
+Claude's holds the access token of the turn's pool, when that ends, its scopes and plan, and which job, pool and account it is for.
+Codex's holds the access token, the account ID, when it was last renewed, and which job and account it is for.
+Its refresh token is empty, and its identity token is one Mork makes, unsigned, with the user ID, the account ID and the plan alone: the real one can be traded for an API key.
 The refresh token, other pools, other sign-ins and the host's login folder never enter a container, and nothing a container writes comes back into a login.
 The file goes when the turn ends; one left by a Mork that was killed goes once Mork runs again and its turn has ended.
 Any process in the container can read the token while the turn runs, copy it and send it out, and removing the file doesn't revoke a copy: it works until it ends or the provider revokes it.
 
-Mork renews a login with less than 5 minutes left, before a container's turn starts and while one runs, by starting `claude` on the host for it without asking any model.
+Mork renews a login on the host, before a container's turn starts and while one runs, by starting its CLI there without asking any model.
+Claude's is due with less than 5 minutes left.
+Codex's is due with less than 30 minutes left while a turn uses it, and a turn waits for it only with less than 5 left or after the login was refused.
 Running turns get the new access within a moment.
-A try is cut after 30 seconds, and the next follows 30 seconds later.
+A try is cut after 30 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
+Mork's own read of Codex's usage never runs beside its renewal.
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
-When the provider refuses the renewal, Mork says so in `main`, and the pool's seats wait until `mork login claude <pool>`.
+When Claude's provider refuses the renewal, Mork says so in `main`, and the pool's seats wait until `mork login claude <pool>`.
 A reload or a stop of Mork waits for a renewal under way.
 When Claude's access is refused during a turn and the login is due, Mork waits for one renewal and then runs the turn again; otherwise the pool closes until its login changes, for host seats too.
+When Codex's access is refused during a turn, the turn ends in a red ask that says so, and the seat's next turn starts with a renewal.
 
-When a pool is signed in to another account during a turn, that turn finishes on the account it started with and never gets the new one's access.
+When a Claude pool or Codex is signed in to another account, or Codex to another user, during a turn, that turn finishes on the account it started with and never gets the new one's access.
 Mork says so once on the card and leaves the turn's later usage readings out.
-If that turn is then refused, or reaches a limit, it ends in a red ask and isn't run again by itself.
+If that turn is then refused, or reaches a limit, it ends in a red ask and isn't run again by itself; a Codex turn does so on any error.
 The next turn uses the new account.
 
 Claude in the container signs in with that file alone.
@@ -317,16 +324,23 @@ Before the task is sent, Claude must show the account the login is of.
 If it shows none within 20 seconds it is started again, three times in all.
 A turn that shows none then, or shows another account, ends in a red ask with its task never sent.
 
+Codex in the container signs in with its file alone too.
+Its home there is `~/.mork/codex`, where its sessions stay; the image's `~/.codex` isn't read.
+Before each turn Mork empties `config.toml` and `environments.toml` in it.
+It takes the image's own `OPENAI_*` and `CODEX_*` variables from Codex's environment, and points Codex's own renewal at an address where nothing answers.
+Codex is given its thread and its task only after it shows the user and account the login is of.
+It is asked up to three times, 5 seconds apart; another account ends the turn at once.
+
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
-Claude starts there in the image's own working folder, as its user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's Claude settings.
-Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts Claude, gives it its input once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
+Its CLI starts there in the image's own working folder, as its user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
+Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts the CLI, gives it its task once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
-A lost link, Mini-Mork or engine loses nothing: another goes on from the length of those files, and Claude is never given a task twice.
-Output the host hasn't taken yet waits in the container, up to 16 MiB of each stream; after that Claude waits.
+A lost link, Mini-Mork or engine loses nothing: another goes on from what those files hold, and the CLI is never given a task or a message twice.
+Output the host hasn't taken yet waits in the container, up to 16 MiB of each stream; after that the CLI waits.
 
 **When a turn can't go on.**
-`stop`, and Claude's first usable reply, end Claude alone: it is asked to end, and killed after 10 seconds.
+`stop`, and the CLI's first usable reply, end the CLI alone: it is asked to end, and killed after 10 seconds.
 A script it left running with `setsid nohup` goes on in the container.
 While Docker doesn't answer, the turn is neither settled nor run again.
 Mork keeps trying, and after 30 seconds to a minute says so once on the card.
@@ -353,7 +367,7 @@ The container, its network, its Mini-Mork and its folder go when the seat or its
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
 
-Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker with a stand-in CLI; `docs/container-agents.md` says what it needs, what it shows and what nothing has shown yet.
+Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker with stand-in CLIs; `docs/container-agents.md` says what it needs, what it shows and what nothing has shown yet.
 
 ### web_port and web_assets
 
@@ -1657,7 +1671,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, an agy or Vibe model for a seat in a container, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 

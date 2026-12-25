@@ -2,6 +2,7 @@
 //! them. Claude stages each with `shouldQuery: false` for its next call; Codex's app-server steers its turn.
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use mork_types::config::Effort;
 use mork_types::job::Live;
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{appserver, vibe};
+use crate::clock;
 
 /// A message delivered into a running turn: `input/<seq>.json` in its folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +43,7 @@ pub fn seq_of(job: &str, uuid: &str) -> Option<u64> {
 #[derive(Debug)]
 pub enum Driver {
     Claude { session: String, done: bool },
-    Codex(Codex),
+    Codex(Box<Codex>),
     Vibe(Box<vibe::Vibe>),
 }
 
@@ -59,16 +61,26 @@ pub struct Codex {
     retrying: bool,
     model: Option<String>,
     effort: Option<Effort>,
+    resumes: Option<String>,
+    // The account a container's Codex must show before it is given its thread, and when it is asked once more.
+    account: Option<String>,
+    again: Option<(Instant, u64)>,
+    refused: Option<String>,
 }
 
 const THREAD_ID: u64 = 2;
 const TURN_ID: u64 = 3;
+// Each time it is asked for its account has the next number, up to the third.
+const ACCOUNT_ID: u64 = 4;
+const LAST_ACCOUNT_ID: u64 = 6;
+const ASKED_AGAIN: Duration = Duration::from_secs(5);
 // Steers are numbered from here, apart from the requests that start the turn.
 const FIRST_STEER: u64 = 100;
 
 impl Driver {
-    /// Returns the driver and its opening lines. Claude's schema is already on its command line.
-    pub fn start(live: &Live, prompt: &str, schema: Option<Value>) -> (Self, Vec<String>) {
+    /// Returns the driver and its opening lines. Claude's schema is already on its command line. A Codex given an
+    /// `account` gets no thread before it shows that it runs on it.
+    pub fn start(live: &Live, prompt: &str, schema: Option<Value>, account: Option<String>) -> (Self, Vec<String>) {
         match live {
             Live::Claude { session } => {
                 let first = json!({"type": "user", "session_id": session, "parent_tool_use_id": null,
@@ -88,9 +100,13 @@ impl Driver {
                     retrying: false,
                     model: model.clone(),
                     effort: *effort,
+                    resumes: thread.clone(),
+                    account,
+                    again: None,
+                    refused: None,
                 };
-                let lines = codex.start(thread.as_deref());
-                (Self::Codex(codex), lines)
+                let lines = codex.start();
+                (Self::Codex(Box::new(codex)), lines)
             }
             Live::Vibe { session, new_session, cwd, images, model, effort, web, style } => {
                 let params = vibe::StartParams {
@@ -148,6 +164,26 @@ impl Driver {
         }
     }
 
+    /// What time alone brings: the next ask for the account.
+    pub fn due(&mut self) -> Option<String> {
+        let Self::Codex(c) = self else { return None };
+        let (_, id) = c.again.take_if(|(at, _)| clock::elapsed(*at) >= ASKED_AGAIN)?;
+        Some(asks_account(id))
+    }
+
+    /// Numbers the next steer after one that an earlier driver of the turn sent.
+    pub fn steered(&mut self, id: u64) {
+        if let Self::Codex(c) = self {
+            c.next_id = c.next_id.max(id + 1);
+        }
+    }
+
+    /// Why the turn's CLI wasn't given its task.
+    pub fn refused(&self) -> Option<&str> {
+        let Self::Codex(c) = self else { return None };
+        c.refused.as_deref()
+    }
+
     /// Whether a queued steer can begin writing to the turn now.
     pub fn can_steer(&self) -> bool {
         match self {
@@ -187,15 +223,25 @@ impl Driver {
     }
 }
 
+fn asks_account(id: u64) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": "account/read", "params": {}}).to_string()
+}
+
 impl Codex {
-    // The initialize handshake, then the thread: `thread` resumed on this job's selection, whose metadata's model and
-    // effort would otherwise win over the command line's (fac-637), else a new one in the process's folder.
-    fn start(&self, thread: Option<&str>) -> Vec<String> {
+    // The initialize handshake, then the thread, or first the question which account this is.
+    fn start(&self) -> Vec<String> {
         let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "clientInfo": {"name": "mork", "title": "mork", "version": "1"},
             "capabilities": {"experimentalApi": false}}});
         let initialized = json!({"jsonrpc": "2.0", "method": "initialized"});
-        let open = match thread {
+        let next = if self.account.is_some() { asks_account(ACCOUNT_ID) } else { self.open() };
+        vec![init.to_string(), initialized.to_string(), next]
+    }
+
+    // The thread resumed on this job's selection, whose metadata's model and effort would otherwise win over the
+    // command line's (fac-637), else a new one in the process's folder.
+    fn open(&self) -> String {
+        let open = match &self.resumes {
             Some(t) => {
                 let mut params = json!({"threadId": t});
                 if let Some(model) = &self.model {
@@ -208,7 +254,38 @@ impl Codex {
             }
             None => json!({"jsonrpc": "2.0", "id": THREAD_ID, "method": "thread/start", "params": {}}),
         };
-        vec![init.to_string(), initialized.to_string(), open.to_string()]
+        open.to_string()
+    }
+
+    // Its answer to `account/read`: the thread is opened on the expected account alone.
+    fn shown(&mut self, id: u64, ev: &Value) -> Vec<String> {
+        let said = |p: &str| ev.pointer(p).and_then(Value::as_str);
+        let user = said("/result/userId").filter(|_| said("/result/account/type") == Some("chatgpt"));
+        let shown = said("/result/workspaceRouting/chatgptAccountId").zip(user);
+        self.again = None;
+        match shown.map(|(account, user)| format!("{account}/{user}")) {
+            Some(shown) if self.account.as_ref() == Some(&shown) => return vec![self.open()],
+            Some(_) => {
+                self.refused = Some(
+                    "Codex in the container signed in to another account than this host's Codex login, so the task wasn't \
+                     sent"
+                        .into(),
+                );
+            }
+            None if id < LAST_ACCOUNT_ID => {
+                self.again = Some((clock::instant(), id + 1));
+                return Vec::new();
+            }
+            None => {
+                let why: String = said("/error/message").unwrap_or("it named none").chars().take(200).collect();
+                self.refused = Some(format!(
+                    "Codex in the container didn't show the account of this host's Codex login, so the task wasn't sent: \
+                     its provider can't be reached from the container, or refused the login. Codex said: {why}"
+                ));
+            }
+        }
+        self.done = true;
+        Vec::new()
     }
 
     fn output(&mut self, ev: &Value) -> Vec<String> {
@@ -233,6 +310,7 @@ impl Codex {
             return Vec::new();
         }
         match id.and_then(Value::as_u64) {
+            Some(id @ ACCOUNT_ID..=LAST_ACCOUNT_ID) if self.account.is_some() => self.shown(id, ev),
             Some(THREAD_ID) => match ev.pointer("/result/thread/id").and_then(Value::as_str) {
                 Some(t) => {
                     self.thread = Some(t.to_owned());

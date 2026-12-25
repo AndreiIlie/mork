@@ -13,6 +13,8 @@ use crate::{files, paths::Home};
 pub const CLAUDE_CREDENTIALS: &str = ".credentials.json";
 pub const CLAUDE_CONFIG: &str = ".claude.json";
 pub const CODEX: &str = "codex/auth.json";
+/// Codex's login in the folder that a container's turn is handed.
+pub const CODEX_HANDED: &str = "auth.json";
 pub const AGY: &str = "agy/antigravity-oauth-token";
 pub const VIBE: &str = "vibe/oidc_tokens.json";
 

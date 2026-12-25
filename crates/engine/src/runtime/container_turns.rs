@@ -1,4 +1,4 @@
-// A turn whose Claude runs in its seat's Docker container: its job, the asks that have the container's Mini-Mork run and
+// A turn whose CLI runs in its seat's Docker container: its job, the asks that have the container's Mini-Mork run and
 // follow it, its stop, and what is said of it once it is lost.
 
 use std::collections::BTreeMap;
@@ -7,8 +7,9 @@ use mork_core::agents::turns::TurnPlan;
 use mork_core::container::of_seat;
 use mork_core::decide::{Event, JobEnd};
 use mork_types::JobId;
+use mork_types::config::Cli;
 use mork_types::container::{Container, Phase};
-use mork_types::job::{ExitRecord, InContainer};
+use mork_types::job::{ExitRecord, InContainer, Live};
 use mork_types::mini::{Ask, Recorded, Run};
 use mork_types::state::Job;
 
@@ -16,6 +17,7 @@ use super::Engine;
 use super::sandbox_turns::BoxedTurn;
 use super::watch::CLAIM_WAIT;
 use crate::cli::claude_settings::LOGIN_DIR;
+use crate::cli::codex::RENEWS_AT;
 use crate::clock;
 use crate::jobs::docker_attach::owned;
 use crate::jobs::folder::JobDir;
@@ -35,10 +37,16 @@ impl Engine {
             env: BTreeMap::new(),
         };
         let (mut job, session) = self.boxed_turn(plan, turn)?;
-        let mut env = super::sandbox_turns::boxed_env(a, &c.card, &c.project);
-        env.insert(LOGIN_DIR.into(), login);
+        let codex = matches!(job.spec.live, Some(Live::Codex { .. }));
+        let cli = if codex { Cli::Codex } else { Cli::Claude };
+        let mut env = super::sandbox_turns::boxed_env(a, cli, &c.card, &c.project);
+        if codex {
+            env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), RENEWS_AT.into());
+        } else {
+            env.insert(LOGIN_DIR.into(), login);
+        }
         job.spec.container = Some(InContainer { name: c.name.clone(), env });
-        Ok((job, Some(session)))
+        Ok((job, session))
     }
 
     pub(super) fn in_container(&self, id: &JobId) -> bool {

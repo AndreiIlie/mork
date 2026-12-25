@@ -76,6 +76,11 @@ impl Keeper {
         Self { name, folder, step: Lock::new(()), watch: AtomicU64::new(0), engine: Lock::new(None) }
     }
 
+    /// Where the container's running turn has its login, on the host.
+    pub fn login(&self) -> PathBuf {
+        self.folder.login()
+    }
+
     pub fn greeted(&self, out: &Arc<Lock<UnixStream>>) {
         *self.engine.lock() = Some(Arc::clone(out));
     }

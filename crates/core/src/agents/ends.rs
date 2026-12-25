@@ -156,7 +156,7 @@ fn failed_or_waits(
     ctx: Ctx<'_>,
 ) -> Settlement {
     // Run again, it would go on under the account that replaced its own.
-    if job.login_replaced && session.refused() {
+    if crate::container_login::final_error(job, session) {
         return failed(p, a, words);
     }
     if session.credit_rejected.is_some() {
