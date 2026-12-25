@@ -232,12 +232,16 @@ def lan():
 # The seats' side.
 
 
-def inside(seat, *words, user=None, stdin=None):
+def run_inside(seat, *words, user=None, stdin=None):
     who = ["-u", user] if user else []
     given = ["-i"] if stdin is not None else []
-    r = subprocess.run(
+    return subprocess.run(
         ["docker", "exec", *given, *who, container(seat)["id"], *words], input=stdin, capture_output=True, text=True
     )
+
+
+def inside(seat, *words, user=None, stdin=None):
+    r = run_inside(seat, *words, user=user, stdin=stdin)
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
@@ -365,7 +369,7 @@ const ask = async (site) => {
     return { site, status: String(e.cause ?? e), from, to: Date.now() }
   }
 }
-setTimeout(async () => console.log(JSON.stringify(await Promise.all(sites.map(ask)))), at - Date.now())
+setTimeout(async () => console.log(JSON.stringify(await Promise.all(sites.map(ask)))), Math.max(0, at - Date.now()))
 """,
     "server.js": "require('net').createServer((s) => { s.on('error', () => {}); s.end('HELLO peer\\n') }).listen(8080, '0.0.0.0')",
 }
@@ -376,14 +380,32 @@ def background(seat, command):
     inside(seat, "sh", "-c", f'cd "$HOME"; setsid nohup {command} > /dev/null 2>&1 < /dev/null &')
 
 
+def answer(seat, command):
+    """The JSON a command in the user's home prints, or none unless it ended well, and all that it said."""
+    r = run_inside(seat, "sh", "-c", f'cd "$HOME" && {command}')
+    saw = {"exit": r.returncode, "stdout": r.stdout.strip(), "stderr": r.stderr.strip()}
+    try:
+        return (json.loads(r.stdout) if r.returncode == 0 else None), saw
+    except ValueError:
+        return None, saw
+
+
 def reach(seat, host, port):
-    return inside(seat, "sh", "-c", f'node "$HOME/reach.js" {host} {port}')[1]
+    """What `reach.js` heard there, none when it couldn't tell, and all that it said."""
+    said, saw = answer(seat, f"node reach.js {host} {port}")
+    return said and said["all"], saw
 
 
 def carried(seat, name):
     """Whether the port leads to the host's listener of that name: greeted first, then answered after a half-close."""
-    said = reach(seat, "127.0.0.1", listeners[name])
-    return json.loads(said)["all"] == f"HELLO {name}\npingEND\n", said
+    heard, saw = reach(seat, "127.0.0.1", listeners[name])
+    return heard == f"HELLO {name}\npingEND\n", saw
+
+
+def silent(seat, name):
+    """Whether a connection to that port was tried and brought nothing."""
+    heard, saw = reach(seat, "127.0.0.1", listeners[name])
+    return heard == "", saw
 
 
 def held(seat, name):
@@ -395,9 +417,13 @@ def held(seat, name):
     return len(after) > len(before) and "CLOSED" not in after, after[-20:]
 
 
+def fetched(sites):
+    return bool(sites) and [s["status"] for s in sites] == [200] * len(SITES)
+
+
 def online(seat):
-    said = inside(seat, "sh", "-c", f'node "$HOME/web.js" 0 {" ".join(SITES)}')[1]
-    return all(s["status"] == 200 for s in json.loads(said)), said
+    sites, saw = answer(seat, f"node web.js 0 {' '.join(SITES)}")
+    return fetched(sites), saw
 
 
 # The scenes.
@@ -612,33 +638,36 @@ def networks():
               and not box["HostConfig"].get("PortBindings"), (net["IPAM"]["Config"], at.get("Ports")))
     at = int(time.time() * 1000) + 15000
     for seat in PLACES:
-        tell(seat, "online", run=[f'node "$HOME/web.js" {at} {" ".join(SITES)}',
+        tell(seat, "online", run=[f"cd; node web.js {at} {' '.join(SITES)} > online 2> online.err",
                                   f"cd; rm -f go-net; setsid nohup sh -c 'while [ ! -e go-net ]; do sleep 0.2; done; "
-                                  f"node web.js 0 {' '.join(SITES)} > between.part; mv between.part between' "
+                                  f"node web.js 0 {' '.join(SITES)} > between.part 2> between.err; mv between.part between' "
                                   "> /dev/null 2>&1 < /dev/null &"])
     for seat in PLACES:
         did(seat, "online")
-    asked = {s: json.loads(log(s, "ran", "online")[0]["out"]) for s in PLACES}
-    for seat, sites in asked.items():
-        check(f"{seat} resolves and reaches public sites in its turn", all(s["status"] == 200 for s in sites), sites)
-    spans = [(min(s["from"] for s in a), max(s["to"] for s in a)) for a in asked.values()]
-    check("both did at the same time", max(f for f, _ in spans) < min(t for _, t in spans), spans)
+    asked = {s: answer(s, "cat online.err >&2; cat online") for s in PLACES}
+    for seat, (sites, saw) in asked.items():
+        code = log(seat, "ran", "online")[0]["code"]
+        check(f"{seat} resolves and reaches public sites in its turn", code == 0 and fetched(sites), (code, saw))
+    spans = [(min(s["from"] for s in a), max(s["to"] for s in a)) for a, _ in asked.values() if a]
+    check("both did at the same time",
+          len(spans) == 2 and max(f for f, _ in spans) < min(t for _, t in spans), spans)
     quiet()
     count = len(turns())
     for seat in PLACES:
         inside(seat, "sh", "-c", 'touch "$HOME/go-net"')
-        said = wait(f"{seat}'s script", lambda: (r := inside(seat, "sh", "-c", 'cat "$HOME/between"'))[0] == 0 and r[1])
-        check(f"{seat}'s script reaches them with its seat idle",
-              all(s["status"] == 200 for s in json.loads(said)) and len(turns()) == count, said)
+        wait(f"{seat}'s script", lambda: inside(seat, "sh", "-c", 'test -e "$HOME/between"')[0] == 0)
+        sites, saw = answer(seat, "cat between.err >&2; cat between")
+        check(f"{seat}'s script reaches them with its seat idle", fetched(sites) and len(turns()) == count, saw)
     ips = {s: inspect(container(s)["id"])["NetworkSettings"]["Networks"][container(s)["name"]] for s in PLACES}
     for seat, other in ((FOREMAN, RESEARCHER), (RESEARCHER, FOREMAN)):
         own, theirs = reach(seat, ips[seat]["IPAddress"], 8080), reach(seat, ips[other]["IPAddress"], 8080)
-        check(f"{seat} reaches its own server and not the other seat's", "HELLO" in own and "HELLO" not in theirs, theirs)
+        check(f"{seat} reaches its own server and not the other seat's",
+              own[0] == "HELLO peer\n" and theirs[0] == "", (own[1], theirs[1]))
     address = lan()
     if address:
         listen("lan", address)
-        said = reach(FOREMAN, address, listeners["lan"])
-        check("a service on the host's private address is reached", "HELLO lan" in said, said)
+        heard, saw = reach(FOREMAN, address, listeners["lan"])
+        check("a service on the host's private address is reached", heard == "HELLO lan\npingEND\n", saw)
     else:
         skip("a service on the host's private address is reached", "this host has no private address")
     # slirp4netns gives the host's loopback at 10.0.2.2 when Docker's default is changed.
@@ -647,7 +676,7 @@ def networks():
     with socket.create_connection(("127.0.0.1", listeners["unlisted"]), 5) as c:
         answers = c.recv(100)
     check("a loopback service of the host outside host_ports answers the host and not the container",
-          answers == b"HELLO unlisted\n" and not any("HELLO" in s for s in tried.values()), tried)
+          answers == b"HELLO unlisted\n" and all(heard == "" for heard, _ in tried.values()), tried)
 
 
 def host_ports():
@@ -656,8 +685,7 @@ def host_ports():
         for name in ("kept", "removed"):
             ok, said = carried(seat, name)
             check(f"{seat} reaches the host's loopback listener `{name}` on the same port, both ways", ok, said)
-        said = reach(seat, "127.0.0.1", listeners["protected"])
-        check(f"{seat} is refused a tunnel's port, listed or not", "HELLO" not in said, said)
+        check(f"{seat} is refused a tunnel's port that host_ports lists", *silent(seat, "protected"))
     with socket.create_connection(("127.0.0.1", listeners["protected"]), 5) as c:
         check("that port's listener does answer the host", c.recv(100) == b"HELLO protected\n")
     background(FOREMAN, f"node many.js {listeners['kept']} 80")
@@ -680,13 +708,12 @@ def host_ports():
         raise RuntimeError(f"config.change: {said}")
     for seat in PLACES:
         try:
-            wait("the port to go", lambda: "HELLO" not in reach(seat, "127.0.0.1", listeners["removed"]), 10)
+            wait("the port to go", lambda: silent(seat, "removed")[0], 10)
         except TimeoutError:
             pass
-        said = reach(seat, "127.0.0.1", listeners["removed"])
-        ok, other = carried(seat, "kept")
+        (gone, saw), (kept, other) = silent(seat, "removed"), carried(seat, "kept")
         check(f"{seat}: a port taken out of host_ports is refused without a reload, the other still carried",
-              "HELLO" not in said and ok, (said, other))
+              gone and kept, (saw, other))
     check("a connection already open to that port goes on", *held(FOREMAN, "removed"))
 
 
@@ -714,8 +741,7 @@ def example(good, bad):
           processes("mini") == minis and [container(s)["id"] for s in PLACES] == boxes, sorted(minis.values()))
     for name in ("kept", "removed"):
         check(f"the open connection to `{name}` lives through the reload", *held(FOREMAN, name))
-    said = reach(FOREMAN, "127.0.0.1", listeners["removed"])
-    check("after the reload the port taken out is still refused", "HELLO" not in said, said)
+    check("after the reload the port taken out is still refused", *silent(FOREMAN, "removed"))
     quiet()
     before = {s: len(turns(s)) for s in PLACES}
     done = lambda: [m for m in messages("CHECK-DONE") if m["from"] == {"agent": FOREMAN}]
