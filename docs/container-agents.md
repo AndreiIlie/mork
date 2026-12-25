@@ -82,17 +82,20 @@ A container that has stopped can't give its files, and the run says so.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `8fe4bafe` passed, unmodified, on 2026-12-25: 105 passed, none failed, none skipped, and all 47 turns ran in containers.
+**On a disposable host** the script of commit `c7929e91` passed, unmodified, on 2026-12-25: 128 passed, none failed, none skipped, and all 69 turns ran in containers.
 It ran on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
-The agents were the stand-in there too, and so was the `claude` that renewed logins on the host.
-Two runs before it passed too: commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
-Three earlier runs ended early, and each led to a fix:
+The agents were the stand-ins there too, and so were the `claude` and `codex` that renewed logins on the host.
+Three runs before it passed too: commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
+An attempt at `c7929e91` just before it was interrupted from outside after 120 passed checks, and the script was started again from the beginning.
+Four earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
 - The script's second build was a copy with its commit ID overwritten, and Mork's own check at the reload stopped it.
   The second build is now a real one.
 - The script read a warning of Node's together with the result of a network check.
   Results now come from standard output alone.
+- After its reload Mork looked for the host's `codex` beside the second build, where the script had put none, so no renewal worked.
+  The stand-ins are now beside both builds.
 
 | Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
@@ -109,7 +112,13 @@ Three earlier runs ended early, and each led to a fix:
 | A turn's login: its fields, read-only, gone after the turn and after Mork was killed during it, no token in Mork's records or Docker's | no | shown |
 | New access of the same account reaches two running turns; another account is told once and changes neither | no | shown |
 | A login about to end is renewed on the host, before a turn and during one | no | shown |
-| A CLI that signs in to another account is never given its task; one that shows none is started again | no | shown |
+| A Claude that signs in to another account is never given its task; one that shows none is started again | no | shown |
+| A picked Codex starts and resumes a thread with its model and effort, on its handed file alone, without the image's variables or the home's settings | no | shown |
+| Codex access with 20 minutes left is renewed on the host and reaches two running turns; another user is told once and changes neither | no | shown |
+| A Codex turn whose login was replaced and that ends in an error raises an ask and isn't run again | no | shown |
+| A Codex that shows another user is never given its task; one that shows none is asked again; one with only an API key on the host isn't started | no | shown |
+| Codex's access refused during a turn raises an ask, and the seat's next turn starts on renewed access | no | shown |
+| Messages steer a running Codex turn; its Mini-Mork killed before the thread, after the task and after a message, each is sent once | no | shown |
 | A reload to another build, and the refusal of another protocol | shown | shown |
 | Main or a Mini-Mork killed during a turn: one launch, each record once | shown | shown |
 | Docker starts one process ID only once | no | shown |
@@ -127,6 +136,7 @@ Three earlier runs ended early, and each led to a fix:
 
 - A real Claude or Codex in a container, a real renewal, or any real account: the stand-ins follow what Claude Code 2.1.354 and Codex 0.177.3 did with made-up tokens and a provider on loopback.
 - What a real Codex does with its login: any process in its container can read the access token, copy it and send it out, and a copy works until it ends or is revoked.
+- The engine choosing Codex by itself: the script picks it.
 - Claude's access refused during a turn, a renewal that fails or that a reload waits for, Mork's read of Codex's usage at the time of a renewal, and a turn refused after its pool was signed in to another account.
 - A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
 - The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.
