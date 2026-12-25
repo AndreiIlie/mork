@@ -410,6 +410,9 @@ pub struct Job {
     /// That pool's credential stamp at launch, so a refused sign-in expires only the credentials it ran on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_stamp: Option<String>,
+    /// Its pool was signed in to another account while it ran in a container, on the access it was handed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub login_replaced: bool,
     pub id: JobId,
     pub kind: JobKind,
     pub owner: AgentKey,

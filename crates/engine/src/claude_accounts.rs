@@ -109,9 +109,16 @@ fn file(name: &str, file: &str) -> PathBuf {
 
 // A usable login: an OAuth access token, and the organization and account it signed in to.
 fn login(logins: &Path, name: &str) -> Option<Account> {
+    signed_in(logins, name).map(|(_, account)| account)
+}
+
+/// A usable login's credentials and account. INVARIANT: in this order. A sign-in removes the account before it writes new
+/// credentials, so credentials read before an account are never a later account's.
+pub(crate) fn signed_in(logins: &Path, name: &str) -> Option<(Value, Account)> {
     let credentials = object(logins, &file(name, login_files::CLAUDE_CREDENTIALS))?;
     credentials.pointer("/claudeAiOauth/accessToken").and_then(Value::as_str).filter(|t| !t.is_empty())?;
-    crate::cli::limits::claude_account(&object(logins, &file(name, login_files::CLAUDE_CONFIG))?)
+    let account = crate::cli::limits::claude_account(&object(logins, &file(name, login_files::CLAUDE_CONFIG))?)?;
+    Some((credentials, account))
 }
 
 fn object(root: &Path, rel: &Path) -> Option<Value> {

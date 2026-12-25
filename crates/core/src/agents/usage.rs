@@ -72,6 +72,7 @@ pub fn five_hour_pace(row: &Limit, normal: f64) -> Option<(u32, u64)> {
 /// read (Codex's) lifts a reached window it doesn't list; one newly reached is told to the operator (fac-119).
 pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: Option<Cli>, ctx: Ctx<'_>) -> Decision {
     let mut d = Decision::default();
+    let limits = if of_replaced(state, at) { &[] } else { limits };
     let fresh: Vec<Limit> = limits
         .iter()
         .filter(|l| state.limits.get(&l.key()).is_none_or(|old| l.seen_ms >= old.seen_ms))
@@ -130,6 +131,11 @@ pub fn seen(state: &State, limits: &[Limit], at: Option<&(JobId, u64)>, whole: O
         d.changes.push(Change::PutJob(Box::new(j)));
     }
     d
+}
+
+// What a turn on a replaced login reads is of the account before, not of its pool's present one.
+fn of_replaced(state: &State, at: Option<&(JobId, u64)>) -> bool {
+    at.and_then(|(id, _)| state.jobs.get(id)).is_some_and(|j| j.login_replaced)
 }
 
 // An agy or Vibe quota stop stays reached until its reported reset, or until a poll newer than the stop (fac-835).

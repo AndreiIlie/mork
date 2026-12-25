@@ -54,6 +54,13 @@ pub struct SessionSeen {
     pub compacted: bool,
 }
 
+impl SessionSeen {
+    // Its account refused the turn: its access, its quota or its credit.
+    pub(crate) fn refused(&self) -> bool {
+        self.auth_expired || self.limit_reached || self.credit_rejected.is_some()
+    }
+}
+
 /// The note a cut turn's retry starts with (1.4.6.4).
 pub(super) const CUT_NOTE: &str = "Your previous turn was cut off before it finished. Before redoing anything outward, check whether it already happened.";
 

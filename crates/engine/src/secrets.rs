@@ -95,6 +95,7 @@ impl Secrets {
             }
         }
         s.add_agent_logins(&home.logins(), &home.login_home());
+        s.add_container_copies(&home.containers());
         s.add_agy_copies(&home.homes(), &home.login_home());
         s.add_vibe_copies(&home.homes(), &home.login_home());
         if let Ok(key) = crate::web::key::read(&home.web_key()) {
@@ -132,6 +133,16 @@ impl Secrets {
         }
         self.add_agy(shared(login_files::AGY));
         self.add_vibe(shared(login_files::VIBE));
+    }
+
+    // A turn may run on access that its pool's login no longer holds.
+    fn add_container_copies(&mut self, containers: &Path) {
+        for dir in files::child_dirs(containers).unwrap_or_default() {
+            let file = login_files::regular(&dir, &Path::new("agent/login").join(login_files::CLAUDE_CREDENTIALS));
+            for v in json_values(file, &["/claudeAiOauth/accessToken"]) {
+                self.add("the Claude login", &v);
+            }
+        }
     }
 
     fn add_vibe(&mut self, file: io::Result<File>) {
@@ -208,6 +219,15 @@ impl Secrets {
         if v.chars().count() >= MIN && !self.known.iter().any(|(_, k)| k == v) {
             self.known.push((kind.to_owned(), v.to_owned()));
         }
+    }
+
+    /// These secrets and `other`'s.
+    pub fn with(&self, other: &Self) -> Self {
+        let mut all = self.clone();
+        for (kind, value) in &other.known {
+            all.add(kind, value);
+        }
+        all
     }
 
     pub fn values(&self) -> impl Iterator<Item = &str> {

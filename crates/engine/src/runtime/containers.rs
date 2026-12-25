@@ -18,6 +18,7 @@ use mork_types::work::ActionFailure;
 use serde_json::{Value, json};
 
 use super::act_run::{Call, failed};
+use super::login_renewal::Renewals;
 use super::{Engine, Input};
 use crate::jobs::docker_attach::rootless;
 use crate::jobs::mini::{Asking, Folder, Line};
@@ -43,9 +44,12 @@ struct Link {
     logged: String,
 }
 
-/// The living containers' connections, by name.
+/// The living containers' connections, by name, and the logins their turns run on.
 #[derive(Debug, Default)]
-pub struct Links(BTreeMap<String, Link>);
+pub struct Links {
+    open: BTreeMap<String, Link>,
+    pub(super) logins: Renewals,
+}
 
 /// What a connection's thread brings back: words of the Mini-Mork, or the connection's end.
 #[derive(Debug)]
@@ -162,7 +166,7 @@ impl Engine {
         let used = |name: &str| {
             self.state.containers.get(name).is_some_and(|c| matches!(c.phase, Phase::Creating | Phase::Live))
         };
-        self.links.0.retain(|name, link| {
+        self.links.open.retain(|name, link| {
             let keep = used(name);
             if !keep {
                 link.close();
@@ -170,19 +174,19 @@ impl Engine {
             keep
         });
         for name in self.state.containers.keys().filter(|n| used(n)) {
-            if !self.links.0.contains_key(name) {
+            if !self.links.open.contains_key(name) {
                 let (tx, rx) = std::sync::mpsc::channel();
                 super::startup::forward(rx, self.tx.clone());
                 let way = Way { shared: Arc::clone(&self.shared), tx };
                 let (home, bin) = (self.opts.home.clone(), self.opts.bin.clone());
                 let link = Link::open(home, bin, name.clone(), self.tx.clone(), way);
-                self.links.0.insert(name.clone(), link);
+                self.links.open.insert(name.clone(), link);
             }
         }
     }
 
     fn ask_ready(&mut self, name: &str) {
-        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.0.get_mut(name)) else { return };
+        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.open.get_mut(name)) else { return };
         if link.asked {
             return;
         }
@@ -192,7 +196,7 @@ impl Engine {
 
     /// A container's connection brought something.
     pub(super) fn container_heard(&mut self, name: String, heard: Heard) {
-        let Some(link) = self.links.0.get_mut(&name) else { return };
+        let Some(link) = self.links.open.get_mut(&name) else { return };
         let said = match heard {
             Heard::Said(said) => {
                 if !matches!(said, Said::Hello { .. } | Said::Stopped | Said::Away { .. }) {
@@ -226,13 +230,13 @@ impl Engine {
 
     /// Asks the container's Mini-Mork for something; false while it can't be reached.
     pub(super) fn ask_container(&self, name: &str, ask: Ask) -> bool {
-        self.links.0.get(name).is_some_and(|link| link.ask(ask))
+        self.links.open.get(name).is_some_and(|link| link.ask(ask))
     }
 
     // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take, and which ports
     // of the host the project gives now.
     fn serve_calls(&self, name: &str) {
-        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.0.get(name)) else { return };
+        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.open.get(name)) else { return };
         let Some(id) = c.id.clone() else { return };
         let host_ports = self.ctx.config.projects.get(&c.project).map(|p| p.host_ports.clone()).unwrap_or_default();
         link.ask(Ask::Serve { id, host_ports });
@@ -240,7 +244,7 @@ impl Engine {
 
     /// The configuration changed: every Mini-Mork reached now is told its project's ports. Another is once it greets.
     pub(super) fn host_ports_changed(&self) {
-        for name in self.links.0.keys() {
+        for name in self.links.open.keys() {
             self.serve_calls(name);
         }
     }

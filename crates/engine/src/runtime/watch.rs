@@ -145,7 +145,7 @@ impl Engine {
 
     // Only complete lines are read: at the end, a last line without its newline is logged and ignored (1.4.7.4).
     // Only an agent's turn has a stream to read: other jobs settle from their files.
-    fn read_lines(&mut self, id: &JobId, dir: &JobDir, at_end: bool) {
+    pub(super) fn read_lines(&mut self, id: &JobId, dir: &JobDir, at_end: bool) {
         self.renew_token_masks(id);
         let Live { offset, cli: Some(_), .. } = *self.live_of(id) else { return };
         let Ok(mut f) = std::fs::File::open(dir.out()) else { return };
@@ -278,6 +278,9 @@ impl Engine {
     pub(super) fn settle(&mut self, id: &JobId) {
         let Some(job) = self.state.jobs.get(id).cloned() else { return };
         let dir = self.job_dir(id);
+        if self.refusal_waits(id, &dir) {
+            return;
+        }
         let exit = dir.exit().ok().flatten();
         if exit.is_none() {
             self.end_leftovers(&dir, &job.spec.wall, id);

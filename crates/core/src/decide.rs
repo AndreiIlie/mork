@@ -85,6 +85,16 @@ pub enum Event {
         agent: AgentKey,
         reason: String,
     },
+    /// A container seat's owed turn has no login to start on: it waits behind a red ask, its turn owed.
+    LoginHeld {
+        agent: AgentKey,
+        reason: String,
+    },
+    /// A Claude pool was signed in to another account while these container turns ran on it.
+    LoginReplaced {
+        account: String,
+        jobs: Vec<JobId>,
+    },
     /// A build job ended: its build is in place, or it failed and left none (1.8.3).
     BuildEnded {
         id: JobId,
@@ -334,6 +344,8 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
             updates::build_ended(state, id, commit, result, pinned, ctx)
         }
         Event::MasterSeen { tip, current, pinned } => updates::seen(state, tip, current, pinned.as_ref(), ctx),
+        Event::LoginHeld { agent, reason } => crate::container_login::held(state, agent, reason, ctx),
+        Event::LoginReplaced { account, jobs } => crate::container_login::replaced(state, account, jobs, ctx),
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
         Event::MockPortCollision { card, port } => crate::lifecycle::mock::collided(state, card, *port, ctx),
         Event::SandboxNamed { card, vm } => crate::sandbox::named(state, card, vm),

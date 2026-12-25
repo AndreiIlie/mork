@@ -5,6 +5,7 @@ pub mod agy;
 pub mod appserver;
 pub mod claude;
 pub mod claude_hooks;
+pub mod claude_settings;
 pub mod codex;
 mod command;
 pub mod history;

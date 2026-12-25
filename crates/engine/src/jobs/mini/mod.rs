@@ -21,6 +21,7 @@ mod callers;
 pub mod hold;
 mod keep;
 pub mod link;
+mod login;
 mod ports;
 mod record;
 pub mod serve;
@@ -33,10 +34,16 @@ const OPENS: Duration = Duration::from_secs(5);
 // In `agent/`: the socket the container's processes call, and the file that tells `mork` it runs in a container.
 const CALLS: &str = "mork.sock";
 const MARK: &str = "container";
+const LOGIN: &str = "login";
 
 /// Whether this process runs in a seat's container.
 pub fn inside() -> bool {
     Path::new(SOCKET_DIR).join(MARK).exists()
+}
+
+/// Where a process in a container finds the login its turn was handed.
+pub fn handed_login() -> PathBuf {
+    Path::new(SOCKET_DIR).join(LOGIN)
 }
 
 /// Where a process in a container reaches its Mini-Mork.
@@ -81,6 +88,10 @@ impl Folder {
     }
     fn agent(&self) -> PathBuf {
         self.dir.join("agent")
+    }
+    /// Where its running turn's login is: `/run/mork/login` in the container.
+    pub fn login(&self) -> PathBuf {
+        self.agent().join(LOGIN)
     }
     fn calls(&self) -> PathBuf {
         self.agent().join(CALLS)

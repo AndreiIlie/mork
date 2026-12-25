@@ -257,24 +257,36 @@ impl Engine {
 
     // Limits reads need the shared login outside any seat's home.
     fn limits_spec(&self, cli: Cli, now: i64) -> Result<JobSpec, String> {
+        let argv: Vec<String> = match cli {
+            Cli::Agy => ["agy", "usage", "--json"].map(str::to_owned).to_vec(),
+            Cli::Vibe => cli::vibe::argv(),
+            _ => vec!["codex".into(), "app-server".into()],
+        };
+        self.host_spec(cli, None, argv, now)
+    }
+
+    /// The job of a CLI that Mork runs for itself on a shared login, a Claude one's its pool `account`'s.
+    pub(super) fn host_spec(
+        &self,
+        cli: Cli,
+        account: Option<&str>,
+        argv: Vec<String>,
+        now: i64,
+    ) -> Result<JobSpec, String> {
         let owner = AgentKey::new(format!("limits/{}", cli.as_str()));
         let id = random::job_id(now, &owner, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let home = self.opts.home.login_home();
         let mut env = self.ctx.env(&id, &owner, None, &[], &self.opts.home.job(id.as_str()).join("io"));
-        let argv: Vec<String> = match cli {
-            Cli::Agy => {
-                env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
-                ["agy", "usage", "--json"].map(str::to_owned).to_vec()
-            }
-            Cli::Vibe => cli::vibe::argv(),
-            _ => vec!["codex".into(), "app-server".into()],
-        };
-        crate::seat_homes::env(&self.opts.home, &home, None, &mut env);
+        if cli == Cli::Agy {
+            env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into());
+        }
+        crate::seat_homes::env(&self.opts.home, &home, account, &mut env);
         if cli == Cli::Vibe {
             crate::seat_homes::vibe_env(&mut env);
         }
         let mut places = self.ctx.places(&home, Vec::new(), Vec::new(), None, &[])?;
-        crate::seat_homes::login_places(&self.opts.home, &home, cli, None, &mut places).map_err(|e| e.to_string())?;
+        crate::seat_homes::login_places(&self.opts.home, &home, cli, account, &mut places)
+            .map_err(|e| e.to_string())?;
         Ok(self.ctx.spec(
             &id,
             mork_types::job::JobKind::Turn,

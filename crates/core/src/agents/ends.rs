@@ -155,11 +155,15 @@ fn failed_or_waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Settlement {
+    // Run again, it would go on under the account that replaced its own.
+    if job.login_replaced && session.refused() {
+        return failed(p, a, words);
+    }
     if session.credit_rejected.is_some() {
         return retry_immediately(p, a, job, words, false);
     }
-    // A sandboxed turn uses Docker's sign-in and a container has none yet: neither uses its pool's host login.
-    if session.auth_expired && !job.spec.is_boxed() {
+    // A sandboxed turn uses Docker's sign-in, not its pool's host login.
+    if session.auth_expired && job.spec.sandbox.is_none() {
         let pool = job
             .account
             .as_deref()

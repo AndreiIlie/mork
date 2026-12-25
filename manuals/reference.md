@@ -206,7 +206,7 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
-It is a first stage, for a disposable project and a stand-in `claude`: a container has internet access and no login, so a real Claude can't sign in there.
+It is an early stage, for a disposable project: its checks on real Docker ran with a stand-in `claude`.
 Nothing changes in a project without the section.
 
 ```toml
@@ -242,6 +242,8 @@ Mork checks these before each use and changes none of them:
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
 The image also needs `claude` on the `PATH` of its own user, and a home that user can write to: a turn without them fails with words that say so.
+That user can't be root, since Claude refuses to run there without permission prompts as root.
+The host needs `claude` too, and each pool these seats use signed in with `mork login claude <pool>`: Mork renews the login there.
 A Docker that doesn't answer is given 30 seconds first.
 
 Mork doesn't check these, and they are the operator's to see to before running agents there:
@@ -251,6 +253,7 @@ Mork doesn't check these, and they are the operator's to see to before running a
 - Rootless Docker's default setting that disables host loopback.
   With it changed (`DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false`), containers reach every service on the host's loopback, the web bridge's port included.
 - A private network that doesn't use 198.18.0.0/15, where the containers' networks get their addresses.
+- An image without Claude settings of its own in `/etc/claude-code`: those outrank Mork's, and could send Claude to another provider or login.
 
 **What a seat gets.**
 Its container is made when its first turn is due, and kept through idle time, reloads and restarts of Mork.
@@ -288,12 +291,38 @@ Once Mork loads a change that takes a port away, each new connection to it is re
 Connections already open to it stay until either side closes them.
 A port added to `host_ports` appears only in containers made after that.
 
+**How Claude signs in.**
+For each turn Mork writes one file, `/run/mork/login/.credentials.json`, that the container can read and not change.
+It holds the access token of the turn's pool, when that ends, its scopes and plan, and which job, pool and account it is for.
+The refresh token, other pools, other sign-ins and the host's login folder never enter a container, and nothing a container writes comes back into a login.
+The file goes when the turn ends; one left by a Mork that was killed goes once Mork runs again and its turn has ended.
+Any process in the container can read the token while the turn runs, copy it and send it out, and removing the file doesn't revoke a copy: it works until it ends or the provider revokes it.
+
+Mork renews a login with less than 5 minutes left, before a container's turn starts and while one runs, by starting `claude` on the host for it without asking any model.
+Running turns get the new access within a moment.
+A try is cut after 30 seconds, and the next follows 30 seconds later.
+After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
+When the provider refuses the renewal, Mork says so in `main`, and the pool's seats wait until `mork login claude <pool>`.
+A reload or a stop of Mork waits for a renewal under way.
+When Claude's access is refused during a turn and the login is due, Mork waits for one renewal and then runs the turn again; otherwise the pool closes until its login changes, for host seats too.
+
+When a pool is signed in to another account during a turn, that turn finishes on the account it started with and never gets the new one's access.
+Mork says so once on the card and leaves the turn's later usage readings out.
+If that turn is then refused, or reaches a limit, it ends in a red ask and isn't run again by itself.
+The next turn uses the new account.
+
+Claude in the container signs in with that file alone.
+Mork takes the image's own `ANTHROPIC_*` and `CLAUDE_*` variables from its environment, and its settings for the turn outrank keys, providers and logins named in the home.
+Before the task is sent, Claude must show the account the login is of.
+If it shows none within 20 seconds it is started again, three times in all.
+A turn that shows none then, or shows another account, ends in a red ask with its task never sent.
+
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
 Claude starts there in the image's own working folder, as its user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's Claude settings.
-Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts Claude, keeps its input open and records its output and its end in `~/.mork/turns/<job>/` of the container.
+Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts Claude, gives it its input once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
-A lost link, Mini-Mork or engine loses nothing: another goes on from the length of those files, and Claude is never started twice.
+A lost link, Mini-Mork or engine loses nothing: another goes on from the length of those files, and Claude is never given a task twice.
 Output the host hasn't taken yet waits in the container, up to 16 MiB of each stream; after that Claude waits.
 
 **When a turn can't go on.**

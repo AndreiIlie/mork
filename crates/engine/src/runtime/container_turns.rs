@@ -15,18 +15,28 @@ use mork_types::state::Job;
 use super::Engine;
 use super::sandbox_turns::BoxedTurn;
 use super::watch::CLAIM_WAIT;
+use crate::cli::claude_settings::LOGIN_DIR;
 use crate::clock;
 use crate::jobs::docker_attach::owned;
 use crate::jobs::folder::JobDir;
+use crate::jobs::mini::handed_login;
 
 impl Engine {
     pub(super) fn container_turn(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {
         let a = &plan.agent;
         let c = of_seat(&self.state, a).ok_or("its container is gone")?;
-        let turn =
-            BoxedTurn { place: "container", program: owned::BINARY, skills: None, cwd: "", env: BTreeMap::new() };
+        let login = handed_login().display().to_string();
+        let turn = BoxedTurn {
+            place: "container",
+            program: owned::BINARY,
+            skills: None,
+            login: Some(&login),
+            cwd: "",
+            env: BTreeMap::new(),
+        };
         let (mut job, session) = self.boxed_turn(plan, turn)?;
-        let env = super::sandbox_turns::boxed_env(a, &c.card, &c.project);
+        let mut env = super::sandbox_turns::boxed_env(a, &c.card, &c.project);
+        env.insert(LOGIN_DIR.into(), login);
         job.spec.container = Some(InContainer { name: c.name.clone(), env });
         Ok((job, Some(session)))
     }

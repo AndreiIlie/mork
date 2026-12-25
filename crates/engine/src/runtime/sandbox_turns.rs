@@ -28,6 +28,8 @@ pub(super) struct BoxedTurn<'a> {
     /// Mork's own build, where the turn's hooks find it.
     pub program: &'a str,
     pub skills: Option<&'a str>,
+    /// Where it finds the login it was handed, when Mork hands it one.
+    pub login: Option<&'a str>,
     pub cwd: &'a str,
     pub env: BTreeMap<String, String>,
 }
@@ -45,7 +47,7 @@ impl Engine {
         let vm = s.vm.as_ref().ok_or("the sandbox isn't made yet")?;
         let skills = self.ctx.skills.as_deref().and_then(sandbox::skills_at);
         let (skills, env) = (skills.as_deref(), sandbox::host_env());
-        let turn = BoxedTurn { place: "sandbox", program: sandbox::PROGRAM, skills, cwd: &vm.source, env };
+        let turn = BoxedTurn { place: "sandbox", program: sandbox::PROGRAM, skills, login: None, cwd: &vm.source, env };
         let (mut job, session) = self.boxed_turn(plan, turn)?;
         job.spec.env.insert("MORK_JOB".into(), job.id.as_str().to_owned());
         let account = self.seat_of(&a.key)?.account;
@@ -68,7 +70,8 @@ impl Engine {
             Some(id) => id.to_string(),
             None => random::uuid().map_err(|e| e.to_string())?,
         };
-        let dirs = cli::claude::Dirs { images: None, skills: turn.skills, program: Some(turn.program) };
+        let dirs =
+            cli::claude::Dirs { images: None, skills: turn.skills, program: Some(turn.program), login: turn.login };
         let (style, cap) = (self.style(a), self.ctx.config.mork.context_cap());
         let argv = cli::claude::argv(seat, &session, plan.resume, &schema, dirs, style.as_deref(), cap);
         let places = WallPlaces::default();

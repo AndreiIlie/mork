@@ -18,6 +18,7 @@ pub mod config;
 mod config_checks;
 mod config_edit;
 mod container_config;
+pub mod container_login;
 pub mod doctor;
 pub mod door;
 pub mod encoding;

@@ -6,6 +6,7 @@
 pub mod agents;
 pub mod board;
 pub mod container;
+pub mod container_login;
 pub mod ctl;
 pub mod decide;
 pub mod door;

@@ -21,6 +21,7 @@ mod hooks;
 mod journal;
 mod limits_read;
 pub(crate) mod locate;
+mod login_renewal;
 mod lookback;
 mod mock_kept;
 mod mocks;
@@ -453,6 +454,7 @@ impl Engine {
 
     fn tick(&mut self) {
         self.pump();
+        self.logins_tick();
         self.watch_jobs();
         self.watch_suites();
         self.pipe_tick();
@@ -479,6 +481,7 @@ impl Engine {
         self.tunnels.stop();
         self.shared.ready.store(false, std::sync::atomic::Ordering::SeqCst);
         self.end_limits_read();
+        self.finish_renewal();
         self.end_wakes();
         self.hooks_settle();
         self.previews_end();

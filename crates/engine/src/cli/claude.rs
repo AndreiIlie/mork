@@ -413,10 +413,6 @@ fn rate_limits(st: &mut StreamState, ev: &Value) {
     }
 }
 
-// Claude Code's attribution off: no commit trailer, no PR line, no session link (1.4.8.3); its auto memory off: a seat
-// keeps no notes of its own (fac-25); its privacy plugin off: it refuses commands naming staff addresses (fac-912).
-const SETTINGS: &str = r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"autoMemoryEnabled":false,"enabledPlugins":{"cc-plugin-privacy@builtin":false}}"#;
-
 /// The folders a turn's Claude is given beyond its own.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Dirs<'a> {
@@ -426,6 +422,8 @@ pub struct Dirs<'a> {
     pub skills: Option<&'a str>,
     /// Mork's program where Claude runs in a sandbox; elsewhere the running binary itself.
     pub program: Option<&'a str>,
+    /// Where the login it was handed is, in a container: it signs in with nothing else.
+    pub login: Option<&'a str>,
 }
 
 /// `claude -p …` exactly as 1.4.8 gives it. `resume` resumes the session; else it starts
@@ -464,34 +462,11 @@ pub fn argv(
     if let Some(d) = dirs.skills {
         a.extend(["--plugin-dir".into(), d.to_owned()]);
     }
-    a.extend(["--settings".into(), settings(seat, dirs.program)]);
+    a.extend(["--settings".into(), super::claude_settings::settings(seat, dirs.program, dirs.login)]);
     // A planner's or foreman's output style (fac-596); a resumed session keeps its start's prompt until it compacts,
     // Codex's too.
     if let Some(text) = style {
         a.extend(["--append-system-prompt".into(), text.to_owned()]);
     }
     a
-}
-
-/// Claude's turn settings, including synchronous, fail-closed PreToolUse hooks.
-pub fn settings(seat: &Seat, program: Option<&str>) -> String {
-    let unwalled = program.is_none() && seat.wall == mork_types::config::Wall::None;
-    let mut v: Value = serde_json::from_str(SETTINGS).unwrap_or_else(|_| serde_json::json!({}));
-    let bin = program.map_or_else(|| std::env::current_exe().unwrap_or_default(), Into::into);
-    let bin = bin.to_string_lossy().replace('\'', "'\\''");
-    let command = format!("'{bin}' claude-agent-hook");
-    let hook = |matcher: &str, command: String| {
-        serde_json::json!({
-            "matcher": matcher, "hooks": [{"type": "command", "command": command, "onFailure": "block"}]
-        })
-    };
-    let mut hooks = vec![hook("Agent", command)];
-    if unwalled {
-        hooks.push(hook("Read|Grep|Glob|Bash", format!("'{bin}' claude-path-hook")));
-    }
-    v["hooks"] = serde_json::json!({"PreToolUse": hooks});
-    if let Some(model) = &seat.advisor {
-        v["advisorModel"] = Value::String(model.clone());
-    }
-    v.to_string()
 }

@@ -26,6 +26,8 @@ FOREMAN, RESEARCHER = f"{CARD}/foreman", f"{CARD}/researcher-1"
 PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
 SLICE, LIMIT = "agents.slice", "17179869184"
 PATIENCE = 90
+LOGIN = f"{HOME}/logins/claude/main"
+FAR = 4102444800000  # A time in 2100, in milliseconds.
 counts = {"passed": 0, "failed": 0, "skipped": 0}
 main = None
 listeners = {}  # The host's dummy listeners: their port by name.
@@ -437,13 +439,9 @@ def prepare():
     for tool in ("git", "sh", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
     shutil.copy2(os.environ["MORK_BIN"], BIN)
-    login = f"{HOME}/logins/claude/main"
-    oauth = {"accessToken": "placeholder", "refreshToken": "placeholder", "expiresAt": 4102444800000,
-             "scopes": ["user:inference"]}
-    account = {"accountUuid": "00000000-0000-4000-8000-000000000000", "emailAddress": "demo@example.invalid",
-               "organizationUuid": "00000000-0000-4000-8000-000000000001"}
-    write(f"{login}/.credentials.json", json.dumps({"claudeAiOauth": oauth}))
-    write(f"{login}/.claude.json", json.dumps({"oauthAccount": account}))
+    sign_in("demo-access-1")
+    write(f"{ROOT}/bin/claude", RENEWER)
+    os.chmod(f"{ROOT}/bin/claude", 0o755)
     for name in ("kept", "removed", "protected", "unlisted"):
         listen(name)
     opened = [listeners[n] for n in ("kept", "removed", "protected")]
@@ -502,6 +500,41 @@ A disposable card.
 def write(path, text):
     with open(path, "w") as f:
         f.write(text)
+
+
+def replace(path, value):
+    write(f"{path}.new", json.dumps(value))
+    os.replace(f"{path}.new", path)
+
+
+def access(token, expires=FAR):
+    """Puts new access in the pool's login, as a renewal does."""
+    oauth = {"accessToken": token, "refreshToken": "demo-refresh", "expiresAt": expires, "scopes": ["user:inference"]}
+    replace(f"{LOGIN}/.credentials.json", {"claudeAiOauth": oauth, "mcpOAuth": {"other": "demo-refresh"}})
+
+
+def sign_in(token, account="0"):
+    """Signs the pool in, in the order `claude auth login` writes its files."""
+    replace(f"{LOGIN}/.claude.json", {})
+    access(token)
+    replace(f"{LOGIN}/.claude.json", {"oauthAccount": {
+        "accountUuid": f"00000000-0000-4000-8000-00000000000{account}", "emailAddress": "demo@example.invalid",
+        "organizationUuid": "00000000-0000-4000-8000-000000000001"}})
+
+
+# Claude on the host, where Mork runs it only to renew a login: asked as Mork asks, it puts new access there.
+RENEWER = f"""#!{sys.executable} -I
+import json, os, sys, time
+asked = json.loads(sys.stdin.readline())
+if asked["request"] != {{"subtype": "initialize"}} or sys.stdin.read() or "CLAUDE_CONFIG_DIR" in os.environ:
+    sys.exit("asked for something else")
+path = os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] + "/.credentials.json"
+login = json.load(open(path))
+login["claudeAiOauth"].update(accessToken=f"demo-renewed-{{time.time_ns()}}", expiresAt={FAR})
+with open(path + ".new", "w") as f:
+    json.dump(login, f)
+os.replace(path + ".new", path)
+"""
 
 
 def install(subject, protocols=None):
@@ -717,8 +750,161 @@ def host_ports():
     check("a connection already open to that port goes on", *held(FOREMAN, "removed"))
 
 
+HANDED = "/run/mork/login/.credentials.json"
+
+
+def handed(seat):
+    """The login in the seat's container, as the image's user reads it."""
+    return json.loads(inside(seat, "cat", HANDED)[1])
+
+
+def token(seat):
+    return handed(seat)["claudeAiOauth"]["accessToken"]
+
+
+def soon():
+    return int(time.time() * 1000) + 60000
+
+
+def pause(seat, step):
+    """Begins a turn that goes on until `release`."""
+    tell(seat, step, run=[f'while [ ! -e "$HOME/go-{step}" ]; do sleep 0.2; done'])
+    wait(f"{seat} to begin `{step}`", lambda: log(seat, "step", step))
+
+
+def release(seat, step):
+    inside(seat, "sh", "-c", f'touch "$HOME/go-{step}"')
+
+
+def within(what, ready, patience=20):
+    """Whether it came true in that time."""
+    try:
+        return bool(wait(what, ready, patience))
+    except TimeoutError:
+        return False
+
+
+def no_login(seat):
+    left = lambda: inside(seat, "ls", "-A", "/run/mork")[1].split()
+    return within("the login to go", lambda: left() == ["container", "mork.sock"])
+
+
+def logins():
+    scene("7. The login a turn is handed")
+    for seat in PLACES:
+        idle(seat)
+        check(f"{seat}'s container holds no login between turns", no_login(seat))
+    for seat in PLACES:
+        pause(seat, "signed")
+    for seat in PLACES:
+        login, text = handed(seat), inside(seat, "cat", HANDED)[1]
+        check(f"{seat}'s turn has its pool's access, the turn's own mark and nothing else",
+              sorted(login) == ["claudeAiOauth", "mork"] and "refresh" not in text
+              and sorted(login["claudeAiOauth"]) == ["accessToken", "expiresAt", "scopes"]
+              and login["mork"]["job"] == turns(seat)[-1]["id"], login)
+        for user in ("node", "0"):
+            said = [inside(seat, "sh", "-c", c, user=user) for c in (f"echo x >> {HANDED}", f"rm {HANDED}")]
+            check(f"user {user} of {seat}'s container can't change or remove it", all(code for code, _ in said), said)
+    before = {s: turns(s)[-1]["id"] for s in PLACES}
+    running = lambda: all(turns(s)[-1]["id"] == before[s] and not turns(s)[-1].get("settled") for s in PLACES)
+    access("demo-access-2")
+    came = within("the new access", lambda: [token(s) for s in PLACES] == ["demo-access-2"] * 2)
+    check("new access of the same account reaches both running turns", came and running(), [token(s) for s in PLACES])
+    sign_in("demo-access-3", account="9")
+    told = lambda: messages("was signed in to another account")
+    within("the line on the card", told)
+    time.sleep(2)
+    check("another account is told once on the card, and both turns go on with what they had",
+          len(told()) == 1 and [token(s) for s in PLACES] == ["demo-access-2"] * 2 and running(),
+          [m["text"] for m in told()])
+    for seat in PLACES:
+        release(seat, "signed")
+    for seat in PLACES:
+        did(seat, "signed")
+        check(f"{seat}'s login is gone after its turn", no_login(seat))
+    tell(FOREMAN, "next", records=1)
+    did(FOREMAN, "next")
+    check("the next turn has the new account's access", log(FOREMAN, "login")[-1]["access"] == "demo-access-3")
+    renewals()
+    accounts()
+    killed()
+    traces()
+
+
+def renewals():
+    access("demo-access-4", soon())
+    pause(FOREMAN, "renewed")
+    first = token(FOREMAN)
+    check("access about to end is renewed on the host before a turn starts",
+          first.startswith("demo-renewed-") and log(FOREMAN, "login")[-1]["access"] == first, first)
+    access("demo-access-5", soon())
+    came = within("the renewed access", lambda: token(FOREMAN).startswith("demo-renewed-") and token(FOREMAN) != first)
+    check("and during a turn, which gets the new access",
+          came and not turns(FOREMAN)[-1].get("settled"), token(FOREMAN))
+    release(FOREMAN, "renewed")
+    did(FOREMAN, "renewed")
+
+
+def accounts():
+    idle(RESEARCHER)
+    count, inputs = len(turns(RESEARCHER)), len(log(RESEARCHER, "input"))
+    inside(RESEARCHER, "sh", "-c", 'touch "$HOME/demo/another"')
+    tell(RESEARCHER, "wrong", records=1)
+    asks = lambda: [a for a in entities("ask") if a["open"] and a["agent"] == RESEARCHER]
+    told = wait("the ask", asks, losing=True)[0]
+    check("a turn whose CLI signs in to another account ends with an ask, its task never sent",
+          "another account" in told["text"] and len(turns(RESEARCHER)) == count + 1
+          and len(log(RESEARCHER, "input")) == inputs, told["text"])
+    inside(RESEARCHER, "rm", "/home/node/demo/another")
+    ctl("resume", "--agent", RESEARCHER)
+    wait("the ask to close", lambda: not asks(), losing=True)
+    did(RESEARCHER, "wrong")
+    check("after `resume` the task is done once", records(RESEARCHER, "wrong") == [0])
+    count, starts = len(turns(FOREMAN)), len(log(FOREMAN, "launch"))
+    inside(FOREMAN, "sh", "-c", 'touch "$HOME/demo/silent"')
+    tell(FOREMAN, "silent", records=1)
+    did(FOREMAN, "silent")
+    launches = log(FOREMAN, "launch")[starts:]
+    given = [e["pid"] for e in log(FOREMAN, "input") if e["pid"] in [x["pid"] for x in launches]]
+    check("a CLI that shows no account is started again in the same turn, and only the second is given the task",
+          len(launches) >= 2 and launches[0]["pid"] not in given and launches[1]["pid"] in given
+          and launches[0]["parent"] == launches[1]["parent"] and records(FOREMAN, "silent") == [0],
+          (len(turns(FOREMAN)) - count, len(launches)))
+
+
+def killed():
+    pause(FOREMAN, "alone")
+    file = f"{HOME}/containers/{container(FOREMAN)['name']}/agent/login/.credentials.json"
+    kill_main()
+    left = os.path.exists(file)
+    release(FOREMAN, "alone")
+    time.sleep(3)
+    start()
+    did(FOREMAN, "alone")
+    check("a login left by a Mork killed during the turn is gone once Mork runs again and the turn has ended",
+          left and no_login(FOREMAN) and not os.path.exists(file))
+
+
+def traces():
+    secrets = [b"demo-access-", b"demo-renewed-", b"demo-refresh"]
+    found = []
+    for at, folders, names in os.walk(HOME):
+        folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds")]
+        for name in names:
+            path = f"{at}/{name}"
+            # A running turn's own copy is where its access belongs.
+            if not os.path.isfile(path) or path.endswith("/agent/login/.credentials.json"):
+                continue
+            if any(s in open(path, "rb").read() for s in secrets):
+                found.append(path)
+    text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
+        docker("container", what, container(s)["id"]).stdout.encode() for s in PLACES for what in ("inspect", "logs"))
+    check("no access or refresh token is in Mork's home outside its logins, in its log or in what Docker tells",
+          not found and not any(s in text for s in secrets), found)
+
+
 def example(good, bad):
-    scene("7. The example: a long check outlives its turn and a reload, and wakes its own seat once")
+    scene("8. The example: a long check outlives its turn and a reload, and wakes its own seat once")
     look = "CHECK-DONE\n" + line(FOREMAN, "look", run=['cat "$HOME/found"'])
     script = ('while [ ! -e "$HOME/go" ]; do sleep 0.2; done; echo made-by-the-check > "$HOME/found"; '
               f'mork ctl say {CARD} --text-file "$HOME/words" --to foreman --kind update')
@@ -761,7 +947,7 @@ def example(good, bad):
 
 
 def streams():
-    scene("8. Two seats at work at the same time")
+    scene("9. Two seats at work at the same time")
     for seat in PLACES:
         tell(seat, "stream", records=500, gap=10)
     for seat in PLACES:
@@ -780,7 +966,7 @@ def second_start(job):
 
 
 def losses():
-    scene("9. Main, then a Mini-Mork, is killed during both seats' turns")
+    scene("10. Main, then a Mini-Mork, is killed during both seats' turns")
     for seat in PLACES:
         tell(seat, "endure", records=600, gap=20)
     for seat in PLACES:
@@ -846,7 +1032,7 @@ def lost(seat, what, breaking):
 
 
 def losing():
-    scene("10. Turns that can't be finished")
+    scene("11. Turns that can't be finished")
     kill = lambda box, launch: docker("exec", "-u", "0", box["id"], "sh", "-c", f"kill -9 {launch['parent']}")
     lost(FOREMAN, "holder-killed", kill)
     stop = lambda box, launch: docker("stop", box["id"])
@@ -869,7 +1055,7 @@ def losing():
 
 
 def ending():
-    scene("11. The end")
+    scene("12. The end")
     elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
     check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
     ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
@@ -895,6 +1081,7 @@ def run():
     requests()
     networks()
     host_ports()
+    logins()
     example(good, bad)
     streams()
     losses()

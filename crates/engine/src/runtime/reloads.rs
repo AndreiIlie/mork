@@ -19,7 +19,8 @@ impl Engine {
         }
         // Outward work and snapshot settlement under way get up to 10 s to finish; the rest is left to recovery.
         let busy = !self.pipe.in_flight.is_empty() || !self.pipe.snapshots.settling.is_empty();
-        if busy && clock::instant() < at + std::time::Duration::from_secs(10) {
+        // A login's renewal is waited for to its own end: cut halfway, it can lose the refresh token.
+        if self.renewing() || busy && clock::instant() < at + std::time::Duration::from_secs(10) {
             return;
         }
         let next = PinNext { target: target.clone(), id: id.clone(), from: self.opts.commit.clone(), who };

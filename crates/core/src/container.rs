@@ -128,6 +128,8 @@ const REST: &str = "\
 previews and `door file.get` don't: run checks and tests directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
 `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
+Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
+the login file in `/run/mork/login`.\n\
 You can't be shown images, and your replies and messages can carry none.\n";
 
 /// What `mork test` is told in a container.
@@ -305,16 +307,21 @@ pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent) {
 }
 
 // The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.
-fn hold(p: &mut Poster<'_>, mut a: Agent, words: &str) {
+fn hold(p: &mut Poster<'_>, a: Agent, words: &str) {
     if a.retiring.is_some() {
         let how = Settlement::Failed { words: words.to_owned() };
         return crate::agents::closing::settled(p, a, &how);
     }
-    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
     let text = format!(
         "{}'s container can't be used: {words}. Nothing of it runs on the host; `resume --agent {}` tries again.",
         a.key, a.key
     );
+    held(p, a, words, text);
+}
+
+/// Pauses a seat with its turn still owed, behind a red ask with `text`.
+pub(crate) fn held(p: &mut Poster<'_>, mut a: Agent, words: &str, text: String) {
+    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
     let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
     r.agent = Some(a.key.clone());
     (a.status, a.paused) = (AgentStatus::Error { words: words.to_owned() }, true);

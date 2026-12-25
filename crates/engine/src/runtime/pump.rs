@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::agents::closing;
 use mork_core::agents::turns::{self, TurnPlan};
-use mork_core::decide::Event;
+use mork_core::decide::{Event, JobEnd};
 use mork_core::sandbox;
 use mork_types::config::{Cli, Seat};
 use mork_types::job::{JobSpec, WallMode};
@@ -101,6 +101,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         chosen_by: None,
         account: None,
         auth_stamp: None,
+        login_replaced: false,
         limits_at: 0,
         head: None,
         checks_at: None,
@@ -142,6 +143,9 @@ impl Engine {
                 // Its closing turn ends unasked rather than wait on a folder (fac-147).
                 self.log(&format!("{key}: no closing folder: {e}"));
                 self.apply(&Event::TurnUnmade { agent: key, reason: format!("no closing folder: {e}") });
+                continue;
+            }
+            if contained && !self.login_ready(&key) {
                 continue;
             }
             let ctx = self.ctx_now();
@@ -199,7 +203,8 @@ impl Engine {
                     Some(id) => id.to_string(),
                     None => random::uuid().map_err(|e| e.to_string())?,
                 };
-                let dirs = cli::claude::Dirs { images: image_dir.as_deref(), skills: skills.as_deref(), program: None };
+                let (images, skills) = (image_dir.as_deref(), skills.as_deref());
+                let dirs = cli::claude::Dirs { images, skills, program: None, login: None };
                 let cap = self.ctx.config.mork.context_cap();
                 let argv =
                     cli::claude::argv(&seat, &session, plan.resume, &schema, dirs, self.style(a).as_deref(), cap);
@@ -385,6 +390,10 @@ impl Engine {
                 self.log(&format!("{id}: {e}"));
             }
         } else if !self.job_dir(id).lock_held() {
+            if let Err(words) = self.hand_login(id) {
+                self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Failed { words } });
+                return;
+            }
             self.ask_run(id);
         }
         let cli = super::watch::cli_of(&self.state, id);

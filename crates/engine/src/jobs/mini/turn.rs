@@ -205,7 +205,8 @@ impl Turn {
         let exec = match known {
             Some(held) => held.exec,
             None => {
-                let words = [BINARY, "container-hold", &self.job].map(str::to_owned);
+                let named = self.run.env.keys().map(String::as_str).collect::<Vec<_>>().join(",");
+                let words = [BINARY, "container-hold", &self.job, &named].map(str::to_owned);
                 let argv: Vec<String> = words.into_iter().chain(self.run.argv.iter().cloned()).collect();
                 let exec = match docker.create_exec(id, &argv, &self.run.env, false) {
                     Ok(exec) => exec,

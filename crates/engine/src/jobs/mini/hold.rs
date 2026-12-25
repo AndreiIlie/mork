@@ -1,14 +1,16 @@
-//! `mork container-hold <job> <program> <args…>`: in a seat's container, the one process that starts a turn's CLI, keeps
-//! its input open and records what it says and how it ends, whoever listens.
+//! `mork container-hold <job> <Mork's variables, by comma> <program> <args…>`: in a seat's container, the one process that
+//! starts a turn's CLI, keeps its input open and records what it says and how it ends, whoever listens.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use super::login::{Expected, STARTS, Unproved, clean};
 use super::record::{Ended, Recorder, STEP, TurnDir};
 use crate::jobs::procs::libc_sig;
 use crate::{clock, files};
@@ -18,11 +20,11 @@ const KILL_AFTER: Duration = Duration::from_secs(10);
 const LEFT: usize = 1 << 20;
 
 pub fn main(args: &[String]) -> i32 {
-    let Some((job, argv)) = args.split_first().filter(|(_, argv)| !argv.is_empty()) else {
-        eprintln!("usage: mork container-hold <job> <program> <args…>");
-        return 2;
-    };
-    match TurnDir::of(job).and_then(|dir| held(&dir, argv)) {
+    let [job, named, argv @ ..] = args else { return usage() };
+    if argv.is_empty() {
+        return usage();
+    }
+    match TurnDir::of(job).and_then(|dir| held(&dir, job, named, argv)) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("container-hold: {e}");
@@ -31,13 +33,40 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-fn held(dir: &TurnDir, argv: &[String]) -> io::Result<()> {
+fn usage() -> i32 {
+    eprintln!("usage: mork container-hold <job> <Mork's variables, by comma> <program> <args…>");
+    2
+}
+
+fn held(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<()> {
     let _lock = begin(dir)?;
     let ended = match others(dir)? {
-        Some(why) => Ended { error: Some(why), ..Ended::default() },
-        None => ran(dir, argv)?,
+        Some(why) => refused(why),
+        None => signed_in(dir, job, named, argv)?,
     };
     files::write_json(&dir.exit(), &ended)
+}
+
+fn refused(why: String) -> Ended {
+    Ended { error: Some(why), ..Ended::default() }
+}
+
+// Runs the CLI, started again only while it neither shows its account nor was told or said anything.
+fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<Ended> {
+    let mut starts = 0;
+    loop {
+        starts += 1;
+        let login = match Expected::of(job) {
+            Ok(login) => login,
+            Err(why) => return Ok(refused(why)),
+        };
+        let (ended, unproved) = ran(dir, &login, named, argv)?;
+        let Some(why) = unproved else { return Ok(ended) };
+        let untouched = (ended.out, ended.err) == (0, 0) && ended.error.is_none() && !dir.end().exists();
+        if why != Unproved::Silent || starts == STARTS || !untouched {
+            return Ok(Ended { error: Some(login.words(why)), ..ended });
+        }
+    }
 }
 
 // The folder appears whole and locked, once: a second holder of the turn finds it and goes no further.
@@ -69,19 +98,20 @@ fn others(dir: &TurnDir) -> io::Result<Option<String>> {
     Ok(None)
 }
 
-fn ran(dir: &TurnDir, argv: &[String]) -> io::Result<Ended> {
+// The CLI's end, and why it was given nothing, if so.
+fn ran(dir: &TurnDir, login: &Expected, named: &str, argv: &[String]) -> io::Result<(Ended, Option<Unproved>)> {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    clean(&mut cmd, named);
     // It dies with this process: nobody else would know that it runs.
     mork_sys::prepare_held_spawn(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            let error = Some(format!("`{}` can't run in the container: {e}", argv[0]));
-            return Ok(Ended { error, ..Ended::default() });
+            return Ok((refused(format!("`{}` can't run in the container: {e}", argv[0])), None));
         }
     };
-    let (exited, broken) = (AtomicBool::new(false), AtomicBool::new(false));
+    let (exited, broken, unproved) = (AtomicBool::new(false), AtomicBool::new(false), OnceLock::new());
     let (stdin, out, err) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     std::thread::scope(|s| {
         let record = |stream, pipe: Option<Box<dyn Pipe>>| {
@@ -94,7 +124,17 @@ fn ran(dir: &TurnDir, argv: &[String]) -> io::Result<Ended> {
         };
         let out = record("out", out.map(|p| Box::new(p) as Box<dyn Pipe>));
         let err = record("err", err.map(|p| Box::new(p) as Box<dyn Pipe>));
-        s.spawn(|| stdin.map(|pipe| fed(dir, pipe, &exited)));
+        s.spawn(|| {
+            let pipe = stdin?;
+            let Some(why) = login.unproved(&exited) else { return fed(dir, pipe, &exited).ok() };
+            let _ = unproved.set(why);
+            broken.store(true, Ordering::SeqCst);
+            // Its input stays open until it is gone: closed, it would begin a turn of nothing.
+            while !exited.load(Ordering::SeqCst) {
+                clock::sleep(STEP);
+            }
+            None
+        });
         let status = watched(dir, &mut child, &broken);
         exited.store(true, Ordering::SeqCst);
         let join = |t: std::thread::ScopedJoinHandle<'_, io::Result<u64>>| {
@@ -103,11 +143,13 @@ fn ran(dir: &TurnDir, argv: &[String]) -> io::Result<Ended> {
         let (status, out, err) = (status?, join(out), join(err));
         let why = out.as_ref().err().or(err.as_ref().err()).map(|e| format!("its output couldn't be recorded: {e}"));
         let (out, err) = (out.unwrap_or(0), err.unwrap_or(0));
-        Ok(Ended { code: status.code(), signal: status.signal(), error: why, out, err })
+        let ended = Ended { code: status.code(), signal: status.signal(), error: why, out, err };
+        Ok((ended, unproved.get().copied()))
     })
 }
 
-// Waits for the CLI, and ends it alone when asked to, or when nothing it says can be kept any more.
+// Waits for the CLI, and ends it alone when asked to, when its sign-in isn't proved, or when nothing it says can be kept
+// any more.
 fn watched(dir: &TurnDir, child: &mut Child, broken: &AtomicBool) -> io::Result<ExitStatus> {
     let mut asked = None;
     loop {

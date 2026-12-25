@@ -11,8 +11,8 @@ use crate::ports::Ports;
 use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
-/// delivered message, `claim.json`, `exit.json` and `container-turn.json`.
-pub const PROTOCOL: u32 = 2;
+/// delivered message, `claim.json`, `exit.json` and `container-turn.json`; and the login file a turn is handed.
+pub const PROTOCOL: u32 = 3;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];

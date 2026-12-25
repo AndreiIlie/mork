@@ -28,6 +28,9 @@ This page is about trying it: one script runs the whole path on a host you can t
 The script checks these first, apart from the host loopback setting, internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
 
+For real work the host also needs `claude`, with each pool signed in: Mork renews the logins there.
+The run brings a stand-in for that too.
+
 ## The run
 
 ```sh
@@ -53,15 +56,16 @@ A seat that Mork holds behind a red ask ends the run at once, with the ask's wor
 The exit code is 1 when a check failed.
 
 **What runs.**
-A real Mork, with its own home, configuration, board, repository and placeholder login in `/tmp/mork-demo.*`.
+A real Mork, with its own home, configuration, board, repository and a login with made-up tokens in `/tmp/mork-demo.*`.
 It starts one report card, whose foreman spawns a researcher.
-`claude` in their containers is [a small Node program](container-agents-demo/claude) that speaks Claude's stream format and does what `@demo` lines in its messages say.
-[run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, kills parts of the setup, and compares what Mork saved.
+`claude` in their containers is [a small Node program](container-agents-demo/claude) that speaks Claude's stream format, shows the account of the login it was handed and does what `@demo` lines in its messages say.
+[run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, changes the made-up login, kills parts of the setup, and compares what Mork saved.
+It also writes the small program that Mork finds as `claude` on the host, which only puts new made-up access in the login.
 
 **What it contacts.**
 The containers ask `https://example.com` and `https://www.iana.org` for their front pages.
 They also try dummy listeners that run.py opens on free ports of the host: on its loopback, and one on its private address when it has one.
-No database, metadata service, credential or provider is contacted: there is no login, and Mork finds no CLI on the host.
+No database, metadata service or provider is contacted, and no real credential is used: every token is made up, and Mork finds no real CLI on the host.
 
 **What it leaves alone.**
 It ends only processes and removes only containers and networks of its own folder.
@@ -100,6 +104,10 @@ Three earlier runs ended early, and each led to a fix:
 | One request ID in two seats, a lost reply, a changed body | shown | shown |
 | A check outlives its turn and a reload, and wakes its seat once | shown | shown |
 | Two seats writing at the same time, each record once | shown | shown |
+| A turn's login: its fields, read-only, gone after the turn and after Mork was killed during it, no token in Mork's records or Docker's | no | not run yet |
+| New access of the same account reaches two running turns; another account is told once and changes neither | no | not run yet |
+| A login about to end is renewed on the host, before a turn and during one | no | not run yet |
+| A CLI that signs in to another account is never given its task; one that shows none is started again | no | not run yet |
 | A reload to another build, and the refusal of another protocol | shown | shown |
 | Main or a Mini-Mork killed during a turn: one launch, each record once | shown | shown |
 | Docker starts one process ID only once | no | shown |
@@ -115,7 +123,8 @@ Three earlier runs ended early, and each led to a fix:
 
 ## What neither shows
 
-- A real Claude, Codex or any account: no login reaches a container yet.
+- A real Claude in a container, a real renewal, or any real account: the stand-ins follow what Claude Code 2.1.354 did with made-up tokens and a provider on loopback.
+- Codex, which no container runs yet.
 - A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
 - The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.
 - The slowdown at 16 GiB: the limit is read, never reached.
