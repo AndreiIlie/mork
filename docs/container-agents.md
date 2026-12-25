@@ -76,14 +76,17 @@ A container that has stopped can't give its files, and the run says so.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `3174b93d` passed, unmodified, on 2026-12-24, when containers had no network: 54 passed, none failed, none skipped, and all 32 turns ran in containers.
+**On a disposable host** the script of commit `71dff73e` passed, unmodified, on 2026-12-25: 85 passed, none failed, none skipped, and all 37 turns ran in containers.
 It ran on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
 The agents were the stand-in there too.
-Two earlier runs ended early, and each led to a fix:
+The run of the day before, at commit `3174b93d`, passed too, when containers had no network.
+Three earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
 - The script's second build was a copy with its commit ID overwritten, and Mork's own check at the reload stopped it.
   The second build is now a real one.
+- The script read a warning of Node's together with the result of a network check.
+  Results now come from standard output alone.
 
 | Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
@@ -102,13 +105,19 @@ Two earlier runs ended early, and each led to a fix:
 | Docker starts one process ID only once | no | shown |
 | A killed holder, a stopped container: the turn is lost, and waits for `resume` | shown | shown |
 | Docker restarted during a turn | shown, by restarting the stand-in | shown |
-| Nothing left after `done` | shown | shown, before containers had networks |
-| A network for each container, internet, the private network, `host_ports`, and no way between agents | no | not yet |
+| Nothing left after `done`, networks included | shown, before containers had networks | shown |
+| A network for each container, with no published port and no way between the two seats | no | shown |
+| Both seats reach public sites at once, from a script between turns, and after a Docker restart | no | shown |
+| A service on the host's private address is reached, one on its loopback outside `host_ports` isn't | no | shown |
+| `host_ports` on the container's loopback, with 80 connections open, through a reload, with Main away and after a new Mini-Mork | no | shown |
+| A tunnel's port refused though listed; a port taken out refused at once, its open connection kept | no | shown |
 | Random kills under load; output waiting at 16 MiB; Docker silent or frozen; each missing prerequisite; crashes at each step of making a container | shown | not in this script |
 
 ## What neither shows
 
 - A real Claude, Codex or any account: no login reaches a container yet.
+- A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
+- The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.
 - The slowdown at 16 GiB: the limit is read, never reached.
 - A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
