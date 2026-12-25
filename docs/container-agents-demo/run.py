@@ -569,6 +569,9 @@ def install(subject, protocols=None):
     at = f"{HOME}/builds/{commit}"
     os.makedirs(at)
     shutil.copy2(os.environ["OTHER_MORK_BIN"], f"{at}/mork")
+    # Mork finds a CLI of the host's beside its own running binary first.
+    for cli in ("claude", "codex"):
+        shutil.copy2(f"{ROOT}/bin/{cli}", at)
     code = open(f"{at}/mork", "rb").read()
     manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=environment()))
     manifest |= {"format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
