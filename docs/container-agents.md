@@ -112,14 +112,15 @@ After a failure `provider.json` in the folder that stays holds all requests.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `1c45a5a7` passed both ways, unmodified, on 2026-12-25, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
+**On a disposable host** the script of commit `0ea884a4` passed both ways, unmodified, on 2026-12-25, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 128 passed, none failed, none skipped, and all 68 turns ran in containers.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 128 passed, none failed, none skipped, and all 67 turns ran in containers.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
-- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 75 passed, none failed, none skipped, and all 64 turns ran in containers.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 75 passed, none failed, none skipped, and all 63 turns ran in containers.
   The accounts were made up and the providers were the script's own.
 
-Four runs with stand-ins passed before: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
+The script of commit `1c45a5a7` passed both ways before, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
+Four runs with stand-ins passed before that: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
 Four earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
@@ -186,10 +187,12 @@ All of this was shown on the disposable host:
 - After an account change the running turn finishes on its first account.
   For Claude, its later readings are left out, and a refusal then ends in an ask without another run.
 - A CLI whose access is another account's is never given its task.
-- No API key was sent.
-  No token was left in Mork's records, Docker's, the arguments of processes or the containers' homes, apart from the one that a command was told to print, and Mork masked that one in what it showed of the running turn.
+- No API key was sent, though the image names one for each CLI.
+- No token was left in Mork's records, in what Docker tells or in the arguments of processes, apart from one that a command was told to print.
+  Mork masked that one in what it showed of the running turn.
+  The containers' homes were searched four times after turns of either CLI, before that command, and held none.
 
-A CLI on the host also asked for `github.com`, which the stand-in provider doesn't answer.
+The CLIs also asked their providers for things that the stand-in doesn't know, such as settings and event logs, and one on the host asked for `github.com`: none of it was answered.
 
 ## What the real CLIs do
 
