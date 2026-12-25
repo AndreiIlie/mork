@@ -80,10 +80,10 @@ A container that has stopped can't give its files, and the run says so.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `71dff73e` passed, unmodified, on 2026-12-25: 85 passed, none failed, none skipped, and all 37 turns ran in containers.
+**On a disposable host** the script of commit `8fe4bafe` passed, unmodified, on 2026-12-25: 105 passed, none failed, none skipped, and all 47 turns ran in containers.
 It ran on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
-The agents were the stand-in there too.
-The run of the day before, at commit `3174b93d`, passed too, when containers had no network.
+The agents were the stand-in there too, and so was the `claude` that renewed logins on the host.
+Two runs before it passed too: commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
 Three earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
@@ -104,10 +104,10 @@ Three earlier runs ended early, and each led to a fix:
 | One request ID in two seats, a lost reply, a changed body | shown | shown |
 | A check outlives its turn and a reload, and wakes its seat once | shown | shown |
 | Two seats writing at the same time, each record once | shown | shown |
-| A turn's login: its fields, read-only, gone after the turn and after Mork was killed during it, no token in Mork's records or Docker's | no | not run yet |
-| New access of the same account reaches two running turns; another account is told once and changes neither | no | not run yet |
-| A login about to end is renewed on the host, before a turn and during one | no | not run yet |
-| A CLI that signs in to another account is never given its task; one that shows none is started again | no | not run yet |
+| A turn's login: its fields, read-only, gone after the turn and after Mork was killed during it, no token in Mork's records or Docker's | no | shown |
+| New access of the same account reaches two running turns; another account is told once and changes neither | no | shown |
+| A login about to end is renewed on the host, before a turn and during one | no | shown |
+| A CLI that signs in to another account is never given its task; one that shows none is started again | no | shown |
 | A reload to another build, and the refusal of another protocol | shown | shown |
 | Main or a Mini-Mork killed during a turn: one launch, each record once | shown | shown |
 | Docker starts one process ID only once | no | shown |
@@ -124,6 +124,7 @@ Three earlier runs ended early, and each led to a fix:
 ## What neither shows
 
 - A real Claude in a container, a real renewal, or any real account: the stand-ins follow what Claude Code 2.1.354 did with made-up tokens and a provider on loopback.
+- Claude's access refused during a turn, a renewal that fails or that a reload waits for, and a turn refused after its pool was signed in to another account.
 - Codex, which no container runs yet.
 - A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
 - The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.

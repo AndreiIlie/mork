@@ -45,8 +45,9 @@ pub(crate) fn replaced(state: &State, account: &str, jobs: &[JobId], ctx: Ctx<'_
     for (card, seats) in cards.iter().filter(|(card, _)| !card.is_empty()) {
         p.journal("login.replaced", Some(card), json!({"account": account, "agents": seats}));
         let text = format!(
-            "Claude pool `{label}` was signed in to another account during a turn of {}. That turn finishes on the \
-             account it started with, its later usage readings are left out, and the next turn uses the new account.",
+            "Claude pool `{label}` was signed in to another account during a turn of {}. A running turn \
+             finishes on the account it started with, its later usage readings are left out, and the next turn uses the \
+             new account.",
             seats.join(" and ")
         );
         p.post(card, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
