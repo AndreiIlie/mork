@@ -5,6 +5,7 @@ use std::io::{self, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use mork_types::mini::{Ask, PROTOCOL, Said};
 
@@ -12,6 +13,7 @@ use super::callers::Callers;
 use super::keep::Keeper;
 use super::turn::Turn;
 use super::{Folder, ports, read_line, write_line};
+use crate::clock;
 use crate::jobs::supervisor;
 use crate::lock::Lock;
 
@@ -67,7 +69,11 @@ fn serve(folder: Folder) -> io::Result<()> {
     let name = folder.dir().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let keeper = Arc::new(Keeper::new(folder, name));
     for (n, stream) in listener.incoming().enumerate() {
-        let (stream, keeper, callers) = (stream?, Arc::clone(&keeper), Arc::clone(&callers));
+        let Ok(stream) = stream else {
+            clock::sleep(Duration::from_millis(100));
+            continue;
+        };
+        let (keeper, callers) = (Arc::clone(&keeper), Arc::clone(&callers));
         std::thread::spawn(move || {
             if let Err(e) = answer(stream, n, &keeper, &callers) {
                 eprintln!("mini: a connection ended: {e}");

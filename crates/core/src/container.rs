@@ -100,12 +100,12 @@ pub(crate) fn section(state: &State, a: &Agent) -> String {
     let ports: Vec<String> =
         of_seat(state, a).map(|c| c.host_ports.iter().map(Ports::to_string).collect()).unwrap_or_default();
     let local = if ports.is_empty() {
-        String::new()
+        "The host's loopback ports are closed.\n".to_owned()
     } else {
         format!(
             "These ports of the host's own loopback are on `127.0.0.1` here, at the same numbers: {}. Name \
              `127.0.0.1`, not `localhost`. A connection closed at once means that nothing answers there, or that the \
-             port was withdrawn or is one of Mork's own.\n",
+             port was withdrawn or is one of Mork's own. The host's other loopback ports are closed.\n",
             ports.join(", ")
         )
     };
