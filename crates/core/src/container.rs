@@ -3,6 +3,7 @@
 
 use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
+use mork_types::config::Ports;
 use mork_types::container::{Container, Phase};
 use mork_types::mini::{Recorded, Said};
 use mork_types::state::{Agent, AgentStatus, Fresh, MessageKind, Sender, Settlement};
@@ -92,17 +93,37 @@ pub(crate) fn launched(p: &mut Poster<'_>, a: &Agent) {
 }
 
 /// How a container seat's place differs from the wall its manual describes.
-pub(crate) fn section(state: &State, a: &Agent) -> &'static str {
-    if holds(state, a) { SECTION } else { "" }
+pub(crate) fn section(state: &State, a: &Agent) -> String {
+    if !holds(state, a) {
+        return String::new();
+    }
+    let ports: Vec<String> =
+        of_seat(state, a).map(|c| c.host_ports.iter().map(Ports::to_string).collect()).unwrap_or_default();
+    let local = if ports.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "These ports of the host's own loopback are on `127.0.0.1` here, at the same numbers: {}. Name \
+             `127.0.0.1`, not `localhost`. A connection closed at once means that nothing answers there, or that the \
+             port was withdrawn or is one of Mork's own.\n",
+            ports.join(", ")
+        )
+    };
+    format!("{PLACE}{local}{REST}")
 }
 
-const SECTION: &str = "\n## Your place: a Docker container\n\n\
+const PLACE: &str = "\n## Your place: a Docker container\n\n\
 You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
 The container and its files stay between your turns, `/tmp` included, until your seat ends. It was empty when it was \
 made.\n\
 Nothing of the host is here: not your card's clone or its `.git/mork/handoff/`, the shared `work/` folder, `/data`, \
 your `io/` folder or your skills. Put what others need from you into your reply or a message.\n\
-The container has no network.\n\
+The container is on a network of its own. Every process in it, a script between your turns included, reaches the \
+internet, the host's private network and the host's address on it, over IPv4 and with no list of allowed sites. \
+Whatever a process here can read, it can send out. No other agent's container can be reached, and nothing outside \
+reaches a server you start here.\n";
+
+const REST: &str = "\
 `mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch`, \
 previews and `door file.get` don't: run checks and tests directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
@@ -166,6 +187,7 @@ pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String
                 project: card.project.clone(),
                 docker,
                 image: set.image.clone(),
+                host_ports: ctx.config.projects.get(&card.project).map(|x| x.host_ports.clone()).unwrap_or_default(),
                 image_id: None,
                 id: None,
                 protocol: None,

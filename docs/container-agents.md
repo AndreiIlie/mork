@@ -17,13 +17,15 @@ This page is about trying it: one script runs the whole path on a host you can t
   systemctl --user daemon-reload
   ```
 
+- Rootless Docker's default setting that disables host loopback, and internet access.
+- No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
 - `git`, `python3` and a `bwrap` that can make a user namespace.
   Mork makes the card's clone in one on the host.
 - An image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`, already pulled: `docker pull node:24-bookworm-slim`.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
 
-The script checks these first, and stops with a remedy when one is missing.
+The script checks these first, apart from the host loopback setting, internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
 
 ## The run
@@ -56,11 +58,15 @@ It starts one report card, whose foreman spawns a researcher.
 `claude` in their containers is [a small Node program](container-agents-demo/claude) that speaks Claude's stream format and does what `@demo` lines in its messages say.
 [run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, kills parts of the setup, and compares what Mork saved.
 
-**What it leaves alone.**
-It ends only processes and removes only containers of its own folder.
-No provider is contacted: the containers have no network, and Mork finds no CLI on the host.
+**What it contacts.**
+The containers ask `https://example.com` and `https://www.iana.org` for their front pages.
+They also try dummy listeners that run.py opens on free ports of the host: on its loopback, and one on its private address when it has one.
+No database, metadata service, credential or provider is contacted: there is no login, and Mork finds no CLI on the host.
 
-At the end its containers, processes and image are gone.
+**What it leaves alone.**
+It ends only processes and removes only containers and networks of its own folder.
+
+At the end its containers, networks, processes and image are gone.
 After a failure the folder stays, with Mork's log, its state, and the home of each container still running, as `left/<id>/home.tar`.
 A container that has stopped can't give its files, and the run says so.
 
@@ -70,8 +76,8 @@ A container that has stopped can't give its files, and the run says so.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** this script passed, unmodified, on 2026-12-24: 54 passed, none failed, none skipped, and all 32 turns ran in containers.
-It ran at commit `3174b93d`, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
+**On a disposable host** the script of commit `3174b93d` passed, unmodified, on 2026-12-24, when containers had no network: 54 passed, none failed, none skipped, and all 32 turns ran in containers.
+It ran on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
 The agents were the stand-in there too.
 Two earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
@@ -84,7 +90,7 @@ Two earlier runs ended early, and each led to a fix:
 | Two seats, each with its own container, files and Mini-Mork | shown | shown |
 | Both containers under one `agents.slice` limited to 16 GiB | only that Mork checks it | shown |
 | No limit of a container's own | no | shown |
-| Read-only mounts, no network, no host files or sockets inside | only what Mork asks Docker for | shown |
+| Read-only mounts, no host files or sockets inside | only what Mork asks Docker for | shown |
 | Requests by root and by the image's user count as the container's seat | one user only | shown |
 | A host process is refused on a seat's socket | shown | shown |
 | A full card, a look-back and a researcher's `spawn` are refused | shown | shown |
@@ -96,7 +102,8 @@ Two earlier runs ended early, and each led to a fix:
 | Docker starts one process ID only once | no | shown |
 | A killed holder, a stopped container: the turn is lost, and waits for `resume` | shown | shown |
 | Docker restarted during a turn | shown, by restarting the stand-in | shown |
-| Nothing left after `done` | shown | shown |
+| Nothing left after `done` | shown | shown, before containers had networks |
+| A network for each container, internet, the private network, `host_ports`, and no way between agents | no | not yet |
 | Random kills under load; output waiting at 16 MiB; Docker silent or frozen; each missing prerequisite; crashes at each step of making a container | shown | not in this script |
 
 ## What neither shows

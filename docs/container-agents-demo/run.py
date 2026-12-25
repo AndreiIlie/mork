@@ -6,6 +6,7 @@ and MORK_BIN and OTHER_MORK_BIN the two builds.
 
 import hashlib
 import http.client
+import ipaddress
 import json
 import os
 import shutil
@@ -27,6 +28,7 @@ SLICE, LIMIT = "agents.slice", "17179869184"
 PATIENCE = 90
 counts = {"passed": 0, "failed": 0, "skipped": 0}
 main = None
+listeners = {}  # The host's dummy listeners: their port by name.
 
 
 def scene(title):
@@ -190,6 +192,43 @@ def kill_main():
     main.wait()
 
 
+def listen(name, address="127.0.0.1"):
+    """A dummy service of the host: it speaks first, repeats what it reads, and says when the other side has ended."""
+    server = socket.create_server((address, 0), backlog=128)
+
+    def serve(c):
+        with c:
+            c.sendall(f"HELLO {name}\n".encode())
+            while got := c.recv(4096):
+                c.sendall(got)
+            c.sendall(b"END\n")
+
+    def accept():
+        while True:
+            threading.Thread(target=lambda c: quietly(serve, c), args=(server.accept()[0],), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    listeners[name] = server.getsockname()[1]
+
+
+def quietly(act, *given):
+    try:
+        act(*given)
+    except OSError:
+        pass
+
+
+def lan():
+    """The host's own address on its private network, or none. Choosing a route sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+        except OSError:
+            return None
+        address = s.getsockname()[0]
+    return address if ipaddress.ip_address(address).is_private else None
+
+
 # The seats' side.
 
 
@@ -277,6 +316,90 @@ def raw(seat, request, text, to, mode="read"):
     return inside(seat, "node", "-e", RAW, body, mode)[1]
 
 
+# What the network checks run in the containers, each as `node <file> <words>` from the user's home.
+SCRIPTS = {
+    # One exchange: what the other side said, or how the try ended.
+    "reach.js": """
+const [host, port] = process.argv.slice(2)
+const s = require('net').connect({ host, port, allowHalfOpen: true })
+let all = ''
+const over = (how) => { console.log(JSON.stringify({ all, how })); process.exit(0) }
+s.setTimeout(5000, () => over('timeout'))
+s.on('connect', () => s.end('ping'))
+s.on('data', (d) => { all += d })
+s.on('error', (e) => over(e.code))
+s.on('close', () => over('closed'))
+""",
+    # A connection that stays open and is used all the time.
+    "hold.js": """
+const [port, file] = process.argv.slice(2)
+const put = (text) => require('fs').appendFileSync(file, text)
+const s = require('net').connect(port, '127.0.0.1')
+s.on('data', put)
+s.on('error', () => {})
+s.on('close', () => { put('CLOSED'); process.exit(0) })
+setInterval(() => s.write('ping\\n'), 200)
+""",
+    # Many connections open at once, until the file `release` is there.
+    "many.js": """
+const [port, count] = process.argv.slice(2)
+const fs = require('fs')
+let greeted = 0
+for (let i = 0; i < count; i++) {
+  const s = require('net').connect(port, '127.0.0.1')
+  s.on('error', () => {})
+  s.once('data', () => fs.writeFileSync('many', String(++greeted)))
+}
+setInterval(() => { if (fs.existsSync('release')) process.exit(0) }, 100)
+""",
+    # Public sites, asked at the given time, in milliseconds.
+    "web.js": """
+const [at, ...sites] = process.argv.slice(2)
+const ask = async (site) => {
+  const from = Date.now()
+  try {
+    const { address } = await require('dns').promises.lookup(site)
+    const { status } = await fetch('https://' + site, { signal: AbortSignal.timeout(15000) })
+    return { site, address, status, from, to: Date.now() }
+  } catch (e) {
+    return { site, status: String(e.cause ?? e), from, to: Date.now() }
+  }
+}
+setTimeout(async () => console.log(JSON.stringify(await Promise.all(sites.map(ask)))), at - Date.now())
+""",
+    "server.js": "require('net').createServer((s) => { s.on('error', () => {}); s.end('HELLO peer\\n') }).listen(8080, '0.0.0.0')",
+}
+SITES = ["example.com", "www.iana.org"]
+
+
+def background(seat, command):
+    inside(seat, "sh", "-c", f'cd "$HOME"; setsid nohup {command} > /dev/null 2>&1 < /dev/null &')
+
+
+def reach(seat, host, port):
+    return inside(seat, "sh", "-c", f'node "$HOME/reach.js" {host} {port}')[1]
+
+
+def carried(seat, name):
+    """Whether the port leads to the host's listener of that name: greeted first, then answered after a half-close."""
+    said = reach(seat, "127.0.0.1", listeners[name])
+    return json.loads(said)["all"] == f"HELLO {name}\npingEND\n", said
+
+
+def held(seat, name):
+    """Whether the connection `hold.js` opened is still answered."""
+    read = lambda: inside(seat, "sh", "-c", f'cat "$HOME/held-{name}"')[1]
+    before = read()
+    time.sleep(1)
+    after = read()
+    return len(after) > len(before) and "CLOSED" not in after, after[-20:]
+
+
+def online(seat):
+    said = inside(seat, "sh", "-c", f'node "$HOME/web.js" 0 {" ".join(SITES)}')[1]
+    return all(s["status"] == 200 for s in json.loads(said)), said
+
+
 # The scenes.
 
 
@@ -295,6 +418,9 @@ def prepare():
                "organizationUuid": "00000000-0000-4000-8000-000000000001"}
     write(f"{login}/.credentials.json", json.dumps({"claudeAiOauth": oauth}))
     write(f"{login}/.claude.json", json.dumps({"oauthAccount": account}))
+    for name in ("kept", "removed", "protected", "unlisted"):
+        listen(name)
+    opened = [listeners[n] for n in ("kept", "removed", "protected")]
     write(f"{ROOT}/mork.toml", f"""[mork]
 project = "demo"
 update_check_url = ""
@@ -307,8 +433,14 @@ monthly = 200
 repo = "{ROOT}/repo"
 test = "true"
 board = {{ kind = "markdown", path = "{ROOT}/board" }}
+host_ports = {opened}
 [projects.demo.container]
 image = "{IMAGE}"
+[tunnels.demo]
+alias = "demo.invalid"
+port = {listeners["protected"]}
+remote_port = 80
+url = "http://demo.invalid"
 """)
     write(f"{ROOT}/board/backlog/config.yml",
           'project_name: "demo"\ntask_prefix: "demo"\nstatuses: ["Backlog", "In Progress", "Done"]\n')
@@ -425,8 +557,8 @@ def placement():
         probe = ("ls /sys/class/net; find / -xdev -type s 2>/dev/null; ls -d /run/mork/*.sock; "
                  f"ls -d '{ROOT}' '{DOCKER}' 2>/dev/null; true")
         code, said = inside(seat, "sh", "-c", probe, user="0")
-        check(f"{seat} sees no network, no Docker or operator socket and nothing of Mork's home",
-              said.split() == ["lo", "/run/mork/mork.sock"], said.split())
+        check(f"{seat} sees one network, no Docker or operator socket and nothing of Mork's home",
+              said.split() == ["eth0", "lo", "/run/mork/mork.sock"], said.split())
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(30)
     s.connect(f"{HOME}/containers/{container(FOREMAN)['name']}/agent/mork.sock")
@@ -465,8 +597,101 @@ def requests():
     check("the seat it was for read it once", read[RESEARCHER].count("lost-reply.") == 1, read[RESEARCHER].count("lost-reply."))
 
 
+def networks():
+    scene("5. Each container's own network, and what it reaches")
+    for seat in PLACES:
+        for name, text in SCRIPTS.items():
+            inside(seat, "sh", "-c", f'cat > "$HOME/{name}"', stdin=text)
+        background(seat, "node server.js")
+        box = inspect(container(seat)["id"])
+        name, at = container(seat)["name"], box["NetworkSettings"]
+        net = json.loads(docker("network", "inspect", name).stdout)[0]
+        check(f"{seat} is alone on a bridge network of its own, IPv4 only, with no published port",
+              list(at["Networks"]) == [name] and list(net["Containers"]) == [box["Id"]] and net["Driver"] == "bridge"
+              and not net["EnableIPv6"] and not any((at.get("Ports") or {}).values())
+              and not box["HostConfig"].get("PortBindings"), (net["IPAM"]["Config"], at.get("Ports")))
+    at = int(time.time() * 1000) + 15000
+    for seat in PLACES:
+        tell(seat, "online", run=[f'node "$HOME/web.js" {at} {" ".join(SITES)}',
+                                  f"cd; rm -f go-net; setsid nohup sh -c 'while [ ! -e go-net ]; do sleep 0.2; done; "
+                                  f"node web.js 0 {' '.join(SITES)} > between.part; mv between.part between' "
+                                  "> /dev/null 2>&1 < /dev/null &"])
+    for seat in PLACES:
+        did(seat, "online")
+    asked = {s: json.loads(log(s, "ran", "online")[0]["out"]) for s in PLACES}
+    for seat, sites in asked.items():
+        check(f"{seat} resolves and reaches public sites in its turn", all(s["status"] == 200 for s in sites), sites)
+    spans = [(min(s["from"] for s in a), max(s["to"] for s in a)) for a in asked.values()]
+    check("both did at the same time", max(f for f, _ in spans) < min(t for _, t in spans), spans)
+    quiet()
+    count = len(turns())
+    for seat in PLACES:
+        inside(seat, "sh", "-c", 'touch "$HOME/go-net"')
+        said = wait(f"{seat}'s script", lambda: (r := inside(seat, "sh", "-c", 'cat "$HOME/between"'))[0] == 0 and r[1])
+        check(f"{seat}'s script reaches them with its seat idle",
+              all(s["status"] == 200 for s in json.loads(said)) and len(turns()) == count, said)
+    ips = {s: inspect(container(s)["id"])["NetworkSettings"]["Networks"][container(s)["name"]] for s in PLACES}
+    for seat, other in ((FOREMAN, RESEARCHER), (RESEARCHER, FOREMAN)):
+        own, theirs = reach(seat, ips[seat]["IPAddress"], 8080), reach(seat, ips[other]["IPAddress"], 8080)
+        check(f"{seat} reaches its own server and not the other seat's", "HELLO" in own and "HELLO" not in theirs, theirs)
+    address = lan()
+    if address:
+        listen("lan", address)
+        said = reach(FOREMAN, address, listeners["lan"])
+        check("a service on the host's private address is reached", "HELLO lan" in said, said)
+    else:
+        skip("a service on the host's private address is reached", "this host has no private address")
+    # slirp4netns gives the host's loopback at 10.0.2.2 when Docker's default is changed.
+    tried = {a: reach(FOREMAN, a, listeners["unlisted"])
+             for a in ("127.0.0.1", "10.0.2.2", ips[FOREMAN]["Gateway"], address) if a}
+    with socket.create_connection(("127.0.0.1", listeners["unlisted"]), 5) as c:
+        answers = c.recv(100)
+    check("a loopback service of the host outside host_ports answers the host and not the container",
+          answers == b"HELLO unlisted\n" and not any("HELLO" in s for s in tried.values()), tried)
+
+
+def host_ports():
+    scene("6. The project's host_ports on the container's own loopback")
+    for seat in PLACES:
+        for name in ("kept", "removed"):
+            ok, said = carried(seat, name)
+            check(f"{seat} reaches the host's loopback listener `{name}` on the same port, both ways", ok, said)
+        said = reach(seat, "127.0.0.1", listeners["protected"])
+        check(f"{seat} is refused a tunnel's port, listed or not", "HELLO" not in said, said)
+    with socket.create_connection(("127.0.0.1", listeners["protected"]), 5) as c:
+        check("that port's listener does answer the host", c.recv(100) == b"HELLO protected\n")
+    background(FOREMAN, f"node many.js {listeners['kept']} 80")
+    many = lambda: inside(FOREMAN, "sh", "-c", 'cat "$HOME/many"')[1]
+    try:
+        wait("80 connections", lambda: many() == "80", 20)
+    except TimeoutError:
+        pass
+    code, said = inside(FOREMAN, "timeout", "20", "mork", "ctl", "card.show", CARD)
+    check("with 80 connections open, a command is answered", many() == "80" and code == 0, (many(), code, said[:80]))
+    inside(FOREMAN, "sh", "-c", 'touch "$HOME/release"')
+    for name in ("kept", "removed"):
+        background(FOREMAN, f"node hold.js {listeners[name]} held-{name}")
+        wait(f"the connection to `{name}`", lambda: held(FOREMAN, name)[0])
+    old = [str(listeners[n]) for n in ("kept", "removed", "protected")]
+    new = [p for p in old if p != str(listeners["removed"])]
+    ok, said = ctl("config.change", json.dumps({"section": "project", "project": "demo", "fields": {
+        "host_ports": {"read": {"entries": old}, "value": {"entries": new}}}}))
+    if not ok:
+        raise RuntimeError(f"config.change: {said}")
+    for seat in PLACES:
+        try:
+            wait("the port to go", lambda: "HELLO" not in reach(seat, "127.0.0.1", listeners["removed"]), 10)
+        except TimeoutError:
+            pass
+        said = reach(seat, "127.0.0.1", listeners["removed"])
+        ok, other = carried(seat, "kept")
+        check(f"{seat}: a port taken out of host_ports is refused without a reload, the other still carried",
+              "HELLO" not in said and ok, (said, other))
+    check("a connection already open to that port goes on", *held(FOREMAN, "removed"))
+
+
 def example(good, bad):
-    scene("5. The example: a long check outlives its turn and a reload, and wakes its own seat once")
+    scene("7. The example: a long check outlives its turn and a reload, and wakes its own seat once")
     look = "CHECK-DONE\n" + line(FOREMAN, "look", run=['cat "$HOME/found"'])
     script = ('while [ ! -e "$HOME/go" ]; do sleep 0.2; done; echo made-by-the-check > "$HOME/found"; '
               f'mork ctl say {CARD} --text-file "$HOME/words" --to foreman --kind update')
@@ -487,6 +712,10 @@ def example(good, bad):
           records(RESEARCHER, "work") == list(range(100)), len(records(RESEARCHER, "work")))
     check("both Mini-Morks and both containers live through it",
           processes("mini") == minis and [container(s)["id"] for s in PLACES] == boxes, sorted(minis.values()))
+    for name in ("kept", "removed"):
+        check(f"the open connection to `{name}` lives through the reload", *held(FOREMAN, name))
+    said = reach(FOREMAN, "127.0.0.1", listeners["removed"])
+    check("after the reload the port taken out is still refused", "HELLO" not in said, said)
     quiet()
     before = {s: len(turns(s)) for s in PLACES}
     done = lambda: [m for m in messages("CHECK-DONE") if m["from"] == {"agent": FOREMAN}]
@@ -506,7 +735,7 @@ def example(good, bad):
 
 
 def streams():
-    scene("6. Two seats at work at the same time")
+    scene("8. Two seats at work at the same time")
     for seat in PLACES:
         tell(seat, "stream", records=500, gap=10)
     for seat in PLACES:
@@ -525,7 +754,7 @@ def second_start(job):
 
 
 def losses():
-    scene("7. Main, then a Mini-Mork, is killed during both seats' turns")
+    scene("9. Main, then a Mini-Mork, is killed during both seats' turns")
     for seat in PLACES:
         tell(seat, "endure", records=600, gap=20)
     for seat in PLACES:
@@ -538,6 +767,8 @@ def losses():
     sender.start()
     time.sleep(1)
     unanswered = sender.is_alive()
+    ok, said = carried(FOREMAN, "kept")
+    check("a new connection to a host port works while Main is away", ok, said)
     start()
     sender.join(PATIENCE)
     check("a message sent while Main is away waits and is recorded once",
@@ -545,6 +776,11 @@ def losses():
     kept = processes("mini")
     os.kill(kept[f"{HOME}/containers/{away['name']}"], signal.SIGKILL)
     wait("another Mini-Mork", lambda: len(processes("mini")) == 2 and processes("mini") != kept)
+    try:
+        wait("the port again", lambda: carried(FOREMAN, "kept")[0], 20)
+    except TimeoutError:
+        pass
+    check("a new connection to a host port works with the next Mini-Mork", *carried(FOREMAN, "kept"))
     for seat in PLACES:
         did(seat, "endure")
         begun, wrote = log(seat, "step", "endure"), records(seat, "endure")
@@ -584,7 +820,7 @@ def lost(seat, what, breaking):
 
 
 def losing():
-    scene("8. Turns that can't be finished")
+    scene("10. Turns that can't be finished")
     kill = lambda box, launch: docker("exec", "-u", "0", box["id"], "sh", "-c", f"kill -9 {launch['parent']}")
     lost(FOREMAN, "holder-killed", kill)
     stop = lambda box, launch: docker("stop", box["id"])
@@ -601,21 +837,25 @@ def losing():
     tell(RESEARCHER, "again", records=5)
     did(RESEARCHER, "again")
     check("the idle researcher's container works again too", records(RESEARCHER, "again") == list(range(5)))
+    for seat in PLACES:
+        check(f"{seat} reaches the public sites again", *online(seat))
+        check(f"{seat} reaches the host port again", *carried(seat, "kept"))
 
 
 def ending():
-    scene("9. The end")
+    scene("11. The end")
     elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
     check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
     ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
     ok, said = ctl("done", CARD)
     left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
-                    [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0])
+                    [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0],
+                    [n for _, n in ours if docker("network", "inspect", n, ok=False).returncode == 0])
     try:
         wait("the clean-up", lambda: not any(left()))
     except TimeoutError:
         pass
-    check("`done` leaves no container, Mini-Mork or folder", ok and not any(left()), said if not any(left()) else left())
+    check("`done` leaves no container, network, Mini-Mork or folder", ok and not any(left()), said if not any(left()) else left())
 
 
 def run():
@@ -627,6 +867,8 @@ def run():
     opening()
     placement()
     requests()
+    networks()
+    host_ports()
     example(good, bad)
     streams()
     losses()

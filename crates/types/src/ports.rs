@@ -1,5 +1,8 @@
 //! A project's ports, or ranges of them, its walls may reach (4.1).
 
+use std::collections::BTreeSet;
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// A port, or a range of them, `"<from>-<to>"` (4.1): from 1 to 65535, `from` no more than `to`.
@@ -22,15 +25,22 @@ impl Ports {
             _ => Err(format!("{text:?} isn't a port (1 to 65535) or a range \"<from>-<to>\" with from <= to")),
         }
     }
+
+    /// Each port of these, once.
+    pub fn each(all: &[Self]) -> BTreeSet<u16> {
+        all.iter().flat_map(|r| r.from..=r.to).collect()
+    }
+}
+
+impl fmt::Display for Ports {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.from == self.to { write!(f, "{}", self.from) } else { write!(f, "{}-{}", self.from, self.to) }
+    }
 }
 
 impl Serialize for Ports {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.from == self.to {
-            s.serialize_u16(self.from)
-        } else {
-            s.serialize_str(&format!("{}-{}", self.from, self.to))
-        }
+        if self.from == self.to { s.serialize_u16(self.from) } else { s.collect_str(self) }
     }
 }
 

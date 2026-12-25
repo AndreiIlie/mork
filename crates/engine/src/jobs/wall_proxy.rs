@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
@@ -155,17 +155,42 @@ fn tunnel(mut client: TcpStream, policy: &Policy) -> io::Result<()> {
     relay(client, peer)
 }
 
-fn relay(a: TcpStream, b: TcpStream) -> io::Result<()> {
-    let (a2, b2) = (a.try_clone()?, b.try_clone()?);
+/// A connection of either kind that [`relay`] copies.
+pub(super) trait Duplex: Read + Write + Send + Sized + 'static {
+    fn again(&self) -> io::Result<Self>;
+    fn end(&self, how: Shutdown) -> io::Result<()>;
+}
+
+impl Duplex for TcpStream {
+    fn again(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+    fn end(&self, how: Shutdown) -> io::Result<()> {
+        self.shutdown(how)
+    }
+}
+
+impl Duplex for UnixStream {
+    fn again(&self) -> io::Result<Self> {
+        self.try_clone()
+    }
+    fn end(&self, how: Shutdown) -> io::Result<()> {
+        self.shutdown(how)
+    }
+}
+
+/// Copies both ways until both sides have ended, passing on the end of either.
+pub(super) fn relay(a: impl Duplex, b: impl Duplex) -> io::Result<()> {
+    let (a2, b2) = (a.again()?, b.again()?);
     let worker = thread::Builder::new().spawn(move || copy(a, b))?;
     copy(b2, a2);
     worker.join().map_err(|_| io::Error::other("relay stopped"))
 }
 
-fn copy(mut from: TcpStream, mut to: TcpStream) {
+fn copy(mut from: impl Duplex, mut to: impl Duplex) {
     let how = if io::copy(&mut from, &mut to).is_ok() { Shutdown::Write } else { Shutdown::Both };
-    let _ = to.shutdown(how);
+    let _ = to.end(how);
     if how == Shutdown::Both {
-        let _ = from.shutdown(how);
+        let _ = from.end(how);
     }
 }

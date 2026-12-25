@@ -1,17 +1,19 @@
-// The requests of a container's own processes: each caller is checked, its one line passed to the engine, and the
-// engine's words passed back. Nothing is kept: with the engine away, a caller is told to ask again.
+// What a container's own processes ask: each caller is checked, its one line passed to the engine, and the engine's
+// words passed back, or its connection carried to a port of the host. With the engine away, a request is asked again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use mork_types::config::Ports;
 use mork_types::mini;
-use mork_types::relay::{Line, MAX_BODY, Said, Sent};
+use mork_types::relay::{Line, MAX_BODY, Reach, Said, Sent};
 
-use super::write_line;
+use super::{ports, write_line};
 use crate::clock;
 use crate::jobs::docker_attach::rootless;
 use crate::lock::Lock;
@@ -19,6 +21,8 @@ use crate::relay::is_request_id;
 
 // How many requests of one container are open at once.
 const MOST: usize = 64;
+// How many of its connections to the host's ports are.
+const MOST_PORTS: usize = 256;
 // How long a caller has to send its line, and to take each answer.
 const PATIENCE: Duration = Duration::from_secs(30);
 const AWAY: &str = "Mork is away";
@@ -26,7 +30,6 @@ const AWAY: &str = "Mork is away";
 // The engine's connection that takes the requests, the latest that asked for them.
 struct Served {
     conn: usize,
-    id: String,
     out: Arc<Lock<UnixStream>>,
 }
 
@@ -46,13 +49,51 @@ impl Calls {
     }
 }
 
-#[derive(Default)]
+// What the engine last said of the container. It outlives the engine's connection, so that a reload cuts nobody off.
+struct Reached {
+    id: String,
+    ports: BTreeSet<u16>,
+}
+
+// One of a limited number of places, given back when dropped.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    fn take(count: &Arc<AtomicUsize>, most: usize) -> Option<Self> {
+        let place = Self(Arc::clone(count));
+        (count.fetch_add(1, Ordering::SeqCst) < most).then_some(place)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub(super) struct Callers {
     calls: Lock<Calls>,
-    count: AtomicUsize,
+    reached: Lock<Option<Reached>>,
+    reserved: PathBuf,
+    // Connections in all, the requests among them, and those to ports.
+    all: Arc<AtomicUsize>,
+    requests: Arc<AtomicUsize>,
+    carried: Arc<AtomicUsize>,
 }
 
 impl Callers {
+    /// `reserved` is the file of the ports Mork protects.
+    pub fn new(reserved: PathBuf) -> Self {
+        Self {
+            calls: Lock::default(),
+            reached: Lock::default(),
+            reserved,
+            all: Arc::default(),
+            requests: Arc::default(),
+            carried: Arc::default(),
+        }
+    }
+
     pub fn open(self: &Arc<Self>, listener: UnixListener) {
         let callers = Arc::clone(self);
         std::thread::spawn(move || {
@@ -62,26 +103,24 @@ impl Callers {
                     continue;
                 };
                 // One too many is closed unanswered: its caller tries again.
-                if callers.count.load(Ordering::SeqCst) >= MOST {
-                    continue;
-                }
-                callers.count.fetch_add(1, Ordering::SeqCst);
+                let Some(place) = Place::take(&callers.all, MOST + MOST_PORTS) else { continue };
                 let callers = Arc::clone(&callers);
                 std::thread::spawn(move || {
+                    let _place = place;
                     let _ = callers.call(stream);
-                    callers.count.fetch_sub(1, Ordering::SeqCst);
                 });
             }
         });
     }
 
-    /// Connection `conn` takes the requests of container `id` from now on.
-    pub fn serve(&self, conn: usize, id: String, out: &Arc<Lock<UnixStream>>) {
+    /// Connection `conn` takes the requests of container `id` from now on, which reaches `host_ports` alone.
+    pub fn serve(&self, conn: usize, id: String, host_ports: &[Ports], out: &Arc<Lock<UnixStream>>) {
+        *self.reached.lock() = Some(Reached { id, ports: Ports::each(host_ports) });
         let mut calls = self.calls.lock();
         if calls.served.as_ref().is_some_and(|s| s.conn != conn) {
             calls.end();
         }
-        calls.served = Some(Served { conn, id, out: Arc::clone(out) });
+        calls.served = Some(Served { conn, out: Arc::clone(out) });
     }
 
     /// Connection `conn` ended.
@@ -108,6 +147,10 @@ impl Callers {
         let ours = self.is_ours(&stream)?;
         stream.set_write_timeout(Some(PATIENCE))?;
         let line = read_whole(&mut stream)?;
+        if let Some(Ok(Reach { port })) = line.as_deref().map(serde_json::from_slice) {
+            return if ours == Some(true) { self.reach(stream, port) } else { Ok(()) };
+        }
+        let Some(_place) = Place::take(&self.requests, MOST) else { return Ok(()) };
         let sent = match line.as_deref().map(serde_json::from_slice::<Sent>) {
             Some(Ok(sent)) if is_request_id(&sent.id) => sent,
             Some(Ok(_)) => return tell(&mut stream, "", wrong("a request's ID is 1 to 64 letters, digits and dashes")),
@@ -136,9 +179,18 @@ impl Callers {
         told
     }
 
+    // Closed without a word when the port isn't the project's now, is protected, or one connection too many.
+    fn reach(&self, stream: UnixStream, port: u16) -> io::Result<()> {
+        if !self.reached.lock().as_ref().is_some_and(|r| r.ports.contains(&port)) {
+            return Ok(());
+        }
+        let Some(_place) = Place::take(&self.carried, MOST_PORTS) else { return Ok(()) };
+        ports::reach(stream, port, &self.reserved)
+    }
+
     // None while no engine has said which container is served.
     fn is_ours(&self, stream: &UnixStream) -> io::Result<Option<bool>> {
-        let id = self.calls.lock().served.as_ref().map(|s| s.id.clone());
+        let id = self.reached.lock().as_ref().map(|r| r.id.clone());
         id.map(|id| rootless::within(mork_sys::peer_cred(stream)?.pid, &id)).transpose()
     }
 

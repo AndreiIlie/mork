@@ -21,6 +21,7 @@ mod callers;
 pub mod hold;
 mod keep;
 pub mod link;
+mod ports;
 mod record;
 pub mod serve;
 mod turn;
@@ -83,6 +84,10 @@ impl Folder {
     }
     fn calls(&self) -> PathBuf {
         self.agent().join(CALLS)
+    }
+    // Mork home's list of the ports nothing of a seat may reach. The folder is `containers/<name>` of that home.
+    fn reserved(&self) -> PathBuf {
+        self.dir.join("../..").join(super::wall_ports::FILE)
     }
     fn binary(&self) -> PathBuf {
         self.dir.join("bin/mork")

@@ -53,6 +53,13 @@ pub struct Sent {
     pub request: Request,
 }
 
+/// The line a container's process sends its Mini-Mork instead of a [`Sent`], to reach `port` on the host's loopback:
+/// one byte back accepts it, and the connection then carries that port's bytes. A refusal closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reach {
+    pub port: u16,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum File {

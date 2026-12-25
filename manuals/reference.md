@@ -114,6 +114,7 @@ Names are case-insensitive.
 Enclose IPv6 literals in brackets.
 Both lists default to empty.
 Configure the hosts for the model APIs and package registries your seats use before starting their turns.
+`domains` limits walled turns alone: a seat in a Docker container (`container`, below) reaches any site.
 
 `[projects.<name>] host_ports` lists host loopback ports as numbers or inclusive ranges, for example `host_ports = [3306, "6300-6302"]`.
 Each port must be at least 1024, including the first port in a range.
@@ -125,6 +126,7 @@ When assigning a preview or mock port, Mork skips live cards' preview and mock p
 With `web_port = 0` it skips the port assigned by the OS.
 The bound web bridge port and every configured tunnel port are excluded even when listed.
 Each bridged port appears at the same port on the turn's private loopback, alongside its own test servers.
+A seat in a Docker container (`container`, below) gets the `host_ports` of its project too, by another path and without the preview and mock ports.
 
 The supervisor runs `mork wall-proxy <job folder>` for the lifetime of each walled turn with the lists saved in its job.
 The proxy named by `HTTPS_PROXY` and `HTTP_PROXY` accepts CONNECT for a listed host and port.
@@ -204,7 +206,7 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
-It is a first stage, for a disposable project and a stand-in `claude`: a container has no network and no login, so a real Claude can't reach its provider from there.
+It is a first stage, for a disposable project and a stand-in `claude`: a container has internet access and no login, so a real Claude can't sign in there.
 Nothing changes in a project without the section.
 
 ```toml
@@ -242,9 +244,17 @@ A missing one holds the seat behind a red ask that names it; `resume` tries agai
 The image also needs `claude` on the `PATH` of its own user, and a home that user can write to: a turn without them fails with words that say so.
 A Docker that doesn't answer is given 30 seconds first.
 
+Mork doesn't check these, and they are the operator's to see to before running agents there:
+- **No cloud credentials within reach.**
+  Mork doesn't block cloud metadata addresses, so agents may reach a metadata service and obtain credentials there where the deployment permits it.
+  Prevent that access before running Mork in such a place.
+- Rootless Docker's default setting that disables host loopback.
+  With it changed (`DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false`), containers reach every service on the host's loopback, the web bridge's port included.
+- A private network that doesn't use 198.18.0.0/15, where the containers' networks get their addresses.
+
 **What a seat gets.**
 Its container is made when its first turn is due, and kept through idle time, reloads and restarts of Mork.
-It has no network, Docker's default security profile and the image's own user.
+It has a network of its own, Docker's default security profile and the image's own user.
 Of the host it sees two read-only mounts: its request socket's folder at `/run/mork`, and a copy of the build at `/usr/local/bin/mork`.
 A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Docker call for it.
 It lives on through a reload, and Mork starts another when it ends.
@@ -252,6 +262,31 @@ Everything of a container on the host is in `containers/<name>/` under Mork home
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
 One that Docker no longer has raises a red ask, and only `resume` makes a new, empty one: a message to the seat waits until then and leaves the ask open.
 A changed `image` counts for containers made after it.
+
+**What it reaches.**
+Every process in the container, a script between turns included, reaches the internet, the host's private network and the services the host offers on its address there.
+There is no list of allowed sites and no approval: whatever a process there can read, it can send to any of them.
+It resolves names with Docker's default DNS, which also answers for names only the host's own network knows.
+It gets IPv4 only.
+No port is published, and each container is alone on its Docker bridge network, so one agent can't connect to another's container.
+The Docker socket and the operator's socket aren't in it.
+The network has the container's name and a /29 range from 198.18.0.0/15.
+It is made before the container and removed after it.
+One deleted while its container was stopped isn't made again: Docker refuses the start, and the seat waits behind a red ask.
+
+**The project's host_ports.**
+Each port in the project's `host_ports` opens on `127.0.0.1` at the same number in the container, and leads to that port on the host's own `127.0.0.1`, also for a service that listens only there.
+It carries TCP alone, so a database's Unix socket on the host stays out of reach.
+Use `127.0.0.1` rather than `localhost`, which some clients take for a Unix socket or for IPv6.
+A port the container can't open stops it from starting, and the seat's red ask names the port.
+Connections go through the request socket below to the Mini-Mork, which checks each new one: the caller is a process of its own container, the port is in the project's `host_ports` now, and Mork doesn't protect it at that moment.
+The web bridge's port and every configured tunnel's are refused even when listed.
+A refused connection is closed without a word.
+A container has at most 256 of these connections open at once, apart from its requests.
+They go on while Mork reloads or is away; when the Mini-Mork ends they end with it, and new ones work once Mork has started another.
+Once Mork loads a change that takes a port away, each new connection to it is refused, from running containers too.
+Connections already open to it stay until either side closes them.
+A port added to `host_ports` appears only in containers made after that.
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
@@ -285,8 +320,8 @@ A command and its files are at most 2 MiB, the command itself at most 1 MiB, and
 From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
 
 **How it ends.**
-The container, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
-A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container for the operator to remove with `docker rm --force <name>`.
+The container, its network, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
+A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
 
 Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker with a stand-in CLI; `docs/container-agents.md` says what it needs, what it shows and what nothing has shown yet.
@@ -817,6 +852,7 @@ Clearing global Ports writes an explicit empty list.
 Project passes, checks, slots, colleague review, wall reach and system limits apply on their next use.
 A head that passed checks keeps its pass.
 Existing walls keep their reach.
+A port taken out of a project's `host_ports` is refused at once to new connections from its running containers.
 Job resources apply at the next reload.
 A tunnel section is named `tunnel.<name>` and has a null project.
 It exposes `name`, `alias`, `port`, `remote_port`, `url` and `auto_open` as text fields.

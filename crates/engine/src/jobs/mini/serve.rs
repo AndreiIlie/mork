@@ -11,7 +11,7 @@ use mork_types::mini::{Ask, PROTOCOL, Said};
 use super::callers::Callers;
 use super::keep::Keeper;
 use super::turn::Turn;
-use super::{Folder, read_line, write_line};
+use super::{Folder, ports, read_line, write_line};
 use crate::jobs::supervisor;
 use crate::lock::Lock;
 
@@ -38,8 +38,12 @@ pub fn main(dir: &Path) -> i32 {
     }
 }
 
-/// `mork container-idle`: the container's own process, which only stays.
-pub fn idle() -> i32 {
+/// `mork container-idle <port>...`: the container's own process, which stays and carries the ports.
+pub fn idle(host_ports: &[String]) -> i32 {
+    if let Err(e) = ports::listen(host_ports) {
+        eprintln!("mork: {e}");
+        return 1;
+    }
     let mut out = io::stdout();
     if writeln!(out, "{RUNS}").and_then(|()| out.flush()).is_err() {
         return 1;
@@ -54,7 +58,7 @@ fn serve(folder: Folder) -> io::Result<()> {
     if !mork_sys::try_lock_exclusive(&lock)? {
         return Ok(()); // another Mini-Mork keeps this container
     }
-    let callers = Arc::new(Callers::default());
+    let callers = Arc::new(Callers::new(folder.reserved()));
     let calls = bound(&folder.calls())?;
     // Every user of the container calls there, each another user of the host. The folder above is the owner's alone.
     mork_sys::chmod(&folder.calls(), 0o666)?;
@@ -110,7 +114,7 @@ fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers)
                 let turn = Turn::new(keeper, *run);
                 std::thread::spawn(move || turn.follow());
             }
-            Ask::Serve { id } => callers.serve(n, id, &out),
+            Ask::Serve { id, host_ports } => callers.serve(n, id, &host_ports, &out),
             Ask::Answer { n, said } => callers.answered(n, said),
             Ask::Retire(c) => {
                 let said = keeper.retire(&c);

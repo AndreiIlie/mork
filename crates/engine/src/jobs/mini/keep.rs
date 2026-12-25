@@ -143,8 +143,15 @@ impl Keeper {
                 .map_err(|e| format!("{}: {e}", self.folder.asked().display()))?;
             let (sockets, binary) = (self.folder.agent(), self.folder.binary());
             let (sockets, binary) = (sockets.display().to_string(), binary.display().to_string());
-            let spec =
-                Spec { name: &self.name, agent: &c.agent, image_id: &image_id, sockets: &sockets, binary: &binary };
+            docker.ensure_network(&self.name)?;
+            let spec = Spec {
+                name: &self.name,
+                agent: &c.agent,
+                image_id: &image_id,
+                sockets: &sockets,
+                binary: &binary,
+                host_ports: &c.host_ports,
+            };
             match docker.create_owned(spec) {
                 // An earlier try's container came to be meanwhile.
                 Err(AttachError::Http { status: 409, .. }) => {}
@@ -235,11 +242,14 @@ impl Keeper {
         let docker = connect(&c.docker, PATIENCE)?;
         let by = c.id.as_deref().unwrap_or(&self.name);
         // Someone else's container of that name is left alone.
-        let Some(found) = docker.find(by)?.filter(|f| self.own(f).is_ok()) else { return Ok(false) };
-        docker.remove_container(&found.id)?;
-        if docker.find(&found.id)?.is_some() {
-            return Err(Unusable::from(format!("Docker still has the container {}", self.name)));
+        let found = docker.find(by)?.filter(|f| self.own(f).is_ok());
+        if let Some(found) = &found {
+            docker.remove_container(&found.id)?;
+            if docker.find(&found.id)?.is_some() {
+                return Err(Unusable::from(format!("Docker still has the container {}", self.name)));
+            }
         }
-        Ok(true)
+        docker.remove_network(&self.name)?;
+        Ok(found.is_some())
     }
 }

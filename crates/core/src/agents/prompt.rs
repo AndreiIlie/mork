@@ -59,7 +59,7 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         let _ = writeln!(out, "{line}");
     }
     out.push_str(crate::sandbox::section(state, a));
-    out.push_str(crate::container::section(state, a));
+    out.push_str(&crate::container::section(state, a));
     if let Some(c) = card_of(state, a) {
         let decisions_only = a.role == Role::Reviewer || a.fresh.as_ref().is_some_and(|f| f.by == "engine");
         card(state, c, decisions_only, &mut out);

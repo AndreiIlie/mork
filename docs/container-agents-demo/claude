@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for Claude in the container demo: no model, no login, no network. It speaks Claude's stream format.
+// A stand-in for Claude in the container demo: no model and no login. It speaks Claude's stream format.
 // Its input holds lines `@demo <seat> <step> {"run", "records", "gap", "hold", "message", "outcome"}`, each done once.
 'use strict'
 const fs = require('fs')

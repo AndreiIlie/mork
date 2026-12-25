@@ -56,10 +56,7 @@ fn system(c: &Config) -> [ConfigSection; 3] {
 }
 
 fn ports(key: &str, ports: &[mork_types::config::Ports]) -> ConfigField {
-    let values = ports
-        .iter()
-        .map(|p| if p.from == p.to { p.from.to_string() } else { format!("{}-{}", p.from, p.to) })
-        .collect::<Vec<_>>();
+    let values = ports.iter().map(ToString::to_string).collect::<Vec<_>>();
     entries(key, &values, &[])
 }
 

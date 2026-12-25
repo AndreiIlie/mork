@@ -7,11 +7,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::container::{Container, Phase};
 use crate::job::Live;
+use crate::ports::Ports;
 use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
 /// delivered message, `claim.json`, `exit.json` and `container-turn.json`.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];
@@ -43,9 +44,11 @@ pub enum Ask {
     Retire(Recorded),
     /// End, and leave the container.
     Leave,
-    /// Take the requests of the container Docker knows by this ID, and pass them on over this connection.
+    /// Take the requests of the container Docker knows by this ID, and pass them on over this connection. Its new
+    /// connections to the host's loopback reach `host_ports` alone, from now on and also without the engine.
     Serve {
         id: String,
+        host_ports: Vec<Ports>,
     },
     /// What the caller of request `n` is told.
     Answer {
@@ -60,6 +63,9 @@ pub struct Recorded {
     pub docker: String,
     pub agent: String,
     pub image: String,
+    /// The ports it opens on its own loopback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_ports: Vec<Ports>,
     pub id: Option<String>,
     /// It was up once: work may be in it.
     pub live: bool,
@@ -71,6 +77,7 @@ impl Recorded {
             docker: c.docker.clone(),
             agent: c.agent.to_string(),
             image: c.image.clone(),
+            host_ports: c.host_ports.clone(),
             id: c.id.clone(),
             live: c.phase != Phase::Creating,
         }

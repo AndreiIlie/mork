@@ -52,7 +52,7 @@ image="mork-container-demo:$(basename "$scratch" | tr '[:upper:].' '[:lower:]-')
 draft=""
 result=1
 
-# Only processes and containers of this run's own scratch folder.
+# Only processes, containers and networks of this run's own scratch folder.
 own_processes() {
     local p
     for p in /proc/[0-9]*; do
@@ -65,6 +65,13 @@ own_containers() {
     for id in $(docker ps -aq --no-trunc --filter label=mork.container); do
         if docker container inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$id" 2>/dev/null \
             | grep -qF "$scratch/"; then echo "$id"; fi
+    done
+}
+own_networks() {
+    local name
+    for name in $(docker network ls --filter label=mork.container --format '{{.Name}}'); do
+        # A container's folder outlives its network.
+        if [ -d "$scratch/home/containers/$name" ]; then echo "$name"; fi
     done
 }
 cleanup() {
@@ -82,6 +89,7 @@ cleanup() {
     pids="$(own_processes)"
     [ -z "$pids" ] || kill -9 $pids 2>/dev/null
     for id in $(own_containers) $draft; do docker rm -f "$id" >/dev/null 2>&1; done
+    for id in $(own_networks); do docker network rm "$id" >/dev/null 2>&1; done
     docker image rm -f "$image" >/dev/null 2>&1
     if [ "$result" -eq 0 ]; then
         rm -rf "$scratch"

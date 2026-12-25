@@ -51,7 +51,7 @@ pub fn run(args: &[String]) -> i32 {
             Some(dir) => jobs::mini::serve::main(Path::new(dir)),
             None => usage("mork mini <container folder>"),
         },
-        Some("container-idle") => jobs::mini::serve::idle(),
+        Some("container-idle") => jobs::mini::serve::idle(rest),
         Some("container-hold") => jobs::mini::hold::main(rest),
         Some("container-link") => jobs::mini::link::main(rest),
         Some("wall-proxy") => match rest.first() {

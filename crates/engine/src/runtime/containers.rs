@@ -229,11 +229,19 @@ impl Engine {
         self.links.0.get(name).is_some_and(|link| link.ask(ask))
     }
 
-    // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take.
+    // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take, and which ports
+    // of the host the project gives now.
     fn serve_calls(&self, name: &str) {
-        let id = self.state.containers.get(name).and_then(|c| c.id.clone());
-        if let (Some(id), Some(link)) = (id, self.links.0.get(name)) {
-            link.ask(Ask::Serve { id });
+        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.0.get(name)) else { return };
+        let Some(id) = c.id.clone() else { return };
+        let host_ports = self.ctx.config.projects.get(&c.project).map(|p| p.host_ports.clone()).unwrap_or_default();
+        link.ask(Ask::Serve { id, host_ports });
+    }
+
+    /// The configuration changed: every Mini-Mork reached now is told its project's ports. Another is once it greets.
+    pub(super) fn host_ports_changed(&self) {
+        for name in self.links.0.keys() {
+            self.serve_calls(name);
         }
     }
 

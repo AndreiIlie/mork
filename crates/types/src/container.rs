@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ports::Ports;
 use crate::{AgentKey, CardId, ProjectId};
 
 /// One seat's container, from before Docker is asked for it until it is removed.
@@ -17,6 +18,9 @@ pub struct Container {
     pub docker: String,
     /// The image as the project's section named it.
     pub image: String,
+    /// The project's `host_ports` when it was named: they open on its own loopback at each of its starts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_ports: Vec<Ports>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_id: Option<String>,
     /// Docker's ID of it, saved before it is started.

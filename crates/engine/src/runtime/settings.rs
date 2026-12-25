@@ -1,8 +1,8 @@
 use super::Engine;
 use crate::jobs::wall_ports::PortEdit;
 use crate::{config_edit, secrets::Secrets};
-use mork_types::config::Config;
 use mork_types::config::view::ConfigChange;
+use mork_types::config::{Config, Ports};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use serde_json::{Value, json};
 
@@ -17,6 +17,10 @@ pub(super) fn invalid_config_command(cmd: &Value, invalid: mork_types::catalog::
             .map_or_else(|| format!("Invalid field: {}", invalid.field), |e| e.message)
     };
     secrets.mask(&message)
+}
+
+fn host_ports(config: &Config) -> Vec<&[Ports]> {
+    config.projects.values().map(|p| p.host_ports.as_slice()).collect()
 }
 
 impl Engine {
@@ -53,6 +57,9 @@ impl Engine {
         if (&previous.pools, &previous.pool_order) != (&self.ctx.config.pools, &self.ctx.config.pool_order) {
             self.views_cache.claude_accounts =
                 crate::claude_accounts::Accounts::of(&self.opts.home.logins(), &self.ctx.config);
+        }
+        if host_ports(&previous) != host_ports(&self.ctx.config) {
+            self.host_ports_changed();
         }
         self.pipe.slots.freed = true;
         self.publish_screen();
