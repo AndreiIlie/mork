@@ -1,0 +1,406 @@
+"""What both scenarios of docs/container-agents-demo.sh share: a real Mork in a scratch folder, its seats' containers.
+
+Both are run as `<script> <scratch folder> <image> <the other build's commit>`, with DOCKER_HOST naming the local
+rootless Docker and MORK_BIN and OTHER_MORK_BIN the two builds.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+
+ROOT, IMAGE, OTHER = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
+HOME, TOOLS, BIN = f"{ROOT}/home", f"{ROOT}/tools", f"{ROOT}/bin/mork"
+DOCKER = os.environ["DOCKER_HOST"].removeprefix("unix://")
+CARD = "demo-1"
+FOREMAN, RESEARCHER = f"{CARD}/foreman", f"{CARD}/researcher-1"
+PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
+SLICE, LIMIT = "agents.slice", "17179869184"
+PATIENCE = 90
+LOGINS = f"{HOME}/logins"
+counts = {"passed": 0, "failed": 0, "skipped": 0}
+main = None
+
+
+def scene(title):
+    print(f"\n==> {title}", flush=True)
+
+
+def check(what, ok, saw=""):
+    counts["passed" if ok else "failed"] += 1
+    print(f"{'PASS' if ok else 'FAIL'}: {what}" + (f" [{str(saw)[:700]}]" if saw != "" else ""), flush=True)
+
+
+def skip(what, why):
+    counts["skipped"] += 1
+    print(f"SKIP: {what} [{why}]", flush=True)
+
+
+class Stuck(Exception):
+    """Mork or a seat has stopped, so that what the scenario waits for can't come."""
+
+
+def stuck():
+    """The open red asks of the card, in Mork's words."""
+    return [f"{a['id']}: {a['text']}" for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut")]
+
+
+def wait(what, ready, patience=PATIENCE, losing=False):
+    """Waits for `ready`, and gives up at once when Mork ended, or a seat is held behind a red ask and none is being
+    lost."""
+    end = time.monotonic() + patience
+    while time.monotonic() < end:
+        try:
+            if main.poll() is not None:
+                raise Stuck(f"waiting for {what}: Mork ended with {main.returncode}, see {ROOT}/mork.log")
+            if not losing and (asks := stuck()):
+                raise Stuck(f"waiting for {what}: {'; '.join(asks)}")
+            if value := ready():
+                return value
+        except (sqlite3.OperationalError, OSError, StopIteration, LookupError):
+            pass
+        time.sleep(0.1)
+    raise TimeoutError(f"after {patience} s still waiting for {what}")
+
+
+# The host's side: Docker, processes, and what Mork keeps in the scratch folder.
+
+
+def docker(*words, ok=True):
+    r = subprocess.run(["docker", *words], capture_output=True, text=True)
+    if ok and r.returncode:
+        raise RuntimeError(f"docker {' '.join(words)[:200]}: {r.stderr.strip()}")
+    return r
+
+
+def inspect(container):
+    return json.loads(docker("container", "inspect", container).stdout)[0]
+
+
+def environment():
+    dropped = ("MORK_", "DBUS_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(dropped)}
+    closed = "http://127.0.0.1:9"
+    return env | {
+        "PATH": TOOLS,
+        "HOME": f"{ROOT}/user",
+        "XDG_RUNTIME_DIR": f"{ROOT}/run",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "MORK_HOME": HOME,
+        "MORK_CONFIG": f"{ROOT}/mork.toml",
+        "MORK_ACCESS": "",
+        "HTTPS_PROXY": closed,
+        "HTTP_PROXY": closed,
+        "ALL_PROXY": closed,
+    }
+
+
+def git(*words):
+    who = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"]
+    # Fixed dates make the same commit IDs in every run, so that the other build can be made for one beforehand.
+    env = environment() | {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+    r = subprocess.run(["git", *who, *words], cwd=f"{ROOT}/repo", env=env, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"git {' '.join(words)}: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def ctl(*words):
+    r = subprocess.run([BIN, "ctl", *words], env=environment(), capture_output=True, text=True)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
+def rows(query, *values):
+    c = sqlite3.connect(f"file:{HOME}/state.db?mode=ro", uri=True, timeout=5)
+    try:
+        return c.execute(query, values).fetchall()
+    finally:
+        c.close()
+
+
+def entities(kind):
+    return [json.loads(d) for (d,) in rows("select data from entities where kind = ?", kind)]
+
+
+def agent(seat):
+    return next(a for a in entities("agent") if a["key"] == seat)
+
+
+def container(seat):
+    return next(c for c in entities("container") if c["agent"] == seat)
+
+
+def turns(seat=None):
+    jobs = [json.loads(d) for (d,) in rows("select data from jobs order by rowid")]
+    return [j for j in jobs if j["kind"] == "turn" and seat in (None, j["owner"])]
+
+
+def messages(text):
+    return [m for m in (json.loads(d) for (d,) in rows("select data from messages order by seq")) if text in m["text"]]
+
+
+def folder(job):
+    return f"{HOME}/jobs/{job['id']}"
+
+
+def processes(kind):
+    """The live processes of this run's own binaries: `mini` for its Mini-Morks."""
+    found = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            words = open(f"/proc/{pid}/cmdline").read().split("\0")
+            state = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
+        except OSError:
+            continue
+        if words[1:2] == [kind] and words[2].startswith(f"{HOME}/") and state != "Z":
+            found[words[2]] = int(pid)
+    return found
+
+
+def start():
+    global main
+    log = open(f"{ROOT}/mork.log", "a")
+    main = subprocess.Popen([BIN, "--no-browser"], env=environment(), cwd=ROOT, stdout=log, stderr=log)
+    ready()
+
+
+def ready():
+    wait("Mork to answer", lambda: ctl("status")[0])
+
+
+def kill_main():
+    main.kill()
+    main.wait()
+
+
+# The seats' side.
+
+
+def run_inside(seat, *words, user=None, stdin=None):
+    who = ["-u", user] if user else []
+    given = ["-i"] if stdin is not None else []
+    return subprocess.run(
+        ["docker", "exec", *given, *who, container(seat)["id"], *words], input=stdin, capture_output=True, text=True
+    )
+
+
+def inside(seat, *words, user=None, stdin=None):
+    r = run_inside(seat, *words, user=user, stdin=stdin)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def line(seat, step, **spec):
+    return f"@demo {seat.split('/')[-1]} {step} {json.dumps(spec)}"
+
+
+def tell(seat, step, **spec):
+    ok, said = ctl("say", PLACES[seat], "--to", seat.split("/")[-1], "--text", f"Go on.\n{line(seat, step, **spec)}")
+    if not ok:
+        raise RuntimeError(f"say to {seat}: {said}")
+
+
+def idle(seat):
+    def still():
+        a = agent(seat)
+        return a["status"]["state"] != "working" and not a["owed"] and all(j.get("settled") for j in turns(seat))
+
+    wait(f"{seat} to be idle", still)
+
+
+def quiet():
+    """Both seats are idle, and Mork has already asked the foreman, once, to carry on a card where nothing moves."""
+    wait("the card to be quiet", lambda: next(c for c in entities("card") if c["id"] == CARD).get("stalled"))
+    for seat in PLACES:
+        idle(seat)
+
+
+def background(seat, command):
+    inside(seat, "sh", "-c", f'cd "$HOME"; setsid nohup {command} > /dev/null 2>&1 < /dev/null &')
+
+
+def within(what, ready, patience=20):
+    """Whether it came true in that time."""
+    try:
+        return bool(wait(what, ready, patience))
+    except TimeoutError:
+        return False
+
+
+def no_login(seat):
+    left = lambda: inside(seat, "ls", "-A", "/run/mork")[1].split()
+    return within("the login to go", lambda: left() == ["container", "mork.sock"])
+
+
+def pick(seat, model, effort):
+    ok, said = ctl("pick", seat, "--model", model, "--effort", effort)
+    if not ok:
+        raise RuntimeError(f"pick for {seat}: {said}")
+
+
+def asks(seat):
+    return [a["text"] for a in entities("ask") if a["open"] and a["agent"] == seat]
+
+
+def held_with(seat, words):
+    """Waits for the seat's red ask, and whether it says so."""
+    text = wait(f"an ask of {seat}", lambda: asks(seat), losing=True)[0]
+    return words in text, text
+
+
+def resume(seat):
+    ctl("resume", "--agent", seat)
+    wait("the ask to close", lambda: not asks(seat), losing=True)
+
+
+def kill_mini(seat):
+    at = f"{HOME}/containers/{container(seat)['name']}"
+    old = processes("mini")[at]
+    os.kill(old, signal.SIGKILL)
+    wait("another Mini-Mork", lambda: processes("mini").get(at, old) != old)
+
+
+# Before the first scene and after the last.
+
+
+def write(path, text):
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def replace(path, value):
+    write(f"{path}.new", json.dumps(value))
+    os.replace(f"{path}.new", path)
+
+
+def lay_out(mork, project, other, cards):
+    """Mork's home, its configuration with the settings given, a board with the cards and a repository."""
+    for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
+              "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
+        os.makedirs(f"{ROOT}/{d}", mode=0o700)
+    # Mork finds only these programs, so that nothing there can start a CLI the scenario doesn't know of.
+    for tool in ("git", "sh", "true"):
+        os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
+    shutil.copy2(os.environ["MORK_BIN"], BIN)
+    write(f"{ROOT}/mork.toml", f"""[mork]
+project = "demo"
+update_check_url = ""
+{mork}
+[git]
+author = "Demo <demo@example.invalid>"
+[pools.main]
+cli = "claude"
+monthly = 200
+[projects.demo]
+repo = "{ROOT}/repo"
+test = "true"
+board = {{ kind = "markdown", path = "{ROOT}/board" }}
+{project}
+[projects.demo.container]
+image = "{IMAGE}"
+{other}
+""")
+    write(f"{ROOT}/board/backlog/config.yml",
+          'project_name: "demo"\ntask_prefix: "demo"\nstatuses: ["Backlog", "In Progress", "Done"]\n')
+    for n, text in enumerate(cards, 1):
+        write(f"{ROOT}/board/backlog/tasks/demo-{n} - Card-{n}.md", f"""---
+id: DEMO-{n}
+title: Card {n}
+status: Backlog
+assignee: []
+created_date: '2026-01-01 00:00'
+labels: []
+dependencies: []
+priority: p3
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+A disposable card.
+{text}
+<!-- SECTION:DESCRIPTION:END -->
+""")
+    write(f"{ROOT}/repo/README.md", "A disposable repository.\n")
+    git("init", "-q", "-b", "master", "--object-format=sha1")
+    git("add", "-A")
+    git("commit", "-qm", "Start")
+
+
+def install(subject, protocols=None, beside=()):
+    """Installs the other build for the repository's next commit, or as a build that speaks only `protocols`, with the
+    programs `beside` it: Mork finds a CLI of the host's beside its own running binary first."""
+    git("commit", "-q", "--allow-empty", "-m", subject)
+    commit = git("rev-parse", "HEAD")
+    if protocols is None and commit != OTHER:
+        raise RuntimeError(f"the other build is for {OTHER}, and the repository's commit is {commit}")
+    at = f"{HOME}/builds/{commit}"
+    os.makedirs(at)
+    shutil.copy2(os.environ["OTHER_MORK_BIN"], f"{at}/mork")
+    for program in beside:
+        shutil.copy2(program, at)
+    code = open(f"{at}/mork", "rb").read()
+    manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=environment()))
+    manifest |= {"format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
+                 "sha256": hashlib.sha256(code).hexdigest(), "size": len(code), "subject": subject}
+    if protocols is not None:
+        manifest["mini_protocols"] = protocols
+    write(f"{at}/manifest.json", json.dumps(manifest))
+    return commit
+
+
+def traces(after, secrets, but=None):
+    """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything, but not in one job's
+    folder."""
+    found = []
+    for at, folders, names in os.walk(HOME):
+        folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds", but)]
+        for name in names:
+            path = f"{at}/{name}"
+            # A running turn's own copy is where its access belongs, and a link leads to the logins.
+            if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
+                continue
+            if any(s in open(path, "rb").read() for s in secrets):
+                found.append(path)
+    text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
+        docker("container", what, container(s)["id"]).stdout.encode() for s in PLACES for what in ("inspect", "logs"))
+    check(f"after {after} no token is in Mork's home outside its logins, in its log or in what Docker tells",
+          not found and not any(s in text for s in secrets), found)
+
+
+def ending(number):
+    scene(f"{number}. The end")
+    elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
+    check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
+    ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
+    ok, said = ctl("done", CARD)
+    left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
+                    [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0],
+                    [n for _, n in ours if docker("network", "inspect", n, ok=False).returncode == 0])
+    try:
+        wait("the clean-up", lambda: not any(left()))
+    except TimeoutError:
+        pass
+    after = left()
+    check("`done` leaves no container, network, Mini-Mork or folder", ok and not any(after),
+          after if any(after) else said)
+
+
+def play(run):
+    try:
+        run()
+    except Exception as e:
+        check("the run goes to its end", False, f"{type(e).__name__}: {e}")
+    finally:
+        if main and main.poll() is None:
+            main.terminate()
+            try:
+                main.wait(20)
+            except subprocess.TimeoutExpired:
+                main.kill()
+    print(f"\n{counts['passed']} passed, {counts['failed']} failed, {counts['skipped']} skipped")
+    sys.exit(1 if counts["failed"] else 0)

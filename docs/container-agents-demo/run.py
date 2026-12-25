@@ -1,92 +1,37 @@
-"""The scenario of docs/container-agents-demo.sh: a real Mork in a scratch folder, its seats in real containers.
+"""The scenario of docs/container-agents-demo.sh with stand-in CLIs: a real Mork, its seats in real containers.
 
-usage: run.py <scratch folder> <image> <the other build's commit>, with DOCKER_HOST naming the local rootless Docker
-and MORK_BIN and OTHER_MORK_BIN the two builds.
+usage: run.py <scratch folder> <image> <the other build's commit>, as common.py says.
 """
 
 import base64
-import hashlib
 import http.client
 import ipaddress
 import json
 import os
-import shutil
 import signal
 import socket
-import sqlite3
 import subprocess
 import sys
 import threading
 import time
 
-ROOT, IMAGE, OTHER = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
-HOME, TOOLS, BIN = f"{ROOT}/home", f"{ROOT}/tools", f"{ROOT}/bin/mork"
-DOCKER = os.environ["DOCKER_HOST"].removeprefix("unix://")
-CARD = "demo-1"
-FOREMAN, RESEARCHER = f"{CARD}/foreman", f"{CARD}/researcher-1"
-PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import common
+from common import (
+    BIN, CARD, DOCKER, FOREMAN, HOME, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, agent, background, check,
+    container, ctl, docker, ending, entities, environment, folder, held_with, idle, inside, inspect, install,
+    kill_main, kill_mini, lay_out, line, messages, no_login, pick, play, processes, quiet, ready, replace, resume,
+    rows, run_inside, scene, skip, start, tell, traces, turns, wait, within, write,
+)
+
 SLICE, LIMIT = "agents.slice", "17179869184"
-PATIENCE = 90
-LOGIN, CODEX_LOGIN = f"{HOME}/logins/claude/main", f"{HOME}/logins/codex/auth.json"
+LOGIN, CODEX_LOGIN = f"{LOGINS}/claude/main", f"{LOGINS}/codex/auth.json"
 FAR = 4102444800000  # A time in 2100, in milliseconds.
-counts = {"passed": 0, "failed": 0, "skipped": 0}
-main = None
+MADE_UP = [b"demo-access-", b"demo-renewed-", b"demo-refresh", b"demo-identity", b"demo-key"]
 listeners = {}  # The host's dummy listeners: their port by name.
 
 
-def scene(title):
-    print(f"\n==> {title}", flush=True)
-
-
-def check(what, ok, saw=""):
-    counts["passed" if ok else "failed"] += 1
-    print(f"{'PASS' if ok else 'FAIL'}: {what}" + (f" [{str(saw)[:700]}]" if saw != "" else ""), flush=True)
-
-
-def skip(what, why):
-    counts["skipped"] += 1
-    print(f"SKIP: {what} [{why}]", flush=True)
-
-
-class Stuck(Exception):
-    """Mork or a seat has stopped, so that what the scenario waits for can't come."""
-
-
-def stuck():
-    """The open red asks of the card, in Mork's words."""
-    return [f"{a['id']}: {a['text']}" for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut")]
-
-
-def wait(what, ready, patience=PATIENCE, losing=False):
-    """Waits for `ready`, and gives up at once when Mork ended, or a seat is held behind a red ask and none is being
-    lost."""
-    end = time.monotonic() + patience
-    while time.monotonic() < end:
-        try:
-            if main.poll() is not None:
-                raise Stuck(f"waiting for {what}: Mork ended with {main.returncode}, see {ROOT}/mork.log")
-            if not losing and (asks := stuck()):
-                raise Stuck(f"waiting for {what}: {'; '.join(asks)}")
-            if value := ready():
-                return value
-        except (sqlite3.OperationalError, OSError, StopIteration, LookupError):
-            pass
-        time.sleep(0.1)
-    raise TimeoutError(f"after {patience} s still waiting for {what}")
-
-
 # The host's side: Docker, processes, and what Mork keeps in the scratch folder.
-
-
-def docker(*words, ok=True):
-    r = subprocess.run(["docker", *words], capture_output=True, text=True)
-    if ok and r.returncode:
-        raise RuntimeError(f"docker {' '.join(words)[:200]}: {r.stderr.strip()}")
-    return r
-
-
-def inspect(container):
-    return json.loads(docker("container", "inspect", container).stdout)[0]
 
 
 def api(method, path, body):
@@ -97,102 +42,6 @@ def api(method, path, body):
     c.request(method, path, json.dumps(body), {"Content-Type": "application/json"})
     r = c.getresponse()
     return r.status, r.read().decode(errors="replace")
-
-
-def environment():
-    dropped = ("MORK_", "DBUS_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(dropped)}
-    closed = "http://127.0.0.1:9"
-    return env | {
-        "PATH": TOOLS,
-        "HOME": f"{ROOT}/user",
-        "XDG_RUNTIME_DIR": f"{ROOT}/run",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "MORK_HOME": HOME,
-        "MORK_CONFIG": f"{ROOT}/mork.toml",
-        "MORK_ACCESS": "",
-        "HTTPS_PROXY": closed,
-        "HTTP_PROXY": closed,
-        "ALL_PROXY": closed,
-    }
-
-
-def git(*words):
-    who = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"]
-    # Fixed dates make the same commit IDs in every run, so that the other build can be made for one beforehand.
-    env = environment() | {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
-    r = subprocess.run(["git", *who, *words], cwd=f"{ROOT}/repo", env=env, capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(f"git {' '.join(words)}: {r.stderr.strip()}")
-    return r.stdout.strip()
-
-
-def ctl(*words):
-    r = subprocess.run([BIN, "ctl", *words], env=environment(), capture_output=True, text=True)
-    return r.returncode == 0, (r.stdout + r.stderr).strip()
-
-
-def rows(query, *values):
-    c = sqlite3.connect(f"file:{HOME}/state.db?mode=ro", uri=True, timeout=5)
-    try:
-        return c.execute(query, values).fetchall()
-    finally:
-        c.close()
-
-
-def entities(kind):
-    return [json.loads(d) for (d,) in rows("select data from entities where kind = ?", kind)]
-
-
-def agent(seat):
-    return next(a for a in entities("agent") if a["key"] == seat)
-
-
-def container(seat):
-    return next(c for c in entities("container") if c["agent"] == seat)
-
-
-def turns(seat=None):
-    jobs = [json.loads(d) for (d,) in rows("select data from jobs order by rowid")]
-    return [j for j in jobs if j["kind"] == "turn" and seat in (None, j["owner"])]
-
-
-def messages(text):
-    return [m for m in (json.loads(d) for (d,) in rows("select data from messages order by seq")) if text in m["text"]]
-
-
-def folder(job):
-    return f"{HOME}/jobs/{job['id']}"
-
-
-def processes(kind):
-    """The live processes of this run's own binaries: `mini` for its Mini-Morks."""
-    found = {}
-    for pid in filter(str.isdigit, os.listdir("/proc")):
-        try:
-            words = open(f"/proc/{pid}/cmdline").read().split("\0")
-            state = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0]
-        except OSError:
-            continue
-        if words[1:2] == [kind] and words[2].startswith(f"{HOME}/") and state != "Z":
-            found[words[2]] = int(pid)
-    return found
-
-
-def start():
-    global main
-    log = open(f"{ROOT}/mork.log", "a")
-    main = subprocess.Popen([BIN, "--no-browser"], env=environment(), cwd=ROOT, stdout=log, stderr=log)
-    ready()
-
-
-def ready():
-    wait("Mork to answer", lambda: ctl("status")[0])
-
-
-def kill_main():
-    main.kill()
-    main.wait()
 
 
 def listen(name, address="127.0.0.1"):
@@ -235,48 +84,10 @@ def lan():
 # The seats' side.
 
 
-def run_inside(seat, *words, user=None, stdin=None):
-    who = ["-u", user] if user else []
-    given = ["-i"] if stdin is not None else []
-    return subprocess.run(
-        ["docker", "exec", *given, *who, container(seat)["id"], *words], input=stdin, capture_output=True, text=True
-    )
-
-
-def inside(seat, *words, user=None, stdin=None):
-    r = run_inside(seat, *words, user=user, stdin=stdin)
-    return r.returncode, (r.stdout + r.stderr).strip()
-
-
 def log(seat, event=None, step=None):
     code, text = inside(seat, "sh", "-c", 'cat "$HOME/demo/log"')
     lines = [json.loads(line) for line in text.splitlines()] if code == 0 else []
     return [e for e in lines if event in (None, e["event"]) and step in (None, e.get("step"))]
-
-
-def line(seat, step, **spec):
-    return f"@demo {seat.split('/')[-1]} {step} {json.dumps(spec)}"
-
-
-def tell(seat, step, **spec):
-    ok, said = ctl("say", PLACES[seat], "--to", seat.split("/")[-1], "--text", f"Go on.\n{line(seat, step, **spec)}")
-    if not ok:
-        raise RuntimeError(f"say to {seat}: {said}")
-
-
-def idle(seat):
-    def still():
-        a = agent(seat)
-        return a["status"]["state"] != "working" and not a["owed"] and all(j.get("settled") for j in turns(seat))
-
-    wait(f"{seat} to be idle", still)
-
-
-def quiet():
-    """Both seats are idle, and Mork has already asked the foreman, once, to carry on a card where nothing moves."""
-    wait("the card to be quiet", lambda: next(c for c in entities("card") if c["id"] == CARD).get("stalled"))
-    for seat in PLACES:
-        idle(seat)
 
 
 def prompts(seat, since):
@@ -380,10 +191,6 @@ setTimeout(async () => console.log(JSON.stringify(await Promise.all(sites.map(as
 SITES = ["example.com", "www.iana.org"]
 
 
-def background(seat, command):
-    inside(seat, "sh", "-c", f'cd "$HOME"; setsid nohup {command} > /dev/null 2>&1 < /dev/null &')
-
-
 def answer(seat, command):
     """The JSON a command in the user's home prints, or none unless it ended well, and all that it said."""
     r = run_inside(seat, "sh", "-c", f'cd "$HOME" && {command}')
@@ -434,80 +241,24 @@ def online(seat):
 
 
 def prepare():
-    for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
-              "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
-        os.makedirs(f"{ROOT}/{d}", mode=0o700)
-    # Mork finds only these programs, so that nothing there can start a real CLI.
-    for tool in ("git", "sh", "true"):
-        os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
-    shutil.copy2(os.environ["MORK_BIN"], BIN)
-    sign_in("demo-access-1")
-    for cli, program in (("claude", RENEWER), ("codex", CODEX_RENEWER)):
-        write(f"{ROOT}/bin/{cli}", program)
-        os.chmod(f"{ROOT}/bin/{cli}", 0o755)
     for name in ("kept", "removed", "protected", "unlisted"):
         listen(name)
     opened = [listeners[n] for n in ("kept", "removed", "protected")]
-    write(f"{ROOT}/mork.toml", f"""[mork]
-project = "demo"
-update_check_url = ""
-[git]
-author = "Demo <demo@example.invalid>"
-[pools.main]
-cli = "claude"
-monthly = 200
-[projects.demo]
-repo = "{ROOT}/repo"
-test = "true"
-board = {{ kind = "markdown", path = "{ROOT}/board" }}
-host_ports = {opened}
-[projects.demo.container]
-image = "{IMAGE}"
-[tunnels.demo]
+    look = "Look around.\n" + line(RESEARCHER, "arrive", run=[
+        f"mork ctl spawn {CARD} researcher more --difficulty code=2.0", "echo of-researcher > $HOME/mine"])
+    spawn = f"mork ctl spawn {CARD} researcher '{look}' --difficulty code=2.0"
+    lay_out("", f"host_ports = {opened}", f"""[tunnels.demo]
 alias = "demo.invalid"
 port = {listeners["protected"]}
 remote_port = 80
 url = "http://demo.invalid"
-""")
-    write(f"{ROOT}/board/backlog/config.yml",
-          'project_name: "demo"\ntask_prefix: "demo"\nstatuses: ["Backlog", "In Progress", "Done"]\n')
-    look = "Look around.\n" + line(RESEARCHER, "arrive", run=[
-        f"mork ctl spawn {CARD} researcher more --difficulty code=2.0", "echo of-researcher > $HOME/mine"])
-    spawn = f"mork ctl spawn {CARD} researcher '{look}' --difficulty code=2.0"
-    for n, text in ((1, line(FOREMAN, "open", run=[spawn, "echo of-foreman > $HOME/mine"])), (2, "Nothing.")):
-        write(f"{ROOT}/board/backlog/tasks/demo-{n} - Card-{n}.md", f"""---
-id: DEMO-{n}
-title: Card {n}
-status: Backlog
-assignee: []
-created_date: '2026-01-01 00:00'
-labels: []
-dependencies: []
-priority: p3
----
-
-## Description
-
-<!-- SECTION:DESCRIPTION:BEGIN -->
-A disposable card.
-{text}
-<!-- SECTION:DESCRIPTION:END -->
-""")
-    write(f"{ROOT}/repo/README.md", "A disposable repository.\n")
-    git("init", "-q", "-b", "master", "--object-format=sha1")
-    git("add", "-A")
-    git("commit", "-qm", "Start")
-    return install("The other build"), install("A build with another protocol", [1000])
-
-
-def write(path, text):
-    with open(path, "w") as f:
-        f.write(text)
-
-
-def replace(path, value):
-    write(f"{path}.new", json.dumps(value))
-    os.replace(f"{path}.new", path)
+""", [line(FOREMAN, "open", run=[spawn, "echo of-foreman > $HOME/mine"]), "Nothing."])
+    sign_in("demo-access-1")
+    renewers = [f"{ROOT}/bin/{cli}" for cli in ("claude", "codex")]
+    for path, program in zip(renewers, (RENEWER, CODEX_RENEWER)):
+        write(path, program)
+        os.chmod(path, 0o755)
+    return install("The other build", beside=renewers), install("A build with another protocol", [1000], renewers)
 
 
 def access(token, expires=FAR):
@@ -525,11 +276,12 @@ def sign_in(token, account="0"):
         "organizationUuid": "00000000-0000-4000-8000-000000000001"}})
 
 
-# Claude on the host, where Mork runs it only to renew a login: asked as Mork asks, it puts new access there.
+# Claude on the host, where Mork runs it only to renew a login: asked as Mork asks, it puts new access there. Mork
+# closes its input once it sees that.
 RENEWER = f"""#!{sys.executable} -I
 import json, os, sys, time
 asked = json.loads(sys.stdin.readline())
-if asked["request"] != {{"subtype": "initialize"}} or sys.stdin.read() or "CLAUDE_CONFIG_DIR" in os.environ:
+if asked["request"] != {{"subtype": "initialize"}} or "CLAUDE_CONFIG_DIR" in os.environ:
     sys.exit("asked for something else")
 path = os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] + "/.credentials.json"
 login = json.load(open(path))
@@ -537,49 +289,32 @@ login["claudeAiOauth"].update(accessToken=f"demo-renewed-{{time.time_ns()}}", ex
 with open(path + ".new", "w") as f:
     json.dump(login, f)
 os.replace(path + ".new", path)
-"""
-
-# Codex there: Mork also asks it for the usage each minute, which it doesn't know. It holds the access for a day.
-CODEX_RENEWER = f"""#!{sys.executable} -I
-import base64, json, os, sys, time
-asked = [json.loads(sys.stdin.readline()) for _ in range(3)][2]
-if "OPENAI_API_KEY" in os.environ or sys.argv[1:] != ["app-server"]:
-    sys.exit("asked for something else")
-answer = {{"error": {{"code": -32600, "message": "no usage here"}}}}
-if asked["method"] == "account/read" and asked["params"] == {{"refreshToken": True}}:
-    path = os.path.realpath(os.environ["HOME"] + "/.codex/auth.json")
-    login = json.load(open(path))
-    ends = base64.urlsafe_b64encode(json.dumps({{"exp": int(time.time()) + 86400}}).encode()).decode().rstrip("=")
-    login["tokens"]["access_token"] = f"e30.{{ends}}.demo-renewed-{{time.time_ns()}}"
-    with open(path + ".new", "w") as f:
-        json.dump(login, f)
-    os.replace(path + ".new", path)
-    answer = {{"result": {{}}}}
-print(json.dumps({{"id": 2}} | answer), flush=True)
 sys.stdin.read()
 """
 
-
-def install(subject, protocols=None):
-    """Installs the other build for the repository's next commit, or as a build that speaks only `protocols`."""
-    git("commit", "-q", "--allow-empty", "-m", subject)
-    commit = git("rev-parse", "HEAD")
-    if protocols is None and commit != OTHER:
-        raise RuntimeError(f"the other build is for {OTHER}, and the repository's commit is {commit}")
-    at = f"{HOME}/builds/{commit}"
-    os.makedirs(at)
-    shutil.copy2(os.environ["OTHER_MORK_BIN"], f"{at}/mork")
-    # Mork finds a CLI of the host's beside its own running binary first.
-    for cli in ("claude", "codex"):
-        shutil.copy2(f"{ROOT}/bin/{cli}", at)
-    code = open(f"{at}/mork", "rb").read()
-    manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=environment()))
-    manifest |= {"format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
-                 "sha256": hashlib.sha256(code).hexdigest(), "size": len(code), "subject": subject}
-    if protocols is not None:
-        manifest["mini_protocols"] = protocols
-    write(f"{at}/manifest.json", json.dumps(manifest))
-    return commit
+# Codex there: Mork also asks it for the usage each minute, which it doesn't know. It renews when it is told to, and
+# holds the access for a day.
+CODEX_RENEWER = f"""#!{sys.executable} -I
+import base64, json, os, sys, time
+if "OPENAI_API_KEY" in os.environ or sys.argv[1:] != ["app-server"]:
+    sys.exit("asked for something else")
+path = os.path.realpath(os.environ["HOME"] + "/.codex/auth.json")
+for line in sys.stdin:
+    asked = json.loads(line)
+    if "id" not in asked:
+        continue
+    answer = {{"result": {{}}}}
+    if asked["method"] not in ("initialize", "account/read"):
+        answer = {{"error": {{"code": -32600, "message": "no usage here"}}}}
+    if asked.get("params") == {{"refreshToken": True}}:
+        login = json.load(open(path))
+        ends = base64.urlsafe_b64encode(json.dumps({{"exp": int(time.time()) + 86400}}).encode()).decode().rstrip("=")
+        login["tokens"]["access_token"] = f"e30.{{ends}}.demo-renewed-{{time.time_ns()}}"
+        with open(path + ".new", "w") as f:
+            json.dump(login, f)
+        os.replace(path + ".new", path)
+    print(json.dumps({{"id": asked["id"]}} | answer), flush=True)
+"""
 
 
 def refusals():
@@ -802,19 +537,6 @@ def release(seat, step):
     inside(seat, "sh", "-c", f'touch "$HOME/go-{step}"')
 
 
-def within(what, ready, patience=20):
-    """Whether it came true in that time."""
-    try:
-        return bool(wait(what, ready, patience))
-    except TimeoutError:
-        return False
-
-
-def no_login(seat):
-    left = lambda: inside(seat, "ls", "-A", "/run/mork")[1].split()
-    return within("the login to go", lambda: left() == ["container", "mork.sock"])
-
-
 def logins():
     scene("7. The login a turn is handed")
     for seat in PLACES:
@@ -854,7 +576,7 @@ def logins():
     renewals()
     accounts()
     killed()
-    traces("Claude's turns")
+    traces("Claude's turns", MADE_UP)
 
 
 def renewals():
@@ -911,24 +633,6 @@ def killed():
           left and no_login(FOREMAN) and not os.path.exists(file))
 
 
-def traces(after):
-    secrets = [b"demo-access-", b"demo-renewed-", b"demo-refresh", b"demo-identity", b"demo-key"]
-    found = []
-    for at, folders, names in os.walk(HOME):
-        folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds")]
-        for name in names:
-            path = f"{at}/{name}"
-            # A running turn's own copy is where its access belongs, and a link leads to the logins.
-            if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
-                continue
-            if any(s in open(path, "rb").read() for s in secrets):
-                found.append(path)
-    text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
-        docker("container", what, container(s)["id"]).stdout.encode() for s in PLACES for what in ("inspect", "logs"))
-    check(f"after {after} no token is in Mork's home outside its logins, in its log or in what Docker tells",
-          not found and not any(s in text for s in secrets), found)
-
-
 def example(good, bad):
     scene("8. The example: a long check outlives its turn and a reload, and wakes its own seat once")
     look = "CHECK-DONE\n" + line(FOREMAN, "look", run=['cat "$HOME/found"'])
@@ -944,7 +648,7 @@ def example(good, bad):
     tell(RESEARCHER, "work", records=100, gap=50)
     wait("the researcher at work", lambda: len(records(RESEARCHER, "work")) > 5)
     ok, said = ctl("reload", "--target", good)
-    wait("the other build", lambda: f"/builds/{good}/" in os.readlink(f"/proc/{main.pid}/exe"))
+    wait("the other build", lambda: f"/builds/{good}/" in os.readlink(f"/proc/{common.main.pid}/exe"))
     ready()
     did(RESEARCHER, "work")
     check("the researcher's turn goes on through a reload to another build, each record once",
@@ -1112,27 +816,6 @@ def last_login(seat):
     return mark_of(log(seat, "login")[-1]["access"])
 
 
-def pick(seat, effort):
-    ok, said = ctl("pick", seat, "--model", MODEL, "--effort", effort)
-    if not ok:
-        raise RuntimeError(f"pick for {seat}: {said}")
-
-
-def asks(seat):
-    return [a["text"] for a in entities("ask") if a["open"] and a["agent"] == seat]
-
-
-def held_with(seat, words):
-    """Waits for the seat's red ask, and whether it says so."""
-    text = wait(f"an ask of {seat}", lambda: asks(seat), losing=True)[0]
-    return words in text, text
-
-
-def resume(seat):
-    ctl("resume", "--agent", seat)
-    wait("the ask to close", lambda: not asks(seat), losing=True)
-
-
 def asked(seat, pid):
     """The requests that the Codex of that process was sent."""
     return [e for e in log(seat, "asked") if e["pid"] == pid]
@@ -1154,7 +837,7 @@ def codex():
     quiet()
     count = len(turns(FOREMAN))
     replace(CODEX_LOGIN, {"auth_mode": "apikey", "OPENAI_API_KEY": "demo-key"})
-    pick(FOREMAN, "low")
+    pick(FOREMAN, MODEL, "low")
     tell(FOREMAN, "keyless", records=3)
     ok, said = held_with(FOREMAN, "mork login codex")
     check("with only an API key on the host no turn starts, and the ask names the sign-in",
@@ -1168,11 +851,11 @@ def codex():
     codex_steered()
     codex_accounts()
     codex_refused()
-    traces("Codex's turns")
+    traces("Codex's turns", MADE_UP)
 
 
 def codex_logins():
-    pick(RESEARCHER, "high")
+    pick(RESEARCHER, MODEL, "high")
     for seat, more in ((FOREMAN, {}), (RESEARCHER, {"fail": "the stand-in's usage limit"})):
         pause(seat, "together", **more)
     for seat in PLACES:
@@ -1227,7 +910,7 @@ def codex_resumed():
           and (begun[-1]["model"], begun[-1]["effort"]) == (MODEL, "low"), begun[-1])
     inside(FOREMAN, "sh", "-c", 'echo \'model = "other"\' > "$HOME/.mork/codex/config.toml"')
     quiet()
-    pick(FOREMAN, "medium")
+    pick(FOREMAN, MODEL, "medium")
     tell(FOREMAN, "resumed", records=1)
     did(FOREMAN, "resumed")
     then, launch = last_asked(FOREMAN), log(FOREMAN, "launch")[-1]
@@ -1237,13 +920,6 @@ def codex_resumed():
     check("neither the image's own OPENAI_ and CODEX_ variables nor settings left in the home reach it",
           launch["set"] == ["CODEX_HOME", "CODEX_REFRESH_TOKEN_URL_OVERRIDE"] and launch["settings"] == "",
           (launch["set"], launch["settings"]))
-
-
-def kill_mini(seat):
-    at = f"{HOME}/containers/{container(seat)['name']}"
-    old = processes("mini")[at]
-    os.kill(old, signal.SIGKILL)
-    wait("another Mini-Mork", lambda: processes("mini").get(at, old) != old)
 
 
 def codex_steered():
@@ -1312,22 +988,6 @@ def codex_refused():
           all(m.startswith("demo-renewed-") for m in since), since)
 
 
-def ending():
-    scene("13. The end")
-    elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
-    check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
-    ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
-    ok, said = ctl("done", CARD)
-    left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
-                    [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0],
-                    [n for _, n in ours if docker("network", "inspect", n, ok=False).returncode == 0])
-    try:
-        wait("the clean-up", lambda: not any(left()))
-    except TimeoutError:
-        pass
-    check("`done` leaves no container, network, Mini-Mork or folder", ok and not any(left()), said if not any(left()) else left())
-
-
 def run():
     good, bad = prepare()
     version = json.loads(subprocess.check_output([BIN, "version", "--json"], env=environment()))
@@ -1345,19 +1005,7 @@ def run():
     losses()
     losing()
     codex()
-    ending()
+    ending(13)
 
 
-try:
-    run()
-except Exception as e:
-    check("the run goes to its end", False, f"{type(e).__name__}: {e}")
-finally:
-    if main and main.poll() is None:
-        main.terminate()
-        try:
-            main.wait(20)
-        except subprocess.TimeoutExpired:
-            main.kill()
-print(f"\n{counts['passed']} passed, {counts['failed']} failed, {counts['skipped']} skipped")
-sys.exit(1 if counts["failed"] else 0)
+play(run)

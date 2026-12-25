@@ -2,7 +2,9 @@
 
 In a project with `[projects.<name>.container]`, each seat of a report card runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
-This page is about trying it: one script runs the whole path on a host you can throw away, with stand-ins for Claude and Codex.
+This page is about trying it, and about what to know before giving it a real account.
+One script runs the whole path on a host you can throw away, in one of two ways: with stand-ins for Claude and Codex, or with the real CLIs, made-up accounts and a stand-in for their providers.
+[Before a real account](#before-a-real-account) is for whoever would run it for real, and [the live check](#the-live-check) is the least that shows it with one.
 
 ## What the host needs
 
@@ -17,7 +19,8 @@ This page is about trying it: one script runs the whole path on a host you can t
   systemctl --user daemon-reload
   ```
 
-- Rootless Docker's default setting that disables host loopback, and internet access.
+- Rootless Docker's default setting that disables host loopback, and internet access for the run with stand-ins.
+  The run with the real CLIs needs a host without it.
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
 - `git`, `python3` and a `bwrap` that can make a user namespace.
   Mork makes the card's clone in one on the host.
@@ -25,14 +28,13 @@ This page is about trying it: one script runs the whole path on a host you can t
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
 
-The script checks these first, apart from the host loopback setting, internet access and a metadata service, and stops with a remedy when one is missing.
+The script checks these first, apart from the host loopback setting, the stand-ins' internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
 
 For real work the image and the host both need `claude` and `codex`, each where seats run it, with every Claude pool and Codex signed in on the host: Mork renews the logins there.
-The run brings stand-ins for both, on both sides.
-An image's own settings in `/etc/claude-code` and `/etc/codex` are its owner's to keep out: Mork doesn't clear them.
+The script puts either stand-ins or the real programs it is given in the image and on the host's side, so its base image needs neither.
 
-## The run
+## The run with stand-ins
 
 ```sh
 mkdir -p target/demo
@@ -47,6 +49,7 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 |---|---|---|
 | `MORK_BIN` | `mork` | The build to try |
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
+| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the other run, [below](#the-run-with-the-real-clis) |
 | `BASE_IMAGE` | `node:24-bookworm-slim` | The local image the stand-ins are added to |
 | `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
@@ -61,7 +64,7 @@ A real Mork, with its own home, configuration, board, repository and logins with
 It starts one report card, whose foreman spawns a researcher.
 `claude` and `codex` in their containers are small Node programs, [one](container-agents-demo/claude) speaking Claude's stream format and [one](container-agents-demo/codex) Codex's app-server requests.
 Each shows the account of the login it was handed and does what `@demo` lines in its messages say.
-[run.py](container-agents-demo/run.py) sends those lines with `mork ctl`, changes the made-up logins, kills parts of the setup, and compares what Mork saved.
+[run.py](container-agents-demo/run.py), with the helpers in [common.py](container-agents-demo/common.py), sends those lines with `mork ctl`, changes the made-up logins, kills parts of the setup, and compares what Mork saved.
 It also writes the small programs that Mork finds as `claude` and `codex` on the host, which only put new made-up access in their logins.
 
 **What it contacts.**
@@ -75,6 +78,33 @@ It ends only processes and removes only containers and networks of its own folde
 At the end its containers, networks, processes and image are gone.
 After a failure the folder stays, with Mork's log, its state, and the home of each container still running, as `left/<id>/home.tar`.
 A container that has stopped can't give its files, and the run says so.
+
+## The run with the real CLIs
+
+It needs the same host and the same two builds, and also `openssl`.
+`REAL_CLIS` names a folder with the Linux programs themselves, not links to them: `claude`, `codex` and, beside it, `codex-code-mode-host`.
+npm keeps the last two in `vendor/x86_64-unknown-linux-musl/bin` of the package `@openai/codex-linux-x64`.
+The script downloads nothing.
+
+Put everything in place, take the host offline, and start it:
+
+```sh
+REAL_CLIS=$HOME/real-clis MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other docs/container-agents-demo.sh
+```
+
+It takes about 12 minutes.
+It stops before anything of Mork's runs when the host or a container can open a connection to a provider: `api.anthropic.com`, `platform.claude.com`, `chatgpt.com` or `auth.openai.com`.
+
+**What runs.**
+The same real Mork, card and two seats, with the real CLIs both in the containers and on the host, where Mork renews logins and reads Codex's usage through them.
+[provider.py](container-agents-demo/provider.py) answers for both providers on the host's loopback, at one port for the containers, which reach it through `host_ports`, and at one for the host, so each request shows where it came from.
+The CLIs reach it as a proxy, by `HTTPS_PROXY`, and trust the certificates it makes for the run by `NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE`.
+It forwards nothing.
+Its model does what `@demo` lines say, with the CLI's own shell, and it keeps what each request asked for: account, model, effort, and which access it came with.
+It is as strict as a provider could be: a refresh token works once, and a renewal ends the account's earlier access at once.
+[real.py](container-agents-demo/real.py) signs the made-up accounts in and out, has renewals fail or take long, has access refused, reloads and stops Mork, and compares what the provider saw with what Mork saved.
+
+After a failure `provider.json` in the folder that stays holds all requests.
 
 ## What has been shown, and where
 
@@ -132,15 +162,113 @@ Four earlier runs ended early, and each led to a fix:
 | A tunnel's port refused though listed; a port taken out refused at once, its open connection kept | no | shown |
 | Random kills under load; output waiting at 16 MiB; Docker silent or frozen; each missing prerequisite; crashes at each step of making a container | shown | not in this script |
 
-## What neither shows
+## What the real CLIs do
 
-- A real Claude or Codex in a container, a real renewal, or any real account: the stand-ins follow what Claude Code 2.1.354 and Codex 0.177.3 did with made-up tokens and a provider on loopback.
-- What a real Codex does with its login: any process in its container can read the access token, copy it and send it out, and a copy works until it ends or is revoked.
-- The engine choosing Codex by itself: the script picks it.
-- Claude's access refused during a turn, a renewal that fails or that a reload waits for, Mork's read of Codex's usage at the time of a renewal, and a turn refused after its pool was signed in to another account.
+Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on or works around:
+
+- **Claude gives up a renewal when its input ends.**
+  It leaves within seconds, even while the provider still answers, and the new tokens are lost with the refresh token already spent.
+  Mork keeps its input open until the login file has the new access, for 40 seconds at most: Claude itself waits about 30 for the provider.
+  A renewal that the provider refuses quickly therefore still takes those 40 seconds.
+- **Codex renews by itself when its access was refused or has less than 5 minutes left, and can answer first.**
+  Told to renew then, it does so twice, and one that is ended at its answer loses the second result, and the login with it.
+  Mork therefore asks it for its account first, and tells it to renew only when that alone brought no new access.
+  Mork's minutely read of the usage is refused with the same access, so it too leaves Codex running until the login file has the new one.
+  No turn starts on a login while its renewal runs.
+- **Codex asks again after 20 seconds without an answer, with the same refresh token.**
+  If a provider renews on the first request and answers late, the login can be lost, as it can for Codex used by hand: sign in again.
+- **Codex shows the user that its identity token names.**
+  In a container that token is Mork's own, so Codex's account is proven by the provider there, and its user isn't.
+  A login that the provider doesn't know under that account ends in an ask that says Codex didn't show its account.
+
+## Before a real account
+
+**Any process in a container can take the turn's access token.**
+It can read the file, copy the token and send it anywhere: outbound access is open.
+Mork removes the file after the turn, and a copy goes on working until it ends or the provider revokes it.
+Treat everything that runs there as able to act as that account: what the agents run, what the repository's scripts and packages do, and what the image brings.
+What a turn's commands print stays in Mork's job folder as it was printed.
+A token that an agent prints is masked in what Mork shows, and not in that folder.
+
+- **The image.**
+  Use one whose contents you know, built from a base you trust, and name it by its ID when it must not change.
+  Keep `/etc/claude-code` and `/etc/codex` out of it: they are settings of the image's owner that Mork neither clears nor reads, and can change what a CLI does.
+  Put no credentials in it.
+- **The project.**
+  Use a disposable one, with a repository that you would show to anyone.
+- **The host.**
+  Keep cloud credentials and metadata services out of its reach, and private services too: containers reach the private network.
+- **The accounts.**
+  Prefer ones that nothing else depends on.
+
+**When a token may have leaked:**
+
+1. Stop the card: `mork ctl done <card>` removes its containers.
+2. End the account's sessions at its provider, in the account's own settings.
+   Signing in again on the host isn't enough: it doesn't end what was copied.
+3. Sign in again with `mork login claude <pool>` or `mork login codex`.
+4. Look at the account's use at its provider since the turn began, and discard the image and the repository's clone if you can't tell what took the token.
+
+## The live check
+
+Nobody has run this.
+It uses real accounts and their quota.
+
+**First read what the providers allow**, and don't go on until you have decided that this use is within it for your accounts: [Anthropic's page on legal and compliance matters](https://code.claude.com/docs/en/legal-and-compliance), which speaks of who may hold and pass on credentials of Claude subscriptions, and [OpenAI's terms and policies](https://openai.com/policies/).
+Mork hands a subscription's access token to a CLI in a container, and only the providers can say whether that is allowed.
+
+Use a disposable project with `[projects.trial.container]` and one card, `trial-1`, that says: "Ask one researcher which operating system its container has, and report the answer."
+The image and the host have both CLIs, and `mork login claude <pool>` and `mork login codex` were done on the host.
+Never edit, copy or move a real login file for this check.
+
+1. **Start.**
+   `mork ctl start trial-1 --mode report --difficulty 2.0`, then, once the researcher is there, `mork ctl pick trial-1/researcher-1 --model <a Codex model> --effort low`.
+   `docker ps --filter label=mork.container` shows two containers, and `mork ctl card.show trial-1` both seats.
+   If the engine gave the foreman Codex, pick a Claude model for it.
+2. **The login file, by the names of its fields.**
+   While a turn runs, for the container of its seat:
+
+   ```sh
+   names='import json, sys
+   def show(v, at):
+       for k in v: show(v[k], f"{at}.{k}") if isinstance(v[k], dict) else print(f"{at}.{k}")
+   show(json.load(sys.stdin), "")'
+   docker exec <container> cat /run/mork/login/.credentials.json | python3 -Ic "$names"
+   ```
+
+   It prints names alone: `.claudeAiOauth.accessToken`, others of `.claudeAiOauth`, and `.mork.job`, `.mork.pool` and `.mork.account`, with no `refreshToken`.
+   For Codex the file is `auth.json`, and its `.tokens.refresh_token` is there and empty.
+   Never print the file itself.
+3. **A message during a turn.**
+   `mork ctl say trial-1 --to foreman --text "Also say which shell it has."` while the foreman works.
+   Its report answers that too, and no further turn was needed for it.
+4. **Resume.**
+   When both seats are idle, ask each for something that only its earlier turn knows, such as "Repeat your last answer in one word."
+   The foreman is asked in `trial-1`, the researcher in `trial-1/researcher-1/dm`.
+   Both know it, and `docker ps` shows the same containers.
+5. **One renewal.**
+   Leave the card open until a login comes due by itself, with less than 5 minutes left, which can take hours, and then send its seat a short message.
+   `logs/app.log` in Mork's home says "the login of … was renewed for a container's turn", and the turn runs.
+   Then start the same CLI from the host as usual: it is still signed in.
+6. **Clean-up.**
+   `mork ctl done trial-1`.
+   `docker ps -a --filter label=mork.container` and `docker network ls --filter label=mork.container` list nothing of it.
+
+Stop at the first step that goes otherwise, and keep `logs/app.log`: it holds no tokens.
+
+## What only a live account can show
+
+- Whether a renewal ends the access from before at once, or lets it run out.
+- Whether OpenAI's services accept the identity token that Mork makes for a container.
+- Whether the providers limit or refuse this use.
+
+## What no run shows
+
 - A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
 - The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.
 - The slowdown at 16 GiB: the limit is read, never reached.
 - A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
+- A reload of Mork just while its read of Codex's usage renews a refused login: the read is ended, and the login may have to be signed in again.
+- A Mork that restarts between a refused Codex turn and the next one: it has forgotten the refusal, so that next turn is refused once more before the login is renewed.
 - Full cards, reviews and look-backs, which such a project refuses.

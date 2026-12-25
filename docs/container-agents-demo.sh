@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
-# a real Mork in a scratch folder runs two seats in containers with stand-in CLIs. See docs/container-agents.md.
+# a real Mork in a scratch folder runs two seats in containers, with stand-in CLIs or, on a host taken offline, with the
+# real ones that REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 BASE_IMAGE="${BASE_IMAGE:-node:24-bookworm-slim}"
-# The commit that run.py's repository gives the other build: the same in every run.
+REAL_CLIS="${REAL_CLIS:-}"
+# The commit that the scenario's repository gives the other build: the same in every run.
 OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
 here="$(cd "$(dirname "$0")" && pwd)"
 
@@ -22,6 +24,16 @@ for tool in docker git python3 bwrap systemctl "$MORK_BIN"; do
     command -v "$tool" >/dev/null 2>&1 || missing "$tool not found" "install it, or set MORK_BIN=/path/to/mork for Mork"
 done
 MORK_BIN="$(command -v "$MORK_BIN")"
+if [ -n "$REAL_CLIS" ]; then
+    command -v openssl >/dev/null 2>&1 || missing "openssl not found" "install it: it makes this run's certificates"
+    for cli in claude codex; do
+        # A link would lead Mork's walls to a folder that they don't show.
+        { [ -x "$REAL_CLIS/$cli" ] && [ ! -L "$REAL_CLIS/$cli" ]; } \
+            || missing "REAL_CLIS has no program $cli" "copy both CLIs' Linux programs there, not links to them"
+    done
+    REAL_CLIS="$(realpath "$REAL_CLIS")"
+    export REAL_CLIS
+fi
 if [ -z "${DOCKER_HOST:-}" ]; then
     [ -n "${XDG_RUNTIME_DIR:-}" ] || missing "XDG_RUNTIME_DIR is unset" "log in as the user that runs rootless Docker"
     DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
@@ -99,19 +111,66 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Tries the real providers' names without the proxy, by Node or by Python; says which one answered.
+reaches_node='for (const host of process.argv.slice(1)) {
+  const s = require("net").connect(443, host)
+  s.setTimeout(8000, () => s.destroy())
+  s.on("connect", () => { console.log(host); s.destroy() })
+  s.on("error", () => {})
+}'
+reaches_python='import socket, sys
+for host in sys.argv[1:]:
+    try:
+        socket.create_connection((host, 443), 8).close()
+        print(host)
+    except OSError:
+        pass'
+providers=(api.anthropic.com platform.claude.com chatgpt.com auth.openai.com)
+offline() {
+    local reached
+    reached="$(python3 -Ic "$reaches_python" "${providers[@]}")"
+    [ -z "$reached" ] || missing "this host reaches ${reached//$'\n'/, }" "take it offline: no real CLI may meet a provider"
+    # A container that couldn't try has shown nothing.
+    reached="$(docker run --rm "$image" node -e "$reaches_node" "${providers[@]}")" \
+        || missing "a container couldn't try to reach the providers" "see Docker's words above"
+    [ -z "$reached" ] || missing "a container reaches ${reached//$'\n'/, }" "take this host offline"
+}
+
 draft="$(docker create --network none "$BASE_IMAGE" true)"
-for file in bin/claude bin/codex lib/steps.js; do
-    docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
-done
-# Settings of an image's own, which must not reach its Codex.
-docker commit --change 'USER node' --change 'WORKDIR /home/node' \
-    --change 'ENV OPENAI_API_KEY=image-key CODEX_HOME=/nowhere' "$draft" "$image" >/dev/null
+# Settings of an image's own, which must not reach its CLIs.
+own=(--change 'USER node' --change 'WORKDIR /home/node' --change 'ENV OPENAI_API_KEY=image-key CODEX_HOME=/nowhere')
+if [ -n "$REAL_CLIS" ]; then
+    python3 -I "$here/container-agents-demo/provider.py" "$scratch/provider"
+    DEMO_PROVIDER_PORT="$(python3 -Ic 'import socket; print(socket.create_server(("127.0.0.1", 0)).getsockname()[1])')"
+    export DEMO_PROVIDER_PORT
+    for file in "$REAL_CLIS"/*; do
+        docker cp -L "$file" "$draft:/usr/local/bin/" >/dev/null
+    done
+    authority=/usr/local/share/demo-ca.pem
+    docker cp "$scratch/provider/trust/ca.pem" "$draft:$authority" >/dev/null
+    own+=(--change 'ENV ANTHROPIC_API_KEY=image-key ANTHROPIC_BASE_URL=http://127.0.0.1:9'
+        --change "ENV HTTPS_PROXY=http://127.0.0.1:$DEMO_PROVIDER_PORT"
+        --change "ENV NODE_EXTRA_CA_CERTS=$authority SSL_CERT_FILE=$authority")
+    scenario=real.py
+else
+    for file in bin/claude bin/codex lib/steps.js; do
+        docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
+    done
+    scenario=run.py
+fi
+docker commit "${own[@]}" "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null
 draft=""
 
 echo "Docker $version, rootless, $DOCKER_HOST"
 echo "Kernel $(uname -r), $(. /etc/os-release && echo "$PRETTY_NAME")"
 echo "Image $image from $BASE_IMAGE"
+if [ -n "$REAL_CLIS" ]; then
+    offline
+    for cli in claude codex; do
+        echo "$cli in the image: $(docker run --rm --network none "$image" "$cli" --version)"
+    done
+fi
 result=0
-python3 -I "$here/container-agents-demo/run.py" "$scratch" "$image" "$OTHER_COMMIT" || result=$?
+python3 -I "$here/container-agents-demo/$scenario" "$scratch" "$image" "$OTHER_COMMIT" || result=$?
 exit "$result"
