@@ -17,7 +17,7 @@ use super::{Engine, Phase};
 use crate::agy_login::Trusted;
 use crate::jobs::launch::{self, Answer};
 use crate::vibe_billing::{self, BillingOutcome};
-use crate::{cli, clock, random, vibe_login};
+use crate::{cli, clock, login_files, random, vibe_login};
 
 /// The exchange, as F-X5 records it.
 pub const LINES: [&str; 3] = [
@@ -127,8 +127,11 @@ impl Engine {
         let root = self.opts.home.root().to_path_buf();
         let (tx, rx) = std::sync::mpsc::channel();
         let group = Arc::clone(&self.limits_read.slot(cli).group);
-        let answer = if cli == Cli::Agy { Answer::AtExit } else { Answer::Rpc(&LINES) };
+        let logins = self.opts.home.logins();
+        let had = login_files::stamp(&logins, Path::new(login_files::CODEX));
         std::thread::spawn(move || {
+            let renewed = || login_files::stamp(&logins, Path::new(login_files::CODEX)) != had;
+            let answer = if cli == Cli::Agy { Answer::AtExit } else { Answer::Rpc(&LINES, &renewed) };
             let result = launch::walled_read(&spec, &root, answer, CUT, &group);
             let parsed = result.as_ref().is_ok_and(|text| cli::limits::agy_read(text).is_ok());
             let published = trusted.map_or(Ok(()), |run| run.finish(parsed).map(drop));

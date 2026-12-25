@@ -22,6 +22,7 @@ pub mod preview;
 pub mod proclog;
 pub mod procs;
 pub mod published;
+pub mod renewal;
 pub mod restore;
 pub mod runner;
 pub mod sandbox;

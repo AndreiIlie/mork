@@ -304,8 +304,9 @@ Any process in the container can read the token while the turn runs, copy it and
 Mork renews a login on the host, before a container's turn starts and while one runs, by starting its CLI there without asking any model.
 Claude's is due with less than 5 minutes left.
 Codex's is due with less than 30 minutes left while a turn uses it, and a turn waits for it only with less than 5 left or after the login was refused.
+A turn about to start also waits for a renewal of its login that is already running.
 Running turns get the new access within a moment.
-A try is cut after 30 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
+A try is cut after 45 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
 Mork's own read of Codex's usage never runs beside its renewal.
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
 When Claude's provider refuses the renewal, Mork says so in `main`, and the pool's seats wait until `mork login claude <pool>`.
@@ -367,7 +368,8 @@ The container, its network, its Mini-Mork and its folder go when the seat or its
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
 
-Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker with stand-in CLIs; `docs/container-agents.md` says what it needs, what it shows and what nothing has shown yet.
+Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker: with stand-in CLIs, or with the real `claude` and `codex`, made-up accounts and a stand-in provider.
+`docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, and what only a live account can show.
 
 ### web_port and web_assets
 

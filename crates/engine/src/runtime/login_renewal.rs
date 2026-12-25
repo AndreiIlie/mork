@@ -2,8 +2,8 @@
 // each running turn's copy kept in step with its pool while the pool is still signed in to the turn's account.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::AtomicI32;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -17,8 +17,8 @@ use crate::cli;
 use crate::clock;
 use crate::container_login::{self, Handed, Login, Pool, Turn};
 use crate::jobs::folder::JobDir;
-use crate::jobs::launch::{self, Answer};
 use crate::jobs::mini::Folder;
+use crate::jobs::renewal;
 use crate::login_files::{self, Stamp};
 
 // Claude renews a login only once less than this is left of its access, and a running Codex reads its file again only
@@ -36,11 +36,6 @@ const REFUSED: Duration = Duration::from_secs(90);
 
 const ARGV: [&str; 7] =
     ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
-const ASK: &str = r#"{"type":"control_request","request_id":"mork-login","request":{"subtype":"initialize"}}"#;
-
-// Mork's usage read opens with the same two lines.
-const CODEX_ASK: [&str; 3] =
-    [LINES[0], LINES[1], r#"{"jsonrpc":"2.0","id":2,"method":"account/read","params":{"refreshToken":true}}"#];
 
 #[derive(Debug)]
 struct Tries {
@@ -87,9 +82,8 @@ fn lead(pool: &Pool) -> i64 {
     if *pool == Pool::Codex { CODEX_LEAD_MS } else { DUE_MS }
 }
 
-// Longer than the CLI's own wait for the provider: one ended halfway can lose the refresh token.
 fn cut(pool: &Pool) -> Duration {
-    Duration::from_secs(if *pool == Pool::Codex { 60 } else { 30 })
+    if *pool == Pool::Codex { renewal::CODEX_CUT } else { renewal::CLAUDE_CUT }
 }
 
 impl Engine {
@@ -203,6 +197,10 @@ impl Engine {
     pub(super) fn login_ready(&mut self, key: &AgentKey) -> bool {
         let seat = self.seat_of(key).ok();
         let Some(pool) = seat.and_then(|s| Pool::of(s.cli, s.account.as_deref())) else { return true };
+        // Until the CLI has ended it can replace the access once more.
+        if self.links.logins.running.as_ref().is_some_and(|(p, _)| *p == pool) {
+            return false;
+        }
         let sign_in = pool.sign_in();
         let Some(login) = Login::of(&self.opts.home.logins(), &pool) else {
             // A Claude pool is seen to be signed out within a second, and the seat then waits for the sign-in.
@@ -304,18 +302,25 @@ impl Engine {
             return;
         }
         let walled = crate::jobs::context::wall_unavailable().map_or(Ok(()), Err);
-        let (argv, answer) = match pool {
-            Pool::Claude(_) => (ARGV.map(str::to_owned).to_vec(), Answer::Asked(ASK)),
-            Pool::Codex => (cli::codex::app_server(), Answer::Rpc(&CODEX_ASK)),
+        let argv = match pool {
+            Pool::Claude(_) => ARGV.map(str::to_owned).to_vec(),
+            Pool::Codex => cli::codex::app_server(),
         };
         let spec = walled.and_then(|()| self.host_spec(pool.cli(), pool.account(), argv, clock::now_ms()));
-        let cut = cut(pool);
         let (tx, rx) = std::sync::mpsc::channel();
-        let root = self.opts.home.root().to_path_buf();
+        let (root, logins, of) = (self.opts.home.root().to_path_buf(), self.opts.home.logins(), pool.clone());
+        let refused = self.links.logins.codex_refused.filter(|_| *pool == Pool::Codex);
         std::thread::spawn(move || {
-            let read = |spec| launch::walled_read(&spec, &root, answer, cut, &AtomicI32::new(0));
-            // Its output names the account, so none of it is kept.
-            let _ = tx.send(spec.and_then(|spec| read(spec).map(drop).map_err(|e| e.to_string())));
+            let kept = || {
+                let same = refused.is_some() && login_files::stamp(&logins, Path::new(login_files::CODEX)) == refused;
+                !same && Login::of(&logins, &of).is_none_or(|l| !ends_within(l.ends_ms, lead(&of)))
+            };
+            let renewed = |spec| match of {
+                Pool::Claude(_) => renewal::claude(&spec, &root, &kept),
+                // Mork's usage read greets it with the same two lines.
+                Pool::Codex => renewal::codex(&spec, &root, &LINES[..2], &kept),
+            };
+            let _ = tx.send(spec.and_then(|spec| renewed(spec).map_err(|e| e.to_string())));
         });
         self.links.logins.running = Some((pool.clone(), rx));
     }

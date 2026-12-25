@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use mork_types::job::JobSpec;
 
+use super::renewal::{self, Kept};
 use super::{proclog, wall};
 use crate::clock;
 use crate::lock::Lock;
@@ -249,13 +250,11 @@ pub fn interactive_wall(spec: &JobSpec, home_root: &Path) -> io::Result<i32> {
     Ok(status.code().unwrap_or(1))
 }
 
-/// How a limits read answers: Codex's server answers id 2 while `lines` hold its stdin open; agy's command prints one
-/// JSON object and exits, read whole only at a successful exit.
-#[derive(Debug, Clone, Copy)]
+/// How a limits read answers: Codex's server answers id 2 while `lines` hold its stdin open, and is left to renew a
+/// refused login; agy's command prints one JSON object and exits, read whole only at a successful exit.
+#[derive(Clone, Copy)]
 pub enum Answer<'a> {
-    Rpc(&'a [&'a str]),
-    /// One line said, its input then closed, and all it prints until it ends.
-    Asked(&'a str),
+    Rpc(&'a [&'a str], Kept<'a>),
     AtExit,
 }
 
@@ -330,20 +329,13 @@ pub fn walled_read(
 ) -> io::Result<String> {
     use std::io::Write;
     walled_exchange(spec, home_root, !matches!(answer, Answer::AtExit), group, |mut stdin, rx, child| {
-        let lines: &[&str] = match &answer {
-            Answer::Rpc(lines) => lines,
-            Answer::Asked(line) => std::slice::from_ref(line),
-            Answer::AtExit => &[],
-        };
+        let lines: &[&str] = if let Answer::Rpc(lines, _) = &answer { lines } else { &[] };
         for l in lines {
             if let Some(input) = stdin.as_mut() {
                 let _ = writeln!(input, "{l}");
             }
         }
-        // Otherwise kept open until the read ends: the server answers while its stdin is open.
-        if matches!(answer, Answer::Asked(_)) {
-            stdin = None;
-        }
+        // Kept open until the read ends: the server answers while its stdin is open.
         let result = read_answer(rx, child, answer, cut);
         drop(stdin);
         result
@@ -360,14 +352,19 @@ fn read_answer(
     let cut_off = || io::Error::new(io::ErrorKind::TimedOut, format!("the read was cut after {cut:?}"));
     let mut text = String::new();
     while let Some(line) = recv_line(rx, start, cut)? {
-        let id = serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("id")?.as_u64());
+        let said = serde_json::from_str::<serde_json::Value>(&line).unwrap_or_default();
         text.push_str(&line);
         text.push('\n');
-        if matches!(answer, Answer::Rpc(_)) && id == Some(2) {
+        if let Answer::Rpc(_, kept) = answer
+            && said.get("id").and_then(serde_json::Value::as_u64) == Some(2)
+        {
+            if renewal::refused(&said) {
+                renewal::leave(child, kept, start, cut);
+            }
             return Ok(text);
         }
     }
-    if matches!(answer, Answer::AtExit | Answer::Asked(_)) {
+    if matches!(answer, Answer::AtExit) {
         exited(child, start, cut).ok_or_else(cut_off)?.map(|()| text)
     } else {
         Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the limits read ended with no answer"))
@@ -375,7 +372,7 @@ fn read_answer(
 }
 
 // Its output closed: its exit, within what is left of the cut; none if it outlasts it.
-fn exited(child: &mut Child, start: std::time::Instant, cut: Duration) -> Option<io::Result<()>> {
+pub(super) fn exited(child: &mut Child, start: std::time::Instant, cut: Duration) -> Option<io::Result<()>> {
     while clock::elapsed(start) < cut {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Some(Ok(())),
