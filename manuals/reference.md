@@ -206,7 +206,7 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
-It is an early stage, for a disposable project: its checks on real Docker ran with stand-ins for `claude` and `codex`.
+It is an early stage, for a disposable project: on real Docker the real `claude` and `codex` have run only with made-up accounts at a stand-in provider, never with a live account.
 Nothing changes in a project without the section.
 
 ```toml
@@ -308,6 +308,7 @@ A turn about to start also waits for a renewal of its login that is already runn
 Running turns get the new access within a moment.
 A try is cut after 45 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
 Mork's own read of Codex's usage never runs beside its renewal.
+A reload or a stop ends such a read without waiting: if Codex is just renewing a refused or ending login in it, the login can be lost, and `mork login codex` signs in again.
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
 When Claude's provider refuses the renewal, Mork says so in `main`, and the pool's seats wait until `mork login claude <pool>`.
 A reload or a stop of Mork waits for a renewal under way.

@@ -112,11 +112,14 @@ After a failure `provider.json` in the folder that stays holds all requests.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `c7929e91` passed, unmodified, on 2026-12-25: 128 passed, none failed, none skipped, and all 69 turns ran in containers.
-It ran on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`, with `DEMO_RESTART_DOCKER=1`.
-The agents were the stand-ins there too, and so were the `claude` and `codex` that renewed logins on the host.
-Three runs before it passed too: commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
-An attempt at `c7929e91` just before it was interrupted from outside after 120 passed checks, and the script was started again from the beginning.
+**On a disposable host** the script of commit `1c45a5a7` passed both ways, unmodified, on 2026-12-25, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
+
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 128 passed, none failed, none skipped, and all 68 turns ran in containers.
+  The `claude` and `codex` that renewed logins on the host were stand-ins too.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 75 passed, none failed, none skipped, and all 64 turns ran in containers.
+  The accounts were made up and the providers were the script's own.
+
+Four runs with stand-ins passed before: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
 Four earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
@@ -126,6 +129,8 @@ Four earlier runs ended early, and each led to a fix:
   Results now come from standard output alone.
 - After its reload Mork looked for the host's `codex` beside the second build, where the script had put none, so no renewal worked.
   The stand-ins are now beside both builds.
+
+### With stand-ins
 
 | Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
@@ -162,6 +167,30 @@ Four earlier runs ended early, and each led to a fix:
 | A tunnel's port refused though listed; a port taken out refused at once, its open connection kept | no | shown |
 | Random kills under load; output waiting at 16 MiB; Docker silent or frozen; each missing prerequisite; crashes at each step of making a container | shown | not in this script |
 
+### With the real CLIs, at a stand-in provider
+
+All of this was shown on the disposable host:
+
+- Both CLIs start, complete and resume turns, asked for the model and effort that Mork recorded, and their usage counts for the right seat and login.
+- A message sent during a turn is handled in that turn, by each.
+- Turns of both go on through a reload to another build, each command run once.
+  A script that a turn left goes on afterwards and wakes its seat once.
+- A Codex turn is picked up after its Mini-Mork was killed.
+- Both renew on the host, once for two running seats, which get the same new access while their earlier access is refused.
+  All 18 renewals came from the host, and none spent a refresh token twice.
+- Claude's access refused during a turn: with a renewal due the turn runs again on new access, and with none due its pool closes and the engine gives the seat Codex.
+- Codex's access refused during a turn raises an ask, and the next turn starts once the login has been renewed.
+- Four failed renewals end in an ask, and `resume` tries again.
+  A reload and a stop of Mork wait for a renewal under way.
+- Mork's read of Codex's usage and a renewal of its login wait for each other.
+- After an account change the running turn finishes on its first account.
+  For Claude, its later readings are left out, and a refusal then ends in an ask without another run.
+- A CLI whose access is another account's is never given its task.
+- No API key was sent.
+  No token was left in Mork's records, Docker's, the arguments of processes or the containers' homes, apart from the one that a command was told to print, and Mork masked that one in what it showed of the running turn.
+
+A CLI on the host also asked for `github.com`, which the stand-in provider doesn't answer.
+
 ## What the real CLIs do
 
 Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on or works around:
@@ -175,6 +204,9 @@ Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on
   Mork therefore asks it for its account first, and tells it to renew only when that alone brought no new access.
   Mork's minutely read of the usage is refused with the same access, so it too leaves Codex running until the login file has the new one.
   No turn starts on a login while its renewal runs.
+  One gap remains: a reload or a stop of Mork ends a usage read without waiting, unlike a renewal of its own.
+  If that read is just renewing a refused or ending login, the new tokens can be lost, and Codex has to be signed in again with `mork login codex`.
+  No run has tried this.
 - **Codex asks again after 20 seconds without an answer, with the same refresh token.**
   If a provider renews on the first request and answers late, the login can be lost, as it can for Codex used by hand: sign in again.
 - **Codex shows the user that its identity token names.**
@@ -269,6 +301,5 @@ Stop at the first step that goes otherwise, and keep `logs/app.log`: it holds no
 - The slowdown at 16 GiB: the limit is read, never reached.
 - A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
-- A reload of Mork just while its read of Codex's usage renews a refused login: the read is ended, and the login may have to be signed in again.
 - A Mork that restarts between a refused Codex turn and the next one: it has forgotten the refusal, so that next turn is refused once more before the login is renewed.
 - Full cards, reviews and look-backs, which such a project refuses.
