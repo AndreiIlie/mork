@@ -31,7 +31,7 @@ anna, beth = Account("claude", "anna", 0.05), Account("claude", "beth", 0.4)
 carl, dora = Account("codex", "carl", 0.1), Account("codex", "dora", 0.3)
 begun = []  # The steps that go on until they are let go.
 again = set()  # The steps whose turn was refused: their message may be given again.
-printed = None  # The folder of the turn that printed access.
+printed = b""  # The access that a turn had its command print.
 CODEX_LOGIN = f"{LOGINS}/codex/auth.json"
 
 
@@ -258,12 +258,13 @@ def renewals(cli, account, minutes):
 def masked():
     """The view of a running turn whose command holds the access it had before its present one."""
     global printed
-    printed = folder(turns(RESEARCHER)[-1])
+    output = f"{folder(turns(RESEARCHER)[-1])}/out.jsonl"
     tell(RESEARCHER, "codex-printed", show=True, until=True)
     begun.append((RESEARCHER, "codex-printed"))
     go(RESEARCHER, "codex-renewed-researcher-1")
     wait("the command", lambda: provider.brain.results.get((short(RESEARCHER), "codex-printed")))
-    there = within("the output", lambda: "demo-access-" in open(f"{printed}/out.jsonl").read())
+    there = wait("the output", lambda: re.search(rb"demo-access-\d+", open(output, "rb").read()))
+    printed = there[0]
     r = subprocess.Popen([BIN, "ctl", "watch", PLACES[RESEARCHER], "--full"], env=environment(), stdout=subprocess.PIPE,
                          text=True)
     threading.Timer(20, r.kill).start()
@@ -276,7 +277,7 @@ def masked():
     r.kill()
     go(RESEARCHER, "codex-printed")
     check("replaced access that a running turn prints is masked in what Mork shows",
-          there and "‹secret›" in view and "demo-access-" not in view, (there, "‹secret›" in view))
+          "‹secret›" in view and "demo-access-" not in view, "‹secret›" in view)
 
 
 def claude_logins():
@@ -359,7 +360,8 @@ def claude_accounts():
 
 def misled(cli, account, other, words):
     """The provider says that the access is another account's: the CLI is never given the task."""
-    idle(RESEARCHER)
+    # The foreman may be on the same login, and the researcher's last answer wakes it.
+    calm()
     since, access = time.time(), sign_in(account)
     provider.shown[access] = other
     step = f"{cli}-misled"

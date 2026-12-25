@@ -353,18 +353,21 @@ def install(subject, protocols=None, beside=()):
     return commit
 
 
-def traces(after, secrets, but=None):
-    """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything, but not in one job's
-    folder."""
+def traces(after, secrets, printed=b""):
+    """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything. One that a command printed
+    may be in what the CLIs said, in later turns too: Codex tells a resumed thread's past again."""
     found = []
     for at, folders, names in os.walk(HOME):
-        folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds", but)]
+        folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds")]
         for name in names:
             path = f"{at}/{name}"
             # A running turn's own copy is where its access belongs, and a link leads to the logins.
             if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
                 continue
-            if any(s in open(path, "rb").read() for s in secrets):
+            held = open(path, "rb").read()
+            if printed and name == "out.jsonl":
+                held = held.replace(printed, b"")
+            if any(s in held for s in secrets):
                 found.append(path)
     text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
         docker("container", what, container(s)["id"]).stdout.encode() for s in PLACES for what in ("inspect", "logs"))

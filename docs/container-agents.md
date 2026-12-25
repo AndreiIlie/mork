@@ -187,7 +187,7 @@ Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on
 It can read the file, copy the token and send it anywhere: outbound access is open.
 Mork removes the file after the turn, and a copy goes on working until it ends or the provider revokes it.
 Treat everything that runs there as able to act as that account: what the agents run, what the repository's scripts and packages do, and what the image brings.
-What a turn's commands print stays in Mork's job folder as it was printed.
+What a turn's commands print stays in Mork's job folder as it was printed, and with Codex in those of the seat's later turns too: it tells a resumed thread's past again.
 A token that an agent prints is masked in what Mork shows, and not in that folder.
 
 - **The image.**

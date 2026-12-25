@@ -362,7 +362,8 @@ class Provider:
         tools = {t.get("name"): t for t in body.get("tools") or []}
         # Its small calls of its own, such as one for a title, bring no tools.
         kind = "model" if "Bash" in tools else "aside"
-        thread = json.dumps(body.get("metadata") or {})
+        # The rest of it names the account, which can change between two turns of one session.
+        thread = json.loads((body.get("metadata") or {}).get("user_id") or "{}").get("session_id")
         entry = self.note(kind, **known, ok=ok, model=body.get("model"), thread=thread,
                           effort=(body.get("output_config") or {}).get("effort"))
         if not ok:
