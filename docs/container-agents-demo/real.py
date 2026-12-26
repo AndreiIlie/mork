@@ -294,7 +294,8 @@ def commands_in(value):
     """The commands anywhere in a view: those of the latest turn, and of the turns before it."""
     if isinstance(value, dict):
         own = value.get("command")
-        yield from [own["text"]] if isinstance(own, dict) else ()
+        # A button has a command too, one of Mork's own without a text.
+        yield from [own["text"]] if isinstance(own, dict) and "text" in own else ()
         value = list(value.values())
     for more in value if isinstance(value, list) else ():
         yield from commands_in(more)
@@ -686,9 +687,15 @@ def alone():
     sign_in(anna)
     sign_in(carl)
     pick(FOREMAN, CLAUDE, "low")
-    ok, said = ctl("start", SOLO, "--mode", "report", "--difficulty", "2.0")
-    if not ok:
-        raise RuntimeError(f"start: {said}")
+    said = []
+
+    def started():
+        said[:] = ctl("start", SOLO, "--mode", "report", "--difficulty", "2.0")
+        return said[0]
+
+    # Refused until Mork has seen the new sign-in: Claude's pool closed when its access was refused.
+    if not within("the start", started):
+        raise RuntimeError(f"start: {said[1]}")
     wait("the foreman on the host", lambda: turns(SOLO_FOREMAN))
     did(SOLO_FOREMAN, "solo-open")
     did(SOLO_RESEARCHER, "solo-arrive")
@@ -891,7 +898,8 @@ def recover():
     if os.path.exists(CODEX_LOGIN):
         sign_in(carl)
     for seat, step in begun:
-        go(seat, step)
+        if turns(seat):
+            go(seat, step)
     if common.main.poll() is not None:
         start()
     for seat in (*PLACES, *(s for s in (SOLO_FOREMAN, SOLO_RESEARCHER) if turns(s))):

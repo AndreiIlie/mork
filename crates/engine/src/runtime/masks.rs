@@ -1,6 +1,7 @@
 // What masks a turn's commands, and its words when it fails: today's secrets, and each login token that was known while
 // it ran. A digest of each such token stays beside the turn's output, as the token itself must not once it is replaced.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,8 +23,10 @@ fn kept(dir: &JobDir) -> Vec<Digest> {
 }
 
 fn keep(dir: &JobDir, digests: &[Digest]) -> std::io::Result<()> {
-    let had = kept(dir);
-    let new: String = digests.iter().filter(|d| !had.contains(d)).map(|d| d.line() + "\n").collect();
+    let had: BTreeSet<String> = kept(dir).iter().map(Digest::line).collect();
+    // Two files can hold one token, and the seat's turn before knew most of these too.
+    let new: BTreeSet<String> = digests.iter().map(Digest::line).filter(|l| !had.contains(l)).collect();
+    let new: String = new.into_iter().map(|l| l + "\n").collect();
     if new.is_empty() {
         return Ok(());
     }

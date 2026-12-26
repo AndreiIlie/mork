@@ -69,19 +69,20 @@ def stuck():
 def wait(what, ready, patience=PATIENCE, losing=False):
     """Waits for `ready`, and gives up at once when Mork ended, or a seat is held behind a red ask and none is being
     lost."""
-    end = time.monotonic() + patience
+    end, missed = time.monotonic() + patience, None
     while time.monotonic() < end:
         try:
+            missed = None
             if main.poll() is not None:
                 raise Stuck(f"waiting for {what}: Mork ended with {main.returncode}, see {ROOT}/mork.log")
             if not losing and (asks := stuck()):
                 raise Stuck(f"waiting for {what}: {'; '.join(asks)}")
             if value := ready():
                 return value
-        except (sqlite3.OperationalError, OSError, StopIteration, LookupError):
-            pass
+        except (sqlite3.OperationalError, OSError, StopIteration, LookupError) as e:
+            missed = e
         time.sleep(0.1)
-    raise TimeoutError(f"after {patience} s still waiting for {what}")
+    raise TimeoutError(f"after {patience} s still waiting for {what}{f', at last with {missed!r}' if missed else ''}")
 
 
 # The host's side: Docker, processes, and what Mork keeps in the scratch folder.
@@ -258,7 +259,8 @@ def within(what, ready, patience=20):
     """Whether it came true in that time."""
     try:
         return bool(wait(what, ready, patience))
-    except TimeoutError:
+    except TimeoutError as e:
+        print(e)
         return False
 
 
