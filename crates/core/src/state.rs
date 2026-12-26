@@ -257,7 +257,7 @@ impl State {
             Change::PutAction(a) => {
                 self.actions.insert(a.id.clone(), (**a).clone());
             }
-            Change::PutLease(_) | Change::RemoveLease { .. } => self.apply_more(c),
+            Change::PutLease(_) | Change::RemoveLease { .. } => self.apply_lease(c),
             Change::AddPass(p) => self.passes.push(p.clone()),
             Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => self.apply_more(c),
             Change::PutContainer(_)
@@ -278,6 +278,14 @@ impl State {
             | Change::SetTokenRefused { .. }
             | Change::SetOpenPrs { .. }
             | Change::SetChecksFolder { .. } => self.apply_world(c),
+        }
+    }
+
+    fn apply_lease(&mut self, c: &Change) {
+        if let Change::PutLease(l) = c {
+            self.leases.insert(l.id.clone(), l.clone());
+        } else if let Change::RemoveLease { id } = c {
+            self.leases.remove(id);
         }
     }
 
