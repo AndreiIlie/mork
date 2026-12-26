@@ -168,16 +168,23 @@ After a failure `provider.json` in the folder that stays holds all requests.
 **In the build sandbox** there is no Docker daemon.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
-The builder's run passes there with all 64 checks, and so do 124 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
+At `b867f47a`, 124 other cases passed there, mostly refusals and faults.
+At `1538f328`, the builder's run passed all 64 checks twice, and 31 targeted cases passed all 126 checks.
+An earlier simulation exposed a race when the landing removed the foreman's container before the script read its log.
+The script now checks the foreman's resolution in the journal.
 
-**On a disposable host** the script of commit `b867f47a` has run all three ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
+**On a disposable host** the unmodified script at `1538f328` passed all three ways on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3.
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, on `node:24-bookworm-slim`: 135 passed, none failed, none skipped, and all 71 turns ran in containers.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, 135 checks passed on `node:24-bookworm-slim`, with no failures or skips.
+  All 69 turns ran in containers.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
-- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the same image and with the host taken offline: 106 passed, none failed, none skipped, and all 81 turns of the card with containers ran in them.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, 106 checks passed on the same image with the host offline, with no failures or skips.
+  All 81 turns of the report card in the container project ran in containers.
   The accounts were made up and the providers were the script's own.
-- **The builder's run**, on `node:24-bookworm`, twice in a row: 64 passed each time, none failed, none skipped, and all turns of the cards with containers ran in them, 48 in the first run and 49 in the second.
-  Of all their 98 and 99 jobs, turns or not, the host ran four in each: those that make a candidate, with Git alone.
+- **The builder's run** passed all 64 checks twice in a row on `node:24-bookworm`, with no failures or skips.
+  All turns of the three cards in the container project ran in containers, 51 in the first run and 49 in the second.
+  The cards had 103 jobs in the first run and 100 in the second.
+  In each run the host ran only the four Git jobs that made the candidates.
   The commit that was checked, tested and reviewed is the one that landed and reached the backup.
 
 [The pilot's image](#the-image) was built there earlier, at commit `65dd1cd8`, with its recipe as it stands and the same two CLIs, and its two checks exited with 0.
@@ -206,11 +213,13 @@ Only the build sandbox shows these:
 
 - `start` refuses each kind of full card that can't run in containers yet, and nothing is made.
 - An image without Git, with a repository of its own, with files that the project neither tracks nor ignores, or with a folder of another user ends in an ask that names the cause.
-- A clone that was cut short is made again, and Mork restarted during a clone or a capture runs it once.
+- A clone interrupted just after creating an empty `.git` is made again, while an image that brings an empty `.git` is refused.
+  Mork restarted during a clone or a capture runs it once.
 - A checkout that keeps changing is not captured.
 - A container lost during its clone, a capture or the look before a build waits for `resume`.
 - A bundle with another ref, another tip, a foreign history, a bad object or too much in it is refused, and so is output that isn't Mork's.
 - A failed save holds the container's removal until `retry` or `drop`.
+- If a closed card starts again as a report during the builder's closing turn, the original run keeps its handoff files, uncaptured commits and uncommitted changes.
 - Codex builds in such a clone too, as a stand-in.
 - An install that fails, moves the commit or leaves a file that Git sees is a red ask with its words or the paths, and the next try starts from a clean clone.
   In a container that replaces a lost one, the builder's turns go on beside that ask.
@@ -219,6 +228,7 @@ Only the build sandbox shows these:
 - Checks without a valid report, settings that no container can run them under, and an exit that the project counts as the machine's fault wait behind a red ask, and nothing runs on the host in their place.
 - A run that changes a tracked file or moves the commit counts for nothing, like one that leaves a new file.
 - A container lost during the install, the checks, the suite or the review is one red ask, and `resume` runs again what was lost.
+  Even when Mork first learns of the loss from the job's exit file after a restart, `resume --agent` alone repeats the lost clone, install, checks or suite once.
   When the new container is from another image, the checks and the suite run again in it before the card lands.
 - Mork restarted during an install or the checks takes their result once, as it does the suite's.
   One that went down with every process of the machine, all of them killed at once, waits for `resume`.
