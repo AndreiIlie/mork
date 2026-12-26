@@ -1,4 +1,5 @@
-"""The builder's scenario of docs/container-agents-demo.sh: a full card whose builder has its clone in its container.
+"""The builder's scenario of docs/container-agents-demo.sh: a full card from its start to its landing, built and reviewed
+in containers that each have a clone of their own.
 
 usage: builder.py <scratch folder> <image> <the other build's commit>, as common.py says.
 """
@@ -12,17 +13,29 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    CARD, HOME, IMAGE, PASSED, ROOT, check, container, ctl, did, docker, ending, entities, environment, git,
-    held_with, idle, inside, lay_out, log, messages, play, prompts, quiet, resume, rows, run_inside, scene,
-    sign_in, start, tell, turns, wait, write,
+    CARD, HOME, IMAGE, ROOT, check, cleaned, container, ctl, did, docker, entities, environment, git, held_with,
+    idle, inside, lay_out, line, log, messages, play, prompts, quiet, resume, rows, run_inside, scene, sign_in,
+    start, tell, turns, wait, write,
 )
 
 BUILDER, RESEARCHER = f"{CARD}/builder", f"{CARD}/researcher-1"
-CLONE, MIRROR = "/work/demo", f"{HOME}/mirrors/demo"
+REVIEW = f"branch-demo-{CARD}"  # The card of its review, named after its branch.
+FOREMAN, REVIEWER = f"{REVIEW}/foreman", f"{REVIEW}/reviewer-1"
+CLONE, MIRROR, SPARE = "/work/demo", f"{HOME}/mirrors/demo", f"{ROOT}/spare.git"
 TAKEN = f"refs/cards/{CARD}"  # Where Mork's own repository has the last commit it took.
 MARK = f"{ROOT}/set-off"  # What a hook or a setting of the clone would leave if the host ever ran it.
 HAND = {"changes": ["One file is added."], "code_shape": ["No module changes."]}
-PLANTED = f"test -e /run/mork/container || touch {MARK}"
+# By the shell alone: Mork's own work on the host finds few programs here, and `touch` isn't one.
+PLANTED = f"test -e /run/mork/container || : > {MARK}"
+# What a seat plants in its clone, to go off wherever Git runs there.
+HOOKS = ("reference-transaction", "post-checkout", "pre-push", "post-index-change")
+PLANTING = ["mkdir -p .git/hooks",
+            *(f"printf '#!/bin/sh\\n{PLANTED}\\n' > .git/hooks/{h}; chmod +x .git/hooks/{h}" for h in HOOKS),
+            *(f"git config {k} '{PLANTED}; true'" for k in ("core.fsmonitor", "core.sshCommand", "core.pager",
+                                                            "uploadpack.packObjectsHook", "filter.x.smudge"))]
+PROOF = 'test "$(cat one.txt)" = fixed'  # It fails on the finding's bug and passes on its fix.
+FINDING = {"file": "one.txt", "line": 1, "summary": "one.txt doesn't say that it is fixed",
+           "proof": f"From the clone's root:\n\n{PROOF}\n\nIt exits 1."}
 OUTLINE = ["'First part | Add one file | backend=2.0'", "'Second part | Add another | backend=2.0'"]
 # The project's own commands, by the settings that name them. The suite leaves a report that Git sees at first.
 COMMANDS = {
@@ -86,6 +99,18 @@ def release(name):
     inside(BUILDER, "sh", "-c", f'rm "$HOME/hold-{name}"')
 
 
+def rounds():
+    """The rounds of the card's review, once one is asked."""
+    made = [c["review"]["rounds"] for c in entities("card") if c["id"] == REVIEW]
+    return made[0] if made else []
+
+
+def round_asked(n):
+    """Waits until its foreman was asked for that round and has ended the turn."""
+    wait(f"round {n}", lambda: len(rounds()) == n and rounds()[-1].get("asked"))
+    begun(FOREMAN)
+
+
 def work():
     """Every job in order, with what it was for."""
     jobs = [json.loads(d) for (d,) in rows("select data from jobs order by rowid")]
@@ -104,7 +129,8 @@ def asked(headline):
 
 def prepare():
     checks = f'checks = {{ command = "sh tools/checks.sh", folder = "{ROOT}/repo" }}'
-    lay_out("", f'install = "sh tools/install.sh"\n{checks}', "", ["A full card.", "Another full card."], own="",
+    forge = 'forge = { kind = "local", backup = "spare" }'
+    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{forge}', "", ["A full card.", "Another full card."], own="",
             test="sh tools/test.sh")
     write(f"{ROOT}/repo/.gitignore", "node_modules/\n")
     os.makedirs(f"{ROOT}/repo/tools")
@@ -112,6 +138,8 @@ def prepare():
         write(f"{ROOT}/repo/tools/{name}.sh", COMMAND % {"planted": PLANTED, "name": name, "does": does})
     git("add", "-A")
     git("commit", "-qm", "Add the project's commands")
+    git("init", "-q", "--bare", SPARE)
+    git("remote", "add", "spare", SPARE)
     sign_in("demo-access-1")
     # What the project's orchestrator would put beside the card, with a link that must not lead out of it.
     os.makedirs(f"{HOME}/work/{CARD}/notes")
@@ -181,13 +209,9 @@ def briefing():
 
 def building():
     scene("4. A clean commit is taken into Mork's own repository, and nothing else")
-    planted = [f"printf '#!/bin/sh\\n{PLANTED}\\n' > .git/hooks/{h}; chmod +x .git/hooks/{h}"
-               for h in ("reference-transaction", "post-checkout", "pre-push", "post-index-change")]
-    planted += [f"git config {k} '{PLANTED}; true'" for k in ("core.fsmonitor", "core.sshCommand", "core.pager",
-                                                               "uploadpack.packObjectsHook", "filter.x.smudge")]
     refused = "Commit your changes"
     seen = len(asked(refused))
-    ends("one", "built", ["mkdir -p .git/hooks", *planted, "echo one > one.txt", "git add one.txt", "git commit -qm One",
+    ends("one", "built", [*PLANTING, "echo one > one.txt", "git add one.txt", "git commit -qm One",
                           "echo two > two.txt"], handoff="one.txt is there.")
     wait("the builder to be told", lambda: len(asked(refused)) > seen)
     idle(BUILDER)
@@ -289,6 +313,10 @@ def voiding(tip):
     check("the suite's report voids it: the file is named and stays, no result is recorded, and the card is back at build",
           len(told) == 1 and "report.txt" in told[0]["text"] and there("status", "--porcelain") == "?? report.txt"
           and not results("suite.result") and card()["stage"] == "build", told[0]["text"])
+    round_asked(1)
+    common.PLACES[FOREMAN] = REVIEW
+    check("the review's round, which began beside the suite in a container of its own, stays open",
+          rounds()[0]["commit"] == head == there("rev-parse", "HEAD", seat=FOREMAN) and not rounds()[0].get("verdict"))
 
 
 def joining():
@@ -309,23 +337,34 @@ def joining():
     return tip
 
 
+def ours(text):
+    """A line for the stand-in, fit for a shell's single quotes."""
+    return text.replace("'", "\\u0027")
+
+
 def passing(tip):
-    scene("10. What passes is tied to one commit, image and command, and the card waits before its review")
+    scene("10. The next round begins beside the suite, and what passes is tied to one commit, image and command")
     ends("joined", "built", ['touch "$HOME/hold-test"', "git merge -q --no-edit origin/master"], review=2.0)
     head = there("rev-parse", "HEAD")
     under_way("test", head)
+    round_asked(2)
+    check("while the suite runs, the review's foreman is asked for a round, in a clone of its own at that commit",
+          noted()[-1] == f"test {head}" and rounds()[1]["commit"] == head == there("rev-parse", "HEAD", seat=FOREMAN)
+          and there("branch", "--show-current", seat=FOREMAN) == "" and container(FOREMAN)["id"] != container(BUILDER)["id"],
+          there("status", "-sb", seat=FOREMAN))
+    first = prompts(FOREMAN, 0)[0]
+    check("nothing was installed in it, and its first turn is told so and given the project's commands",
+          not noted(FOREMAN) and "Mork installed nothing in your clone" in first
+          and all(f"`sh tools/{name}.sh`" in first for name in COMMANDS))
     tell(BUILDER, "meanwhile", outcome="working")
     sent = time.time() * 1000
     release("test")
-    said = wait("the ask", lambda: [a["text"] for a in entities("ask") if a["open"] and PASSED in a["text"]])
     did(BUILDER, "meanwhile")
     image = docker("image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip()
-    check("a red ask names the commit and Docker's ID of the image, and says that no review started",
-          len(said) == 1 and f"commit {head} in image {image}" in said[0] and "no review of it started" in said[0], said)
     check("the commit is the one taken, with the newest base",
           head == card()["head"] == mirrored(TAKEN) and there("merge-base", head, tip) == tip)
     of = lambda kind: [(r["head"], r["image"], r["command"]) for r in results(kind)]
-    check("the journal ties the checks of three commits, and the one suite that counts, to that image and their commands",
+    check("the journal ties the checks of three commits, and the one suite that counts, to one image and their commands",
           len({at for at, _, _ in of("checks.result")}) == 3
           and {(i, c) for _, i, c in of("checks.result")} == {(image, "sh tools/checks.sh")}
           and of("suite.result") == [(head, image, "sh tools/test.sh")], of("checks.result") + of("suite.result"))
@@ -333,28 +372,108 @@ def passing(tip):
     turn = turns(BUILDER)[-1]
     check("a message sent to the builder during the suite waited for its end",
           sent < ran["settled_ms"] <= turn["spec"]["created_ms"], (sent, ran["settled_ms"], turn["spec"]["created_ms"]))
-    elsewhere = [what for what, j in work() if not j["spec"].get("container")]
-    check(f"of all {len(work())} jobs of both cards, turns or not, the host ran three alone: the candidates, which Git makes",
-          elsewhere == ["candidate"] * 3, elsewhere)
+    return head
 
 
-def unfinished():
-    scene("11. What the clone still held is kept when the card ends")
+def failing(head):
+    scene("11. A round fails: its finding is text, and nothing else leaves the review's clones")
+    kept = [f"mkdir -p .git/mork/proofs node_modules && echo '{PROOF}' > .git/mork/proofs/fixed.sh",
+            "echo mine > node_modules/mine"]
+    look = line(REVIEWER, "look", run=[f"cd {CLONE} && {c}" for c in (
+        *kept, "! sh .git/mork/proofs/fixed.sh", *PLANTING, "echo theirs > theirs.txt", "git add theirs.txt",
+        "git commit -qm Theirs", "echo loose > loose.txt", "echo more >> README.md")],
+        outcome="review-fail", reply={"findings": [FINDING]})
+    ends("spawn", "working", [f"mork ctl spawn {REVIEW} reviewer 'Read the change.\n{ours(look)}' --topic correctness"
+                              " --difficulty correctness=2.0"], seat=FOREMAN)
+    begun(REVIEWER)
+    common.PLACES[REVIEWER] = f"{REVIEWER}/dm"
+    did(REVIEWER, "look")
+    wrong, theirs = [r for r in log(REVIEWER, "ran") if r["code"]], there("rev-parse", "HEAD", seat=REVIEWER)
+    check("its reviewer has a third clone, made at the same commit, where it proves its finding and commits",
+          not wrong and there("rev-parse", "HEAD~1", seat=REVIEWER) == head == container(REVIEWER)["stands"]
+          and len({container(s)["id"] for s in common.PLACES}) == 3, wrong)
+    raised = FINDING | {"summary": f"[reviewer-1] {FINDING['summary']}"}
+    ends("fail", "review-fail", seat=FOREMAN, findings=[raised], fix_difficulty="backend=2.0")
+    told = wait("the finding", lambda: [m for m in messages(FINDING["summary"]) if m["place"] == CARD])
+    idle(BUILDER)
+    check("the builder is told the finding once, with the whole proof",
+          len(told) == 1 and told[0]["to"] == "builder" and FINDING["proof"] in told[0]["text"], told[0]["text"])
+    check("no proof came as a file, to the host or to the builder", not os.path.exists(f"{HOME}/proofs")
+          and inside(BUILDER, "test", "-e", f"{CLONE}/.git/mork/review-proofs")[0] == 1)
+    check("the reviewer's commit is in no other clone and not in Mork's repository",
+          mirrored(f"{theirs}^{{commit}}") is None and mirrored(TAKEN) == head == there("rev-parse", "HEAD")
+          and all(there("cat-file", "-e", theirs, seat=s).startswith("exit") for s in (BUILDER, FOREMAN)), theirs)
+    return theirs
+
+
+def correcting(head, theirs):
+    scene("12. The correction is reviewed in the same clones, made again for it")
+    boxes = [container(s)["id"] for s in (FOREMAN, REVIEWER)]
+    ends("fix", "built", ["echo fixed > one.txt", "git commit -qam 'Fix one.txt'"], review=2.0)
+    round_asked(3)
+    fixed = there("rev-parse", "HEAD")
+    seen = lambda seat: (there("rev-parse", "HEAD", seat=seat), there("rev-parse", "refs/rounds/2", seat=seat))
+    check("the foreman's clone moved to the new commit before the round was asked, with the last round beside it",
+          rounds()[-1]["commit"] == fixed == card()["head"] and seen(FOREMAN) == (fixed, head), seen(FOREMAN))
+    again = line(REVIEWER, "again", outcome="review-pass", run=[f"cd {CLONE} && {c}" for c in (
+        "sh .git/mork/proofs/fixed.sh", f"mork ctl resolve {REVIEW} 1")])
+    ends("call", "working", [f"mork ctl say {REVIEWER}/dm --to reviewer-1 --kind request --text 'Check the fix.\n"
+                             f"{ours(again)}'"], seat=FOREMAN)
+    did(REVIEWER, "again")
+    wrong = [r for r in log(REVIEWER, "ran", "again") if r["code"]]
+    check("so did the reviewer's, whose own proof stayed and passes on the fix", not wrong and seen(REVIEWER) == (fixed, head),
+          wrong or seen(REVIEWER))
+    left = inside(REVIEWER, "sh", "-c", f"cd {CLONE} && cat node_modules/mine && ls -d theirs.txt loose.txt .git/hooks")[1]
+    check("what Git ignores stayed too; its commit, files, changes, hooks and settings are gone",
+          left.startswith("mine\n") and left.count("No such file") == 3
+          and there("status", "--porcelain", seat=REVIEWER) == "" and there("cat-file", "-e", theirs, seat=REVIEWER).startswith("exit")
+          and there("config", "core.fsmonitor", seat=REVIEWER).startswith("exit"), left)
+    check("both in the containers they had", boxes == [container(s)["id"] for s in (FOREMAN, REVIEWER)])
+    return fixed
+
+
+def landing(fixed):
+    scene("13. What passed lands and is backed up, and what the builder's clone still held is kept")
+    wait("the suite on the fix", lambda: results("suite.result")[-1]["head"] == fixed)
+    quiet()
     # Mork's look at the clone after the last turn has Git lock the files that this commit needs.
     wait("Mork's own work to end", lambda: all(j.get("settled") for _, j in work()))
     inside(BUILDER, "sh", "-c", f"cd {CLONE} && echo late > late.txt && git add late.txt && git commit -qm Late"
                                 " && echo loose > loose.txt && echo note > .git/mork/handoff/note.md")
     late = there("rev-parse", "HEAD")
-    ending(12, "close", CARD, "the run is over")
+    for hook in (*HOOKS, "post-merge", "fsmonitor"):
+        write(f"{ROOT}/repo/.git/hooks/{hook}", f"#!/bin/sh\n: > {MARK}\n")
+        os.chmod(f"{ROOT}/repo/.git/hooks/{hook}", 0o755)
+    git("config", "core.fsmonitor", f"{ROOT}/repo/.git/hooks/fsmonitor")
+    write(f"{SPARE}/hooks/post-receive", f"#!/bin/sh\n: > {ROOT}/received\n")
+    os.chmod(f"{SPARE}/hooks/post-receive", 0o755)
+
+    def passes():
+        tell(FOREMAN, "pass", outcome="review-pass")
+        wait("the landing", lambda: card()["stage"] == "done")
+        return True, ""
+
+    cleaned("the landing", passes)
+    # Neither command has Git set off a hook or the file-system monitor.
+    backup = lambda: git("rev-parse", "--verify", "-q", "master", at="spare.git")
+    wait("the backup", lambda: os.path.exists(f"{ROOT}/received"))
+    check("the project's checkout and its backup have the commit that was checked, tested and reviewed",
+          git("rev-parse", "master") == fixed == backup() and open(f"{ROOT}/repo/one.txt").read() == "fixed\n",
+          (git("rev-parse", "master"), fixed))
     kept = {}
     for at, _, names in os.walk(f"{HOME}/records/demo/handoffs"):
         kept |= {n: f"{at}/{n}" for n in names}
     says = lambda name: open(kept[name], errors="replace").read() if name in kept else ""
     commits = subprocess.run(["git", "-C", MIRROR, "bundle", "list-heads", kept.get("commits.bundle", "")],
                              env=environment(), text=True, capture_output=True).stdout
-    check("the records have the handoff, the commit and the loose file",
-          says("note.md") == "note\n" and late in commits and "+loose" in says("changes.patch"), sorted(kept))
-    check("no hook, setting, command or program of the clone was set off on the host", not os.path.exists(MARK))
+    check("the records have the builder's handoff, commit and loose file, and nothing of the review's clones",
+          says("note.md") == "note\n" and late in commits and "+loose" in says("changes.patch")
+          and "theirs" not in says("changes.patch") and "fixed.sh" not in kept, sorted(kept))
+    elsewhere = [what for what, j in work() if not j["spec"].get("container")]
+    check(f"of all {len(work())} jobs of the three cards, turns or not, the host ran four alone: the candidates, which Git"
+          " makes", elsewhere == ["candidate"] * 4, elsewhere)
+    check("no hook, setting, command or program of a clone or of the checkout was set off on the host",
+          not os.path.exists(MARK))
 
 
 def run():
@@ -370,8 +489,8 @@ def run():
     tip = basing()
     losing(head, tip)
     voiding(tip)
-    passing(joining())
-    unfinished()
+    head = passing(joining())
+    landing(correcting(head, failing(head)))
 
 
 if __name__ == "__main__":

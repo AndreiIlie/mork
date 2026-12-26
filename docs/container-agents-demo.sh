@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
 # a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card or, with
-# DEMO_BUILDER=1, a full card's builder; on a host taken offline, a report card with the real ones that REAL_CLIS names,
-# at a stand-in provider. See docs/container-agents.md.
+# DEMO_BUILDER=1, a full card to its landing; on a host taken offline, a report card with the real ones that
+# REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"

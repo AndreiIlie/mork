@@ -41,7 +41,6 @@ PATIENCE = 90
 LOGINS = f"{HOME}/logins"
 LOGIN = f"{LOGINS}/claude/main"
 FAR = 4102444800000  # A time in 2100, in milliseconds.
-PASSED = "passed all that runs before its review"
 counts = {"passed": 0, "failed": 0, "skipped": 0}
 main = None
 
@@ -65,8 +64,8 @@ class Stuck(Exception):
 
 
 def stuck():
-    """The open red asks of the card, in Mork's words, but for the one it waits behind once all that runs has passed."""
-    held = [a for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut", "checks") and PASSED not in a["text"]]
+    """The open red asks, in Mork's words."""
+    held = [a for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut", "checks")]
     return [f"{a['id']}: {a['text']}" for a in held]
 
 
@@ -249,8 +248,10 @@ def idle(seat):
 
 
 def quiet():
-    """Every seat is idle, and Mork has already asked the card's own, once, to carry on a card where nothing moves."""
-    wait("the card to be quiet", lambda: next(c for c in entities("card") if c["id"] == CARD).get("stalled"))
+    """Every seat is idle, and Mork has already asked the card's own, once, to carry on a card where nothing moves. It
+    doesn't while a review of the card is open."""
+    wait("the card to be quiet", lambda: any(c["mode"] == "review" or c["id"] == CARD and c.get("stalled")
+                                             for c in entities("card")))
     for seat in PLACES:
         idle(seat)
 
@@ -497,11 +498,15 @@ def traces(after, secrets, printed=(), beside=()):
 def ending(number, *words):
     """The card ends by command `words`, and nothing of it is left in Docker."""
     scene(f"{number}. The end")
-    ran = [j for j in turns() if j["owner"].startswith(f"{CARD}/")]
-    elsewhere = [j["id"] for j in ran if not j["spec"].get("container")]
-    check(f"all {len(ran)} turns of the card ran in containers, none on the host", not elsewhere, elsewhere)
+    cleaned(f"`{words[0]}`", lambda: ctl(*words))
+
+
+def cleaned(what, end):
+    """`end` ends the card, which leaves nothing of its seats' containers. It returns whether it went well, and what it
+    said."""
     ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
-    ok, said = ctl(*words)
+    cards = tuple(f"{c}/" for c in {CARD, *(s.split("/")[0] for s in PLACES)})
+    ok, said = end()
     left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
                     [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0],
                     [n for _, n in ours if docker("network", "inspect", n, ok=False).returncode == 0])
@@ -510,8 +515,11 @@ def ending(number, *words):
     except TimeoutError:
         pass
     after = left()
-    check(f"`{words[0]}` leaves no container, network, Mini-Mork or folder", ok and not any(after),
+    check(f"{what} leaves no container, network, Mini-Mork or folder", ok and not any(after),
           after if any(after) else said)
+    ran = [j for j in turns() if j["owner"].startswith(cards)]
+    elsewhere = [j["id"] for j in ran if not j["spec"].get("container")]
+    check(f"all {len(ran)} turns of the card ran in containers, none on the host", not elsewhere, elsewhere)
 
 
 def play(run):

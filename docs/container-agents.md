@@ -1,9 +1,9 @@
 # Seats in Docker containers: the disposable run
 
-In a project with `[projects.<name>.container]`, each seat of a report or full card runs in a rootless Docker container of its own.
+In a project with `[projects.<name>.container]`, each seat of a report card, or of a full card and its review, runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs it on a host you can throw away, in one of three ways: a report card with stand-ins for Claude and Codex, a full card's builder with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
+One script runs it on a host you can throw away, in one of three ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, [a live trial](#a-live-trial) says what has run with one, and [the live check](#the-live-check) is the least that shows a report card whole.
 
 ## What the host needs
@@ -89,12 +89,12 @@ A container that has stopped can't give its files, and the run says so.
 DEMO_BUILDER=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
-It takes less than a minute, and its host, its stand-ins, its folder and its clean-up are those of the run above.
+It takes about a minute, and its host, its stand-ins, its folder and its clean-up are those of the run above.
 Nothing in it needs the internet.
 The image also gets the folder `/work/demo`, owned by its user, with a made-up dependency that the repository ignores.
 The repository brings an install, checks and a suite of its own: shell scripts of a few lines that note in the container's home which commit they ran on.
 
-[builder.py](container-agents-demo/builder.py) takes one full card of two deliverables from its start to the red ask that ends what containers can do for it today:
+[builder.py](container-agents-demo/builder.py) takes one full card of two deliverables from its start to its landing:
 
 - A visual card is refused, and the full card gets its one clone in its builder's container, where the project's install runs before the first turn.
 - A commit and a change made before the plan's approval hold the request to build back until the builder has put its checkout back.
@@ -104,12 +104,19 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 - The builder's container is removed behind Mork's back, and `resume` makes one with a clone at the last commit taken and the install run again.
 - After the last deliverable the checks, the install and the suite run in the builder's clone, on the commit Mork took.
   The suite leaves a file that Git doesn't ignore, so its result counts for nothing and the card goes back to its builder.
+  The review's first round, asked beside the suite, stays open.
 - The base moves during the next checks, and the builder is asked to merge it: Mork merges nothing in the clone.
-- The merged commit passes, while a message to the builder waits for the suite's end.
-  A red ask names that commit and the image's ID, and no review starts, in the container or on the host.
-- The card is closed with a commit, a loose file and a handoff in the clone, and the script finds them in the project's records.
+- The merged commit passes the checks and the suite, while a message to the builder waits for the suite's end.
+  The journal names that commit, the image's ID and the commands.
+- Meanwhile the review's foreman is asked for the next round, in a container and clone of its own at that commit, and has a reviewer in another.
+- The reviewer fails the commit with a finding.
+  The builder gets it as text, with the whole proof in it, and the commit that the reviewer makes goes nowhere.
+- The builder corrects its work, and the next round finds both review clones made again at the new commit.
+  The reviewer's proof and what Git ignores are still there, and its commit, files, hooks and settings are gone.
+- The round passes, and the commit lands in the project's checkout and in a bare repository beside it, as the backup.
+- The builder's clone holds a commit, a loose file and a handoff by then, and the script finds them in the project's records.
 
-The clone's own Git hooks and settings, which the builder plants on the way, would leave a file on the host if Mork ever ran them there, and so would the project's commands.
+The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks of the project's checkout.
 
 ## The run with the real CLIs
 
@@ -146,7 +153,7 @@ After a failure `provider.json` in the folder that stays holds all requests.
 **In the build sandbox** there is no Docker daemon.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
-The builder's run passes there with all 37 checks, and so do 61 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
+The builder's run passes there with all 48 checks, and so do 81 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
 
 **On a disposable host** the script has run in parts, each time unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 
@@ -156,6 +163,7 @@ The builder's run passes there with all 37 checks, and so do 61 other cases, ref
   The accounts were made up and the providers were the script's own.
 - **The builder's run**, on `node:24-bookworm`, commit `01e1ba07`: 37 passed, none failed, none skipped, and all 34 turns ran in containers.
   Of all 74 jobs, turns or not, the host ran the three that make a candidate, with Git alone.
+  The card stopped before its review then: the review and the landing have run in the build sandbox alone.
 
 Commit `9061dcf6` ran no full card in containers.
 Commit `01e1ba07` passed the run with stand-ins too, with 128 checks, but handled logins as before one side at a time renewed them.
@@ -200,17 +208,26 @@ Only the build sandbox shows these:
   The suite's whole log is in its clone, and the host keeps the last 64 MiB of a longer one.
 - Checks without a valid report, settings that no container can run them under, and an exit that the project counts as the machine's fault wait behind a red ask, and nothing runs on the host in their place.
 - A run that changes a tracked file or moves the commit counts for nothing, like one that leaves a new file.
-- A container lost during the install, the checks or the suite, or while the card waits before its review, is one red ask, and `resume` runs again what was lost.
-  When the new container is from another image, the checks and the suite run again in it.
+- A container lost during the install, the checks, the suite or the review is one red ask, and `resume` runs again what was lost.
+  When the new container is from another image, the checks and the suite run again in it before the card lands.
 - Mork restarted during a run, or away at its end, takes its result once.
   One that went down with every process of the machine, all of them killed at once, waits for `resume`.
 - A suite that passed on a tree is remembered for its image alone.
 - A known secret in the commit stops the submission before the checks can print it.
 - The checks wait for a running turn of the builder.
+- A round that is replaced before it was asked is asked for the newer commit alone, and a new round on the same commit has its clone made again like any other.
+- After a base that moved, the review's clone shows the round before as it would be on the new base, so that comparing the two gives the card's own change alone.
+- A failed round and a failed suite reach the builder in one request.
+- A review clone whose repository is broken beyond reading is made again.
+  Files that can't be cleaned away hold the seat behind an ask that names them, and the round goes on without it.
+- Mork restarted while a review clone is made, or away at its end, has it once, and a container that dies meanwhile is one red ask.
+- A foreman whose container can't be made or is lost before its round is asked, and a reviewer whose container is lost during a turn or between two, wait for `resume`, which makes a clone at the latest round's commit.
+- A foreman that was stopped, or whose turn failed, is started again by the next round.
+- A card closed during a round leaves no container, and nothing of its review's clones is kept.
 
 Git in the project's checkout on the host was tried in the build sandbox too, with a hook and a file-system monitor that leave a file, and a local bare repository as the backup.
 Neither ran at a landing, at the backup push after it, at a failed push's retry, or after a crash on either side of the merge, while a second project without the section ran its own, and the backups' own hooks ran.
-No container card can land yet, so these were cards on the host that had passed their verification before their project got the section.
+These were cards on the host that had passed their verification before their project got the section; the builder's run lands a container card.
 `start` was refused, and a landing held, while the checkout's Git config was read from its work tree, included a file of it or named a filter command.
 
 ### With stand-ins
@@ -470,6 +487,6 @@ Tokens are masked there, but for [one case](#before-a-real-account): the start o
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - A Mork that restarts after Codex's access was refused, while its first usage read gets no answer: it finds a refusal it has forgotten by that read, for which a Codex turn in a container waits 20 seconds at most, and without an answer that turn is refused once more.
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
-- A full card's review and landing, which don't run in containers yet, and reviews and look-backs, which such a project refuses.
+- Look-backs and reviews of anything but a full card's own branch, which such a project refuses.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
-- A real CLI that builds in its container's clone: the builder's run has stand-ins alone.
+- A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone.
