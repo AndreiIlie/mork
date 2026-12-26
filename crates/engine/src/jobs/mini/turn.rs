@@ -62,8 +62,8 @@ struct Held {
 enum End {
     Ended(Ended),
     Lost(String),
-    // It can't run, and nothing of it did.
-    Refused(String),
+    // It couldn't start, or Mork's own work lost its process while the container remains.
+    Failed(String),
     // Asked to end before anything was started.
     Unstarted,
 }
@@ -135,7 +135,7 @@ impl Turn {
                 (exit.code, exit.signal, exit.error) = (e.code, e.signal, over.or(e.error).or(refused));
             }
             End::Lost(what) => exit.lost = Some(what),
-            End::Refused(words) => exit.error = Some(words),
+            End::Failed(words) => exit.error = Some(words),
             End::Unstarted => {}
         }
         files::write_json(&self.dir.exit_path(), &exit)
@@ -197,6 +197,18 @@ impl Turn {
         }
     }
 
+    // For Mork's own work only a missing container goes in exit.lost. Its loss must travel with the result, since the
+    // engine can read the exit file before a message or restart without ever hearing it.
+    fn lost(&self, words: String, gone: bool) -> End {
+        if self.run.live.is_none() {
+            return if gone { End::Lost(words) } else { End::Failed(words) };
+        }
+        if gone {
+            self.keeper.say(&Said::Failed { words: words.clone(), gone });
+        }
+        End::Lost(words)
+    }
+
     // One try: the turn's end, or why it has to be asked again. The outer error is this host's own.
     fn step(&self, kept: &mut Kept) -> io::Result<Result<End, String>> {
         // INVARIANT: looked at with the job's lock held and before its process is made, so once this file is written
@@ -207,21 +219,24 @@ impl Turn {
         let docker = match self.keeper.standing(&self.run.container) {
             Standing::Runs(d) => d,
             Standing::Unknown(why) => return Ok(Err(why)),
-            Standing::Gone(words) => {
-                self.keeper.say(&Said::Failed { words: words.clone(), gone: true });
-                return Ok(Ok(End::Lost(words)));
-            }
+            Standing::Gone(words) => return Ok(Ok(self.lost(words, true))),
             Standing::Stopped(d) => match self.keeper.ready(&self.run.container) {
                 said @ Said::Ready { .. } => {
                     self.keeper.say(&said);
                     self.keeper.watch(&self.run.container.docker, self.run.container.id.clone().unwrap_or_default());
                     d
                 }
-                Said::Failed { words, .. } => {
+                Said::Failed { words, gone: true } => return Ok(Ok(self.lost(words, true))),
+                Said::Failed { words, gone: false } => {
                     // Its CLI ended with the container, unless it is only Docker that is away again.
-                    let away = matches!(self.keeper.standing(&self.run.container), Standing::Unknown(_));
-                    let lost = format!("Docker stopped the container, and it can't be started again: {words}");
-                    return Ok(if away { Err(words) } else { Ok(End::Lost(lost)) });
+                    return Ok(match self.keeper.standing(&self.run.container) {
+                        Standing::Unknown(_) => Err(words),
+                        Standing::Gone(why) => Ok(self.lost(why, true)),
+                        _ => Ok(self.lost(
+                            format!("Docker stopped the container, and it can't be started again: {words}"),
+                            false,
+                        )),
+                    });
                 }
                 _ => return Ok(Err("the container's check gave no answer".into())),
             },
@@ -254,7 +269,7 @@ impl Turn {
         };
         Ok(match docker.start_exec(&exec) {
             Ok(Started::Refused(words)) if first => {
-                Ok(Some(End::Refused(format!("the turn couldn't start in the container: {words}"))))
+                Ok(Some(End::Failed(format!("the turn couldn't start in the container: {words}"))))
             }
             Ok(_) => Ok(None),
             Err(e) => Err(format!("Docker didn't start the turn: {e}")),
@@ -298,7 +313,7 @@ impl Turn {
                 Ok(Ok(Told::Ended(e))) => {
                     return Ok(Ok(End::Ended(Ended { error: e.error.as_deref().map(brief), ..e })));
                 }
-                Ok(Ok(Told::Lost(what))) => return Ok(Ok(End::Lost(brief(&what)))),
+                Ok(Ok(Told::Lost(what))) => return Ok(Ok(self.lost(brief(&what), false))),
                 // Its reply could never be whole: its CLI is ended, and the turn lost once it is gone.
                 Ok(Ok(Told::Gap)) => gap = true,
                 Ok(Ok(Told::Found { at, data })) => {

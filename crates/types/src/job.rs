@@ -237,9 +237,9 @@ pub struct ExitRecord {
     pub stopped: bool,
     /// Processes that wouldn't die.
     pub left: Vec<i32>,
-    /// Why the wall didn't start, when it didn't.
+    /// Why the job couldn't start or the work in its container couldn't finish.
     pub error: Option<String>,
-    /// What was lost of a container's turn, whose end nobody recorded.
+    /// What was lost of a seat's turn. For Mork's own work this means Docker lost the container itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lost: Option<String>,
 }

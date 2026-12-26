@@ -16,8 +16,6 @@ use super::work::{
 };
 use crate::snapshots::tree;
 
-// In a clone's `.git`: Mork made it. One is made only while its seat never used it, or is told to be made again.
-const MADE: &str = "mork/clone";
 // All that a review seat's `.git` keeps through its rounds.
 const KEPT: &str = "mork";
 // Everything that Git neither tracks nor ignores, repositories in it too.
@@ -77,12 +75,17 @@ fn usable(dir: &Path) -> Result<(), WorkError> {
 // A clone cut short, or one whose end was never heard of, goes with the files it checked out.
 fn cleared(dir: &Path) -> Result<(), WorkError> {
     let git_dir = dir.join(".git");
-    if std::fs::symlink_metadata(&git_dir).is_err() {
-        return Ok(());
+    // The marker in the holder's private folder must precede even the first mkdir of `.git` and survive its removal.
+    let home = std::env::var_os("HOME").ok_or_else(|| WorkError::Order("the image's user has no HOME".into()))?;
+    let mark = Path::new(&home).join(".mork/clone");
+    match std::fs::symlink_metadata(&git_dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return std::fs::write(&mark, b"").map_err(io_err("the new clone"));
+        }
+        Err(e) => return Err(io_err(git_dir.display().to_string())(e)),
+        Ok(_) => {}
     }
-    // One cut short before its mark is a folder of Mork's alone, not a repository.
-    let begun = git_dir.join(KEPT).is_dir() && !git_dir.join("HEAD").exists();
-    if !begun && !git_dir.join(MADE).exists() {
+    if !mark.is_file() {
         return refused(format!("the image brings a repository of its own at {}: build it without one", dir.display()));
     }
     for path in git(dir, &["ls-files", "-z"]).unwrap_or_default().split('\0').filter(|p| !p.is_empty()) {
@@ -129,18 +132,11 @@ fn started_over(dir: &Path, scratch: &Path) -> Result<(), WorkError> {
     Ok(())
 }
 
-// Marked before Git begins, so that one cut short at any point is known for Mork's. The image's own templates could bring
-// hooks.
 fn init(dir: &Path) -> Result<(), WorkError> {
-    marked(dir).map_err(io_err("the new clone"))?;
+    std::fs::create_dir_all(dir.join(".git/mork/handoff")).map_err(io_err("the new clone"))?;
+    std::fs::write(dir.join(UNUSED), b"").map_err(io_err("the new clone"))?;
+    // The image's own templates could bring hooks.
     git(dir, &["init", "-q", "--template="]).map(|_| ())
-}
-
-fn marked(dir: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(dir.join(".git").join(KEPT))?;
-    std::fs::write(dir.join(".git").join(MADE), b"")?;
-    std::fs::write(dir.join(UNUSED), b"")?;
-    std::fs::create_dir_all(dir.join(".git/mork/handoff"))
 }
 
 /// Makes the clone, or makes it again for its seat's next round, and says what became of the round before in it.

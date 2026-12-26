@@ -31,7 +31,7 @@ pub enum NoteWhat {
     Lesson { text: String },
     /// A grouped cleanup ready to become a card.
     Proposal { title: String, text: String, files: Vec<String> },
-    /// The files a card left under `.git/mork/handoff/`, preserved in `dir`.
+    /// The handoff files and any unfinished work saved from a builder's container or sandbox, preserved in `dir`.
     Handoff { run: u32, dir: String, files: Vec<HandoffFile>, skipped: Vec<String> },
 }
 

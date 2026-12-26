@@ -75,8 +75,8 @@ impl Engine {
         self.state.jobs.get(id).is_some_and(|j| j.spec.container.is_some())
     }
 
-    // The container the turn runs in, while Docker may still have it.
-    fn container_of(&self, id: &JobId) -> Option<&Container> {
+    /// The container the job runs in, while Docker may still have it.
+    pub(super) fn container_of(&self, id: &JobId) -> Option<&Container> {
         let name = &self.state.jobs.get(id)?.spec.container.as_ref()?.name;
         self.state.containers.get(name).filter(|c| c.phase != Phase::Gone)
     }

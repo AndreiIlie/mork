@@ -427,12 +427,14 @@ fn rerun_lost(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
 /// What the removal of the builder's container keeps first. Nothing is left in one that Docker lost, and no other seat's
 /// clone holds work.
 pub(super) fn kept(p: &Poster<'_>, c: &Container) -> Option<Keep> {
-    let card = p.card(&c.card).filter(owns)?;
-    if c.agent != builder(&card.id) || c.phase == Phase::Gone || c.stands.is_none() {
+    if c.agent != builder(&c.card) || c.phase == Phase::Gone {
         return None;
     }
-    let had = [&card.head, &card.fork, &card.base_tip, &card.seeded, &c.stands];
-    let mut known: Vec<Sha> = had.into_iter().flatten().cloned().collect();
+    // A new run can replace the card during the closing turn. Only this container's run can name commits to omit.
+    let mut known = vec![c.stands.clone()?];
+    if let Some(card) = p.card(&c.card).filter(|card| card.run == c.run) {
+        known.extend([card.head, card.fork, card.base_tip, card.seeded].into_iter().flatten());
+    }
     known.sort();
     known.dedup();
     Some(Keep { project: c.project.clone(), run: c.run, known })

@@ -6,6 +6,7 @@ use std::path::Path;
 use mork_core::decide::{Event, JobEnd};
 use mork_types::card::{Card, Mode};
 use mork_types::job::ExitRecord;
+use mork_types::mini::Said;
 use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{CardId, Sha};
@@ -39,8 +40,17 @@ impl Engine {
             return;
         }
         let dir = self.job_dir(&job.id);
+        // A missing container is the seat's failure. Record it before the job ends so its card waits for the same resume.
+        if let Some(words) = exit.and_then(|e| e.lost.as_ref())
+            && let Some(c) = self.container_of(&job.id)
+        {
+            let said = Said::Failed { words: words.clone(), gone: true };
+            self.apply(&Event::ContainerSaid { name: c.name.clone(), said });
+        }
         let end = if job.stop_requested || exit.is_some_and(|e| e.stopped) {
             JobEnd::Stopped
+        } else if exit.is_none() && job.spec.container.is_some() && self.container_of(&job.id).is_none() {
+            failed(self.words(&dir))
         } else {
             match (exit, exit.and_then(|e| e.code)) {
                 (_, Some(code)) => {
