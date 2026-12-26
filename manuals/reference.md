@@ -267,7 +267,8 @@ USER node
 WORKDIR /home/node
 ```
 
-`docker run --rm <image> codex doctor --network-only` then checks, without a login, whether Codex reaches its provider from there.
+`docker run --rm <image> codex doctor --network-only` then checks, without a login, whether Codex reaches its provider from there over HTTPS.
+Its exit code 0 doesn't show that a signed-in account's WebSocket works: without a login that check ends in a warning.
 It exits with 1 whenever it doesn't, so a proxy, a firewall or DNS fails it as well as a missing bundle, and its detail tells them apart.
 
 For full cards the image needs `git` and `tar` too, and the folder `/work/<project>`, which its user owns or can make.

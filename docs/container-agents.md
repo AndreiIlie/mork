@@ -169,18 +169,18 @@ The built Mork ran against a stand-in for Docker's API whose containers are ordi
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 The builder's run passes there with all 63 checks, and so do 110 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
 
-**On a disposable host** the script has run in parts, each time unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
+**On a disposable host** the script of commit `65dd1cd8` has run all three ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, on `node:24-bookworm-slim`, commit `17dd49ed`: 135 passed, none failed, none skipped, and all 71 turns ran in containers.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, on `node:24-bookworm-slim`: 135 passed, none failed, none skipped, and all 70 turns ran in containers.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
-- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the same image and with the host taken offline, commit `9061dcf6`: 106 passed, none failed, none skipped, and all 79 turns of the card with containers ran in them.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the same image and with the host taken offline: 106 passed, none failed, none skipped, and all 81 turns of the card with containers ran in them.
   The accounts were made up and the providers were the script's own.
-- **The builder's run**, on `node:24-bookworm`, commit `17dd49ed`, twice in a row: 53 passed, none failed, none skipped, and all 51 turns ran in containers.
-  Of all 102 jobs, turns or not, the host ran the four that make a candidate, with Git alone.
+- **The builder's run**, on `node:24-bookworm`, twice in a row: 63 passed each time, none failed, none skipped, and all turns of the cards with containers ran in them, 48 in the first run and 51 in the second.
+  Of all their 98 and 103 jobs, turns or not, the host ran four in each: those that make a candidate, with Git alone.
   The commit that was checked, tested and reviewed is the one that landed and reached the backup.
-  The finding that its reviewer completed was number 2 in the first run and number 1 in the second, since numbers follow the order in which the reviewers report.
 
-Commit `9061dcf6` ran no full card in containers, and the real CLIs haven't run since.
+[The pilot's image](#the-image) was built there too, with its recipe as it stands and the same two CLIs, and its two checks exited with 0.
+The pilot's project, settings and card went from their start to the backup in the build sandbox alone, with stand-ins, without `mork init` and the `docker` commands.
 
 Six runs ended early or with failures, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
@@ -297,7 +297,7 @@ All of this was shown on the disposable host:
   A script that a turn left goes on afterwards and wakes its seat once.
 - A Codex turn is picked up after its Mini-Mork was killed.
 - Both renew on the host, once for two running seats, which get the same new access while their earlier access is refused.
-  All 29 renewals came from the host, and none spent a refresh token twice.
+  None of the last run's 28 renewals spent a refresh token twice, and the 25 whose sender the script looks at all came from the host.
 - Claude's access refused during a turn: with a renewal due the turn runs again on new access, and with none due its pool closes and the engine gives the seat Codex.
 - Codex's access refused during a turn raises an ask, and the next turn starts once the login has been renewed.
 - Four failed renewals end in an ask, and `resume` tries again.
@@ -414,6 +414,9 @@ docker run --rm <image> codex doctor --network-only
 
 The first looks for the file where Debian keeps it.
 The second needs no login, and asks whether Codex reaches its provider from there.
+Exit code 0 says that it does over HTTPS, and no more.
+Without a login the check of the WebSocket that Codex prefers is refused with `401 Unauthorized`, which it shows as a warning and "degraded", still with exit code 0.
+Whether that connection works for a signed-in account only a real turn shows.
 It exits with 1 whenever it doesn't, so a failure isn't always the bundle's: a proxy, a firewall or DNS fails it too.
 Its detail tells them apart: "TLS handshake or certificate validation failed" speaks of the certificates, "connect failed" of the way there.
 Node brings certificates of its own, so a request by Node shows nothing about the bundle.
@@ -539,7 +542,8 @@ docker run --rm pilot-agents:1 sh -ec '
 docker run --rm pilot-agents:1 codex doctor --network-only
 ```
 
-The second command prints four versions and exits with 0, and the third says whether Codex reaches its provider.
+The second command prints four versions and exits with 0, and the third says whether Codex reaches its provider over HTTPS.
+That one warns about the WebSocket and calls itself degraded, since it has no login: [what it does and doesn't show](#an-image-for-live-agents).
 The folder is named after the project, and its user owns it.
 A real project's image also has that project's tools, since its checks and suite run there.
 
