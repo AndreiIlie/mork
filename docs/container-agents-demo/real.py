@@ -838,17 +838,24 @@ def ended():
         shown(seat, step, f"in {at} an ended turn's command is masked after another account and a new start of Mork")
 
 
-def holding():
-    scene("16. A wait of 10 minutes behind a silent turn, and Claudes that are killed meanwhile")
+def holding(good):
+    scene("16. A wait of 10 minutes behind a silent turn, begun again by a reload, and Claudes killed meanwhile")
     since = silent("solo-hold")
     count = waits_for("behind-hold")
-    began = time.time()
+    began = []
+
+    def again():
+        began.append(time.time())
+        reload(good)
+
+    cut_read(again, "a reload", since, count)
     for seat, step in ((FOREMAN, "killed"), (SOLO_FOREMAN, "solo-killed")):
         dies(seat, step)
     text = wait("the ask", lambda: asks(RESEARCHER), 660, losing=True)[0]
-    check("the container's seat is held after 10 minutes, its ask names the seat on the host, and nothing was renewed",
-          SOLO_RESEARCHER in text and "10 minutes" in text and len(turns(RESEARCHER)) == count
-          and not provider.seen("renewal", since), (f"{time.time() - began:.0f} s", text))
+    took = time.time() - began[0]
+    check("the container's seat is held no sooner than 10 minutes after the reload, its ask names the seat on the "
+          "host, and nothing was renewed", took >= 600 and SOLO_RESEARCHER in text and "10 minutes" in text
+          and len(turns(RESEARCHER)) == count and not provider.seen("renewal", since), (f"{took:.0f} s", text))
     goes_on("solo-hold")
     wait("the host's turn", lambda: (short(SOLO_RESEARCHER), "solo-hold") in provider.brain.done, losing=True)
     resume(RESEARCHER)
@@ -917,7 +924,7 @@ def run():
     global CLAUDE
     CLAUDE = agent(FOREMAN)["choice"]["model"]
     for act in (trusting, talking, claude_logins, claude_accounts, failing, codex, lambda: reloaded(good), chosen,
-                codex_logins, apart, whole, alone, lambda: overlapping(good), ended, holding, left):
+                codex_logins, apart, whole, alone, lambda: overlapping(good), ended, lambda: holding(good), left):
         try:
             act()
         except Exception as e:
