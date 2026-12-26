@@ -116,15 +116,16 @@ After a failure `provider.json` in the folder that stays holds all requests.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `74e295ce` passed both ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
+**On a disposable host** the script of commit `9061dcf6` passed both ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 135 passed, none failed, none skipped, and all 71 turns ran in containers.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 135 passed, none failed, none skipped, and all 70 turns ran in containers.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
-- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 104 passed, none failed, none skipped, and all 79 turns of the card with containers ran in them.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 106 passed, none failed, none skipped, and all 79 turns of the card with containers ran in them.
   The accounts were made up and the providers were the script's own.
 
 Only documents have changed since that commit.
 
+The script of commit `74e295ce` passed both ways earlier that day, when its wait of 10 minutes had no reload in it and its time was only printed.
 The script of commit `0ea884a4` passed both ways on 2026-12-25, before one side at a time renewed Codex's login and before the masks lasted.
 The script of commit `1c45a5a7` passed both ways before that, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
 Four runs with stand-ins passed before that: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
@@ -200,6 +201,7 @@ All of this was shown on the disposable host:
   A reload and a stop each cut a usage read then, and the login file stayed as it was.
   The seat went on after a single renewal each time: by the host's turn at its next request, and by Mork once that turn was stopped.
 - After 10 minutes of such a wait the seat is held, and its ask names the seat on the host.
+  A reload that cut a usage read during the wait began the 10 minutes again.
   Once the host's turn had renewed, `resume` had it go on.
 - After an account change the running turn finishes on its first account.
   For Claude, its later readings are left out, and a refusal then ends in an ask without another run.
