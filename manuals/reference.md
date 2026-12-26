@@ -247,7 +247,8 @@ Mork checks these before each use and changes none of them:
   systemctl --user daemon-reload
   ```
 - An image with glibc 2.35 or newer and `libgcc_s`, since Mork's own build runs in it.
-  Below glibc 2.39 every `mork` command there also prints the loader's line about a weak version `GLIBC_2.39` on stderr, which changes nothing.
+  For Mork builds with a weak dependency on `GLIBC_2.39`, use glibc 2.39 or newer to avoid a loader warning on stderr.
+  Older compatible images still work, but combining that warning with stdout can make JSON output invalid.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
 The image also needs `claude` and `codex` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
@@ -258,7 +259,7 @@ Mork doesn't check it, and never turns certificate checks off; without one Codex
 A small image to start from, with the Linux programs themselves beside its Dockerfile:
 
 ```dockerfile
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -2741,7 +2742,7 @@ Example recipe for a Node project using `npm ci` (a browser download configured 
 
 ```toml
 project = "shop"
-base_image = "node:24-bookworm-slim"
+base_image = "node:24-trixie-slim"
 project_dockerfile = """
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 ENV PLAYWRIGHT_BROWSERS_PATH=/work/shop/node_modules/.browsers

@@ -9,7 +9,7 @@ MORK_BIN="${MORK_BIN:-mork}"
 REAL_CLIS="${REAL_CLIS:-}"
 DEMO_BUILDER="${DEMO_BUILDER:-}"
 # A clone needs an image with Git.
-BASE_IMAGE="${BASE_IMAGE:-node:24-bookworm$([ -n "$DEMO_BUILDER" ] || echo -slim)}"
+BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$DEMO_BUILDER" ] || echo -slim)}"
 # The commit that the scenario's repository gives the other build: the same in every run.
 OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -25,10 +25,13 @@ One script runs it on a host you can throw away, in one of three ways: a report 
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
 - `git`, `tar`, `python3` and a `bwrap` that can make a user namespace.
   Mork makes a report card's clone in one on the host.
-- A base image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`, already pulled: `docker pull node:24-bookworm-slim`.
-  That is only what the script builds on: without CLIs and without system certificates it is [no image for live agents](#an-image-for-live-agents).
-  The builder's run needs one with Git too: `docker pull node:24-bookworm`.
+- A local base image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`.
+  For the report runs, use `docker pull node:24-trixie-slim`.
+  Without CLIs and system certificates this base alone is [no image for live agents](#an-image-for-live-agents).
+  The builder's run needs Git too, so use `docker pull node:24-trixie`.
   It also runs that image's Node on the host, which needs `libstdc++6` there.
+  For both demos and live agents, use glibc 2.39 or newer to avoid a loader warning on Mork builds with a weak dependency on `GLIBC_2.39`.
+  Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
   The builder's run doesn't reload and needs the first alone.
@@ -56,7 +59,7 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
 | `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis) |
 | `DEMO_BUILDER` | unset | `1` chooses [the builder's run](#the-builders-run) |
-| `BASE_IMAGE` | `node:24-bookworm-slim`, or `node:24-bookworm` for the builder's run | The local image the stand-ins are added to |
+| `BASE_IMAGE` | `node:24-trixie-slim`, or `node:24-trixie` for the builder's run | The local image the script builds on |
 | `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
 
@@ -187,7 +190,7 @@ The script now checks the foreman's resolution in the journal.
   In each run the host ran only the four Git jobs that made the candidates.
   The commit that was checked, tested and reviewed is the one that landed and reached the backup.
 
-[The pilot's image](#the-image) was built there earlier, at commit `65dd1cd8`, with its recipe as it stands and the same two CLIs, and its two checks exited with 0.
+[The pilot's image](#the-image) was built there earlier, at commit `65dd1cd8`, from `node:24-bookworm-slim` with the same two CLIs, and its two checks exited with 0.
 The pilot's project, settings and card went from their start to the backup in the build sandbox alone, with stand-ins, without `mork init` and the `docker` commands.
 
 Six runs ended early or with failures, and each led to a fix:
@@ -402,10 +405,10 @@ Three things stay open:
 
 Beside what the reference asks of an image, one that runs agents with a real account needs a working bundle of system certificates.
 Codex trusts what that bundle holds: without one its first request ends in "workspace routing discovery failed", which doesn't name the cause.
-Debian's slim images, `node:24-bookworm-slim` among them, have no such bundle; the package `ca-certificates` brings it.
+Install `ca-certificates` to provide that bundle on Debian's slim images.
 
 ```dockerfile
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -448,7 +451,7 @@ Never turn certificate checks off instead: whoever sits between then reads the a
 ## A live trial
 
 On 2026-12-26 two separate report cards ran with live accounts, at commit `22ac27b5`, in an isolated trial: a service user of its own, rootless Docker 29.1.3, cgroup 2 with systemd, and `agents.slice` at `MemoryHigh=16G`.
-The image was the one [above](#an-image-for-live-agents), with Claude Code 2.1.354 and Codex 0.177.3.
+The [live image](#an-image-for-live-agents) used `node:24-bookworm-slim` for that trial, with Claude Code 2.1.354 and Codex 0.177.3.
 Before `ca-certificates` was added, it had no `/etc/ssl/certs/ca-certificates.crt`, and Codex's `account/read` failed with "workspace routing discovery failed".
 The offline runs had set `SSL_CERT_FILE` and so never used the system's bundle.
 
@@ -534,7 +537,7 @@ It can't be Mork's own project either.
 Put the Linux programs `claude`, `codex` and `codex-code-mode-host` beside this Dockerfile:
 
 ```dockerfile
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
@@ -582,13 +585,20 @@ cat > tools/checks.js <<'END'
 // Mork adds `--base <commit> --json <report>`. The exit code and the report's status must agree.
 const { execFileSync, spawnSync } = require('node:child_process')
 const { writeFileSync } = require('node:fs')
+const args = process.argv.slice(2)
+const jsonIndex = args.indexOf('--json')
+const report = jsonIndex === -1 ? undefined : args[jsonIndex + 1]
+if (!report || report.startsWith('-')) {
+  console.error('Usage: node tools/checks.js [--base <commit>] --json <report>')
+  process.exit(2)
+}
 const files = execFileSync('git', ['ls-files', '*.js'], { encoding: 'utf8' }).split('\n').filter(Boolean)
 const findings = files
   .map((file) => ({ file, run: spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' }) }))
   .filter(({ run }) => run.status !== 0)
   .map(({ file, run }) => ({ file, line: 1, summary: "It doesn't parse", proof: run.stderr }))
 const status = findings.length ? 1 : 0
-writeFileSync(process.argv[process.argv.indexOf('--json') + 1], JSON.stringify({ status, findings }))
+writeFileSync(report, JSON.stringify({ status, findings }))
 process.exit(status)
 END
 git add -A && git commit -m 'Start'
