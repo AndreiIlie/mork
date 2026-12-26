@@ -2606,9 +2606,12 @@ Lists a project's notes, newest first.
 Any sender may read them.
 Answers `{"notes": {"project", "notes": [<note>]}}`, each note `{"id", "project", "card", "seat", "time", "kind", ...}`, time in milliseconds since the epoch, `card` and `seat` null where none filed it, and by `kind`: `feedback` (filed with `notes.add`, or by the engine from a seat's closing turn, with its seat), `lesson` (filed with `notes.add`) and `survey` carry `text` (`survey`, an answer of the sampled survey kept from before the closing turn replaced it, also `from`, its seat's role and card); `smell` carries `file`, `line`, `what` and `why`; `proposal` carries `title`, `text` and `files`, an array of paths.
 The engine files a `handoff` note when it saves at least one regular file as it removes a clone, a builder's container or a sandbox.
-The note gives the card's `run`, the folder `dir` in the project's records, the saved `files` (each `{"path", "bytes"}` relative to `dir`) and `skipped`, the paths left out because they were links or anything other than folders or regular files.
+The note gives the card's `run`, the folder `dir` in the project's records and the saved `files`, each `{"path", "bytes"}` with its path relative to `dir`.
+The `skipped` list names links and anything else that was neither a folder nor a regular file.
 Besides files from `.git/mork/handoff/`, a full card's builder in a container leaves `container/commits.bundle` for commits Mork hasn't taken and `container/changes.patch` for uncommitted changes.
-Either file alone earns a note, even with no handoff folder. If the handoff already uses `container`, the two files go under `container.mork/`. A sandbox uses `sandbox/` or `sandbox.mork/` in the same way.
+Either file alone produces a note, even with no handoff folder.
+If the handoff already uses `container`, Mork saves these files under `container.mork/`.
+A sandbox uses `sandbox/` or `sandbox.mork/` in the same way.
 A review card's handoff holds what its foreman left through every round; a review whose seats run in containers leaves none.
 A note whose project nothing accounted for is listed under Mork project when `[mork] project` is configured, and under no project when it is unset.
 An unknown project is refused.
