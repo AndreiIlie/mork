@@ -36,8 +36,16 @@ pub enum ActionWhat {
     TakeJoin { card: CardId, head: Sha, tip: Sha, job: crate::ids::JobId },
     /// Push a card's branch, never forced.
     Push { card: CardId, branch: String, commit: Sha },
-    /// Push the local base's current tip to its backup; `landed` identifies the triggering landing.
-    BackupPush { project: crate::ProjectId, base: String, remote: String, landed: Sha },
+    /// Push the local base's current tip to its backup; `landed` identifies the triggering landing, and `quiet` keeps
+    /// the checkout's hooks off, whatever the project's settings say by the time it runs.
+    BackupPush {
+        project: crate::ProjectId,
+        base: String,
+        remote: String,
+        landed: Sha,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
+    },
     /// Open the card's PR in the operator's name (fac-98), or, the card having one (`pr`), give that exact
     /// PR this title and description, none for a card with no ticket (fac-111, fac-290).
     OpenPr {
@@ -260,7 +268,7 @@ impl ActionWhat {
             Self::Take { card, head, .. } => format!("take:{card}:{}", short(head)),
             Self::TakeJoin { card, head, tip, .. } => format!("take-join:{card}:{}:{}", short(head), short(tip)),
             Self::Push { card, branch, commit } => format!("push:{card}:{branch}:{}", short(commit)),
-            Self::BackupPush { project, base, remote, landed } => {
+            Self::BackupPush { project, base, remote, landed, .. } => {
                 format!("backup-push:{project}:{base}:{remote}:{}", short(landed))
             }
             Self::OpenPr { card, project, branch, .. } => format!("open-pr:{project}:{branch}:{card}"),

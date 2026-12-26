@@ -10,6 +10,7 @@ use mork_types::work::{CheckRun, CloneStatus, Purpose, Taken};
 use mork_types::{CardId, JobId};
 use serde_json::Value;
 
+use crate::container::runs;
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
 use crate::messages::requests::{ask_agent, primary, tell_agent};
@@ -297,13 +298,17 @@ fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {
     super::fixes::send_back(p, card, &words);
 }
 
-/// The checks passed on the card's head, with their folder at the commit it is now (4.7.7, R13);
-/// none to pass with no checks.
+/// The checks passed on the card's head, with their folder at the commit it is now (4.7.7, R13), or a container card's
+/// in the image and with the command they would run with now; none to pass with no checks.
 pub fn checks_stand(p: &Poster<'_>, card: &Card, ctx: Ctx<'_>) -> bool {
     if !has_checks(card, ctx) {
         return true;
     }
     let Some((head, then)) = &card.gates.checked else { return false };
+    if crate::container::clones::owns(card) {
+        let now = runs::supplies(p.state, card, ctx.config);
+        return card.head.as_ref() == Some(head) && now.as_ref() == Some(then);
+    }
     let now = p.state.world.checks_folders.get(&card.project);
     card.head.as_ref() == Some(head) && now.is_none_or(|now| now == then)
 }
@@ -311,9 +316,6 @@ pub fn checks_stand(p: &Poster<'_>, card: &Card, ctx: Ctx<'_>) -> bool {
 /// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652).
 pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let Some(head) = card.head.clone() else { return };
-    if crate::container::clones::owns(&card) {
-        return unverified(p, card, &head);
-    }
     card.gates.checks_waiting = None;
     if !has_checks(&card, ctx) {
         return passed(p, card, ctx);
@@ -329,21 +331,6 @@ pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
         return;
     }
     crate::queue::leases::start_job(p, Purpose::Check { card: id, head, fork }, ctx);
-}
-
-// A container card stops here: its checks, install and suite run nowhere yet, and never on the host.
-fn unverified(p: &mut Poster<'_>, mut card: Card, head: &mork_types::Sha) {
-    let id = card.id.clone();
-    card.gates.checks_waiting = Some(head.clone());
-    p.put_card(card);
-    asks::close(p, id.as_str(), &[AskKind::Checks]);
-    let text = format!(
-        "{id}'s commit {} is captured, but this build of Mork can't verify a card whose seats run in containers yet: no \
-         install, check or suite of it ran, in its container or on the host. The card waits here; `resume {id}` says \
-         this again.",
-        head.short()
-    );
-    asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));
 }
 
 /// Why a checks run can't be trusted (4.7.5), or its findings' count.
@@ -403,6 +390,15 @@ pub(crate) fn secret_found(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose
     }
 }
 
+/// Keeps what the head's passed checks are credited to, and their report with the base they ran against.
+pub(crate) fn keep_pass(card: &mut Card, run: &CheckRun, base: &Sha) {
+    card.gates.checked = Some((run.head.clone(), run.folder_commit.clone()));
+    card.checks_output = run.report.clone().map(|mut report| {
+        report["base"] = serde_json::json!(base);
+        report.to_string()
+    });
+}
+
 /// A checks run ended (4.7.3–4.7.6).
 pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha, ctx: Ctx<'_>) {
     // Stale: the new head is checked instead.
@@ -411,24 +407,29 @@ pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha
     }
     card.gates.checking = None;
     let id = card.id.clone();
-    match verdict(&run) {
+    let found = verdict(&run);
+    runs::checked(p, &card, &run, &found);
+    if let Some(why) = &run.void {
+        return super::fixes::send_back(p, card, &runs::void_words("the checks", why));
+    }
+    let tied = runs::checks_tied(&card, &run);
+    match found {
         Ok(0) => {
-            card.gates.checked = Some((run.head.clone(), run.folder_commit.clone()));
-            card.checks_output = run.report.map(|mut report| {
-                report["base"] = serde_json::json!(fork);
-                report.to_string()
-            });
+            keep_pass(&mut card, &run, fork);
             passed(p, card, ctx);
         }
         Ok(n) => {
             p.put_card(card.clone());
-            let text = format!("Fix the checks' findings below ({n})\n\n{}", super::fixes::findings_text(&run));
-            super::fixes::send_back(p, card, &text);
+            let tied = tied.map(|t| format!("\n\nThey ran in your container: {t}.")).unwrap_or_default();
+            let found = super::fixes::findings_text(&run);
+            super::fixes::send_back(p, card, &format!("Fix the checks' findings below ({n})\n\n{found}{tied}"));
         }
         Err(why) => {
             card.gates.checks_waiting = Some(run.head.clone());
             p.put_card(card);
-            let text = format!("the checks on {} can't be trusted: {why}; /resume runs them again", run.head.short());
+            let tied = tied.map(|t| format!(". They ran in the builder's container: {t}")).unwrap_or_default();
+            let at = run.head.short();
+            let text = format!("the checks on {at} can't be trusted: {why}; /resume runs them again{tied}");
             asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));
         }
     }

@@ -12,7 +12,8 @@ use mork_types::work::{ActionFailure, Taken};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
-use crate::git::{self, checkout, import, mirror};
+use crate::git::checkout::{self, Checkout};
+use crate::git::{self, import, mirror};
 use crate::jobs::container_work::OUT_REF;
 use crate::paths::Home;
 use crate::secrets::Secrets;
@@ -86,6 +87,11 @@ impl Call {
         secrets
     }
 
+    /// Whether the action's card runs its seats in containers, whatever its project's settings say now.
+    pub fn contained(&self) -> bool {
+        self.card.as_ref().is_some_and(|k| k.contained)
+    }
+
     pub fn door_redactor(&self) -> crate::door::redact::Redactor {
         crate::door::redactor(&self.home, &self.secrets())
     }
@@ -146,11 +152,13 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
         ActionWhat::MoveBase { card, project, base, target, .. } => {
             let p = c.project(project)?;
             let m = c.mirror(project)?;
-            checkout::move_base(&c.home, Path::new(&p.repo), &m, card.as_str(), base, target.as_str()).map_err(failed)
+            let to = Checkout::open(&c.home, &p, c.contained()).map_err(failed)?;
+            checkout::move_base(&to, &m, card.as_str(), base, target.as_str()).map_err(failed)
         }
-        ActionWhat::BackupPush { project, base, remote, .. } => {
+        ActionWhat::BackupPush { project, base, remote, quiet, .. } => {
             let p = c.project(project)?;
-            checkout::push_backup(&c.home, Path::new(&p.repo), base, remote).map_err(failed)
+            let from = Checkout::open(&c.home, &p, *quiet).map_err(failed)?;
+            checkout::push_backup(&from, base, remote).map_err(failed)
         }
         ActionWhat::RemoveClone { card, run, keep_proofs } => {
             let dir = c.home.clones().join(card.as_str());

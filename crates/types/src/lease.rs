@@ -33,4 +33,7 @@ pub struct Pass {
     pub project: crate::ProjectId,
     pub tree: String,
     pub command: Vec<String>,
+    /// The ID of the image whose container it ran in; none for a run on the host, which never stands in for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }

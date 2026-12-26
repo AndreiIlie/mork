@@ -108,9 +108,10 @@ pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> 
 
 fn checkout(dir: &Path) -> Result<Value, WorkError> {
     let tracked = porcelain(dir, "--untracked-files=no")?.is_empty();
-    let all = porcelain(dir, "--untracked-files=all")?.is_empty();
+    let dirty = porcelain(dir, "--untracked-files=all")?;
     let tree = git(dir, &["rev-parse", "HEAD^{tree}"]).ok();
-    Ok(json!({"head": head(dir), "tree": tree, "tracked_clean": tracked, "clean": all}))
+    let named: Vec<&String> = dirty.iter().take(20).collect();
+    Ok(json!({"head": head(dir), "tree": tree, "tracked_clean": tracked, "clean": dirty.is_empty(), "dirty": named}))
 }
 
 // Its whole output goes to `io/suite.out`; the result keeps its tail, as a review card's suite's.
@@ -179,10 +180,7 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
         if let Some(k) = checks {
             let json_out = io.join("final-checks.json").display().to_string();
             let (code, words) = sh(dir, &k.command, &["--base", &k.base, "--json", &json_out]);
-            checks_exit = Some(code);
-            if code == 1 {
-                checks_output = words;
-            }
+            (checks_exit, checks_output) = (Some(code), words);
         }
         if let Some(t) = test {
             (exit, output) = suite(dir, io, t)?;

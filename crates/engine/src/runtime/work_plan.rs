@@ -52,7 +52,8 @@ impl Worktree {
         if let Some(within) = &self.contained {
             return self.plan_contained(within, purpose, exports);
         }
-        if mork_core::container::clones::owns(&self.card) {
+        // Git alone makes its candidate, from commits in Mork's own repository.
+        if mork_core::container::clones::owns(&self.card) && !matches!(purpose, Purpose::Candidate { .. }) {
             return Err("nothing of a container card runs on the host".into());
         }
         match purpose {

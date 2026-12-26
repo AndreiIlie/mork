@@ -70,6 +70,12 @@ fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Resu
     if argv[0] == BINARY {
         return Ok(ran(dir, &Start { argv, named, login: None, codex_home: None, work: true })?.0);
     }
+    // From here on the clone's files are its seat's: no install of Mork's puts them back any more.
+    if let Err(e) = std::fs::remove_file(crate::jobs::container_work::UNUSED)
+        && !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+    {
+        return Ok(refused(format!("its clone couldn't be handed to it: {e}")));
+    }
     if argv[0] != Cli::Codex.as_str() {
         return claude(dir, job, named, argv);
     }

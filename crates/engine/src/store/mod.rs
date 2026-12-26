@@ -459,7 +459,10 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::PutLease(l) => put_entity(tx, "lease", &l.id, &serde_json::to_string(l)?)?,
         Change::RemoveLease { id } => drop_entity(tx, "lease", id.as_str())?,
         Change::AddPass(p) => {
-            let id = format!("{}@{}@{}", p.project, p.tree, p.command.join(" "));
+            let mut id = format!("{}@{}@{}", p.project, p.tree, p.command.join(" "));
+            if let Some(image) = &p.image {
+                id = format!("{id}@{image}");
+            }
             put_entity(tx, "pass", &id, &serde_json::to_string(p)?)?;
         }
         Change::PutLookback(_) | Change::PutLandings { .. } | Change::PutBaseline(_) => lookback::write(tx, c)?,

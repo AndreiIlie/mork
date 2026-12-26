@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use mork_core::container::runs as contained;
 use mork_core::decide::JobEnd;
+use mork_core::lifecycle::gates::report_verdict;
 use mork_core::queue::failing;
 use mork_core::queue::suite_log;
 use mork_types::config::ProjectConfig as Project;
@@ -16,8 +18,12 @@ use serde_json::Value;
 use super::Engine;
 use super::work::{Plan, finished, json_of, plan};
 use super::work_end::read_report;
+use super::work_plan::Worktree;
+use crate::git::mirror;
+use crate::jobs::container_work::{ORDER, Order as Handed, REPORT, Work};
 use crate::jobs::runner::{CargoInputs, FinalChecks};
 use crate::jobs::work::Order;
+use crate::secrets::Secrets;
 
 // A train's run of `project` in its candidate's clone `dir`.
 fn train_plan(
@@ -75,12 +81,111 @@ fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<Final
         after: checkout("after")?,
         checks,
         ran: j["ran"].as_bool() == Some(true),
-        exit: j["exit"].as_i64().and_then(|c| i32::try_from(c).ok()),
+        exit: exit_of(&j["exit"]),
         output: j["output"].as_str().unwrap_or("").to_owned(),
         install: serde_json::from_value(j["install"].clone()).map_err(|e| format!("install: {e}"))?,
         failing: None,
         logs: BTreeMap::new(),
+        image: None,
     })
+}
+
+/// What a run in a container is judged by, beside the files it brought out.
+pub(super) struct Judge {
+    pub job: String,
+    /// The ID of the image its container was made from.
+    pub image: String,
+    pub secrets: Secrets,
+}
+
+fn exit_of(v: &Value) -> Option<i32> {
+    v.as_i64().and_then(|c| i32::try_from(c).ok())
+}
+
+impl Worktree {
+    /// The end of the checks or the suite that ran in the builder's container. Nothing of the host's checks folder is
+    /// read: the image, the captured commit and the command supplied them.
+    pub(super) fn ran_in_container(
+        &self,
+        purpose: &Purpose,
+        j: &Value,
+        io: &Path,
+        by: &Judge,
+    ) -> Result<JobEnd, String> {
+        let handed = crate::files::read_json::<Handed>(&io.join(ORDER)).ok().flatten();
+        let Some(Work::Run(Order::Final { checks: ran, .. })) = handed.map(|h| h.work) else {
+            return Err("the order it ran by is gone".into());
+        };
+        let command = ran.map(|k| k.command).unwrap_or_default();
+        let (head, checks) = match purpose {
+            Purpose::Check { head, .. } => (head, true),
+            // An install that failed first left them unrun.
+            Purpose::TrainRun { commit, checks, .. } => (commit, *checks && j["install"].is_null()),
+            _ => return Err("not a run in a container".into()),
+        };
+        let mut run = run_result(head, j, None)?;
+        run.checks = checks.then(|| self.checks_in_container(&run, &command, j, io, by)).transpose()?;
+        if let (Purpose::Check { .. }, Some(checks)) = (purpose, &run.checks) {
+            return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
+        }
+        run.image = Some(by.image.clone());
+        if tell_failure(&mut run, io) {
+            run.logs = BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))]);
+        }
+        Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
+    }
+
+    fn checks_in_container(
+        &self,
+        run: &FinalRun,
+        command: &str,
+        j: &Value,
+        io: &Path,
+        by: &Judge,
+    ) -> Result<CheckRun, String> {
+        let report = read_report(io, REPORT);
+        let places: Vec<(&str, i64)> = findings(report.as_ref());
+        let m = mirror::ensure(&self.home, &self.card.project)?;
+        let located = super::locate::in_commit(&self.home, &m, run.head.as_str(), &places);
+        let exit = exit_of(&j["checks_exit"]);
+        // Whatever kept them from a report is in the last lines they printed.
+        let words = j["checks_output"].as_str().unwrap_or_default().trim();
+        let failed = report_verdict(exit, report.as_ref(), &located).is_err() && !words.is_empty();
+        Ok(CheckRun {
+            head: run.head.clone(),
+            exit,
+            failure_output: failed.then(|| by.secrets.mask(words)),
+            folder_commit: contained::supplied(&by.image, command),
+            folder_dirty: false,
+            folder_moved: false,
+            located,
+            report,
+            void: contained::void(&run.before, &run.after, &run.head),
+        })
+    }
+}
+
+// Each finding's file and line, as the report names them.
+fn findings(report: Option<&Value>) -> Vec<(&str, i64)> {
+    let list = report.and_then(|r| r.get("findings")).and_then(Value::as_array);
+    list.into_iter().flatten().map(|f| (f["file"].as_str().unwrap_or(""), f["line"].as_i64().unwrap_or(0))).collect()
+}
+
+// A failed install's or suite's words, with where its whole log is kept on the host; true when one failed.
+fn tell_failure(run: &mut FinalRun, io: &Path) -> bool {
+    let log = io.join("suite.out").display().to_string();
+    if let Some(install) = run.install.as_mut() {
+        install.output = suite_log::told(&install.output, &log, None);
+        return true;
+    }
+    if !run.ran || run.exit == Some(0) {
+        return false;
+    }
+    // Its failing tests lead, read from the whole output the tail cut them from (fac-144).
+    let failing = suite_failures(io);
+    run.output = suite_log::told(&run.output, &log, failing.as_deref());
+    run.failing = failing;
+    true
 }
 
 impl Engine {
@@ -115,24 +220,15 @@ impl Engine {
         let Purpose::TrainRun { card, commit, clone, .. } = purpose else { return Err("not a train's run".into()) };
         let j = read_report(io, "final.json").ok_or("it wrote no final.json")?;
         let dir = self.train_dir(card, *clone);
-        let checks = j["checks_exit"].as_i64().and_then(|c| i32::try_from(c).ok()).map(|code| {
+        let checks = exit_of(&j["checks_exit"]).map(|code| {
             let report = read_report(io, "final-checks.json");
             let mut run = self.final_checks(card, commit, &dir, code, report, started);
             self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
             run
         });
         let mut run = run_result(commit, &j, checks)?;
-        let log = io.join("suite.out").display().to_string();
-        if let Some(install) = run.install.as_mut() {
-            install.output = suite_log::told(&install.output, &log, None);
-        } else if run.ran && run.exit != Some(0) {
-            // Its failing tests lead, read from the whole output the tail cut them from (fac-144).
-            let failing = suite_failures(io);
-            run.output = suite_log::told(&run.output, &log, failing.as_deref());
-            run.failing = failing;
-        }
         // Its log's copies (fac-164).
-        if run.install.is_some() || run.ran && run.exit != Some(0) {
+        if tell_failure(&mut run, io) {
             run.logs = self.suite_logs(&self.card(card)?, io, job);
         }
         Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
@@ -149,17 +245,8 @@ impl Engine {
         report: Option<Value>,
         started: Option<&str>,
     ) -> CheckRun {
-        let located = report
-            .as_ref()
-            .and_then(|r| r.get("findings").and_then(Value::as_array))
-            .map(|fs| {
-                let at = |f: &Value| {
-                    let file = f.get("file").and_then(Value::as_str).unwrap_or("");
-                    super::locate::locate(clone, file, f.get("line").and_then(Value::as_i64).unwrap_or(0))
-                };
-                fs.iter().map(at).collect()
-            })
-            .unwrap_or_default();
+        let places = findings(report.as_ref());
+        let located = places.into_iter().map(|(file, line)| super::locate::locate(clone, file, line)).collect();
         let (now, folder_dirty) = self.checks_folder(card);
         let folder_commit = started.map_or_else(|| now.clone(), str::to_owned);
         CheckRun {
@@ -171,6 +258,7 @@ impl Engine {
             folder_commit,
             folder_dirty,
             located,
+            void: None,
         }
     }
 
@@ -187,7 +275,7 @@ impl Engine {
         if !dirty {
             return None;
         }
-        let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false };
+        let none = Checkout { head: None, tree: None, tracked_clean: false, clean: false, dirty: Vec::new() };
         let checks = CheckRun {
             head: head.clone(),
             exit: None,
@@ -197,6 +285,7 @@ impl Engine {
             folder_dirty: true,
             located: Vec::new(),
             folder_moved: false,
+            void: None,
         };
         let run = FinalRun {
             head: head.clone(),
@@ -209,6 +298,7 @@ impl Engine {
             install: None,
             failing: None,
             logs: BTreeMap::new(),
+            image: None,
         };
         Some(finished(serde_json::to_value(run).unwrap_or_default()))
     }

@@ -28,7 +28,7 @@ A `stance` row records each set or clear: the pool's key in `pool`, the new `sta
 A board run's `card.start` records its `run`, `mode` and optional `fixes` with the earlier card and run number.
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
-`suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite.
+`suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite. One that ran in a container also has its `image`'s ID and its `command`.
 Older rows may also hold `phases` and `walled_only`, which said which of the retired walled and host runs of Mork's own suite the result covered.
 `install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed, sending a full card back to its builder or failing a review entry's verification; that run writes no `suite.result` row.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
@@ -66,6 +66,7 @@ A card started in a project with `[projects.<name>.container]` has these rows, e
 `container.failed` holds the seat, with why in `words`; `gone` is true when Docker no longer has the container, or has another of that name.
 `container.away` says a running turn can't be followed, with why in `words`: once each time, after Docker brought nothing of it for 30 seconds or more. The turn stays unsettled.
 `container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it.
+`checks.result` says how a full card's checks ended in its builder's container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `untrusted`, or `void` when the clone wasn't that commit alone before or after them.
 `checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, or whose Codex has no ChatGPT sign-in, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with.

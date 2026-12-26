@@ -441,7 +441,7 @@ fn runs_of(w: &Purpose, card: &CardId) -> bool {
     matches!(w, Purpose::Check { card: c, .. } | Purpose::TrainRun { card: c, .. } if c == card)
 }
 
-pub(super) fn release_job_lease(p: &mut Poster<'_>, card: &CardId) -> bool {
+pub(crate) fn release_job_lease(p: &mut Poster<'_>, card: &CardId) -> bool {
     let id = engine_lease(card);
     let of_card = |w: &Purpose| runs_of(w, card);
     if !live(p).contains_key(&id) || running(p, of_card) || owed(p, of_card) {

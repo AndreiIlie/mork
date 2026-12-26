@@ -141,8 +141,10 @@ impl Engine {
             Ok(work) => work,
             Err(why) => return self.work_refused(purpose, &why, crate::clock::now_ms()),
         };
+        // A container's run is planned below: planning it here would read the host's checks folder.
+        let host = work.contained.is_none();
         let check = checks_range(purpose)
-            .map(|(base, head)| (base.clone(), head.clone(), self.ctx.clone(), self.plan_work(purpose)));
+            .map(|(base, head)| (base.clone(), head.clone(), self.ctx.clone(), host.then(|| self.plan_work(purpose))));
         let pending = Preparation { purpose: purpose.clone(), run: work.card.run, cancelled: false };
         self.pipe.work.preparing.insert(purpose.key(), pending);
         let lock = self.pipe.locks.of(&work.card.project);
@@ -151,14 +153,17 @@ impl Engine {
         std::thread::spawn(move || {
             let _held = lock.lock();
             let mut exports = Vec::new();
+            let mut prepare = || work.prepare(&purpose, &mut exports).map_err(PreparationError::Failed);
             let result = match check {
-                Some((base, head, ctx, plan)) => plan.map_err(PreparationError::Failed).and_then(|plan| {
-                    if work.project.checks.is_some() {
-                        scan(&ctx, &keys, &work.card.project, &base, &head)?;
-                    }
-                    Ok(plan)
-                }),
-                None => work.prepare(&purpose, &mut exports).map_err(PreparationError::Failed),
+                Some((base, head, ctx, plan)) => {
+                    plan.map_or_else(&mut prepare, |plan| plan.map_err(PreparationError::Failed)).and_then(|plan| {
+                        if work.project.checks.is_some() {
+                            scan(&ctx, &keys, &work.card.project, &base, &head)?;
+                        }
+                        Ok(plan)
+                    })
+                }
+                None => prepare(),
             };
             let _ = tx.send(Input::WorkPrepared(Box::new(Prepared { purpose, result, exports })));
         });
@@ -182,7 +187,7 @@ impl Engine {
         let now = crate::clock::now_ms();
         match result {
             // Planned again once any snapshot it waits for is there (fac-986).
-            Ok(_) if checks_range(&purpose).is_some() => {
+            Ok(plan) if plan.container.is_none() && checks_range(&purpose).is_some() => {
                 self.pipe.work.scanned.insert(purpose.key());
                 self.start_work(&purpose);
             }

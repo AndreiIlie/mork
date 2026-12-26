@@ -89,7 +89,7 @@ pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     // A stop can cancel the wake before the foreman has read its children's reports (fac-528).
     let mut p = Poster::for_ctx(state, ctx);
     p.put_agent(a.clone());
-    crate::container::resumed(&mut p, &a);
+    crate::container::resumed(&mut p, &a, ctx);
     // Left open, it would swallow the next loss: an open ask isn't raised twice in the same words.
     crate::messages::asks::close_of_agent(&mut p, key, &[AskKind::Cut]);
     p.finish(&mut d);

@@ -10,6 +10,7 @@ use mork_types::state::{Agent, AgentStatus, Job, Settlement};
 use serde_json::{Value, json};
 
 use super::{clones, of_seat, put};
+use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
 use crate::post::Poster;
@@ -103,14 +104,14 @@ pub(crate) fn started(p: &mut Poster<'_>) {
 }
 
 /// `resume` frees the seat of a container gone from Docker: its asks are answered, and its next turn gets a new one.
-pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent) {
+pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent, ctx: Ctx<'_>) {
     let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone && !in_use(p.state, c)).cloned() else {
         return;
     };
     asks::close_of_agent(p, &a.key, &[AskKind::Error, AskKind::Cut]);
     let card = c.card.clone();
     remove(p, c);
-    clones::replaced(p, a, &card);
+    clones::replaced(p, a, &card, ctx);
 }
 
 fn in_use(state: &State, c: &Container) -> bool {

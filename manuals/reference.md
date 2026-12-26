@@ -85,6 +85,7 @@ In `mork.toml`, `backup = "origin"` in a `[projects.<name>.forge]` table with `k
 After each local landing the engine pushes the current `refs/heads/<base>` to the same branch on that remote, never forced.
 The local base stays the base of record; no PR, API or token is used.
 Without `backup`, or on a hosted project, nothing changes.
+In a project with a `container` section the push runs with the checkout's hooks off.
 
 The push uses SSH's BatchMode and a two-minute time limit under the project's outward-action lock, so its next landing may wait for that attempt.
 Failure leaves the card done and the queue free once the attempt ends, with a held action and a red ask carrying git's words; `action.retry` runs it again.
@@ -219,11 +220,13 @@ Mork never pulls one.
 A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
-Report cards, and full cards up to the end of their last deliverable.
-A full card is planned and built in its containers, and Mork takes its builder's commits.
-Its `install`, checks, suite, review and landing don't run there yet: after its last `built` a red ask says that nothing was checked, and the card waits.
+Report cards, and full cards up to their review.
+A full card is planned and built in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
+No review of it runs yet: once its checks and suite have passed, a red ask says so, and the card waits.
 `resume` of the card says so again, and `close` ends it.
 A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, in Mork's own project, and for a visual card or one whose last run was visual.
+It is refused too when the project's `checks.folder` is neither its `repo` nor a folder in it, or when `checks.command` names one of them by its path in `mork.toml`: no container has those folders, so move the checks into the project or its image and set `checks.folder` to the project's `repo`.
+And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `preview`, `demo` and `visual` are refused for one that runs.
 `review`, `review.merge`, `review.branch`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
 No seat of a container card runs on the host instead, and nothing of a full one does, even if the section is removed while the card lives.
@@ -299,6 +302,43 @@ Before each turn a full card's seat is handed two read-only folders beside its l
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Links and special files aren't copied, and the prompt names what was left out.
+
+**A full card's install, checks and suite.**
+Mork runs them in the builder's container and clone, never on the host, as its other work there.
+The project's `install` runs once the clone is made and before the builder's first turn, again in a container that replaces a lost one, and again before each suite.
+It may change only what the repository ignores: one that moves the commit, or leaves any other file changed or new, fails and names the paths.
+An install that fails at the start holds the card behind a red ask until `resume`.
+In a replaced container the builder's turns go on beside that ask, since only the builder can repair an install that its own commit broke.
+Mork installs nothing in the other seats' clones.
+
+After the last `built` the checks run on the commit Mork took, then the install and the whole suite.
+They wait for the builder's running turn, and its turns wait for them.
+Mork reads HEAD and `git status` before and after each run.
+A commit that moved, or a path that isn't clean, new files included, voids the result, and the card goes back to its builder with the paths named: the project must ignore what its tools write.
+
+Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
+The checks stand only while all three stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
+The host's checks folder isn't read for such a card, and no dependency snapshot is used.
+Checks that write no valid report leave the card behind a red ask with the command's last lines, and so do settings that no container can run them under any more.
+`resume` tries again: they are never skipped and never run on the host.
+A failed suite's whole log is copied to `.git/mork/suite-logs/` in the builder's clone, and the window shows no live counts for it.
+
+Mork never merges a newer base into such a card: its builder gets a join, and the new commit is checked and tested from the start.
+A container lost during a run raises its seat's red ask alone.
+`resume` makes the container, the clone and the install again, and then runs again what was lost.
+A run cut short otherwise, as when the machine goes down, isn't tried again by itself: a red ask says why, and `resume` runs it again.
+
+These runs catch mistakes, not malice: a builder can change a tool or fake a result in its own container.
+A process that a suite leaves in a process group of its own goes on after it.
+
+**Git in the operator's checkout.**
+In a project with this section, and for a container card that outlives it, Mork runs Git in the checkout at `repo` with its hooks and its file-system monitor off: a landing's fetch and merge, the backup push after it, their retries and the look after a crash.
+A hook there can be a file that a landed commit brought, or a manager that runs what tracked files say.
+The operator's own hooks there don't run for these steps either, so a project whose backup needs one, as Git LFS does, doesn't fit.
+The backup remote's own hooks still run, and projects without the section keep theirs.
+These steps are held like any failed landing or backup while the checkout's Git config is read from or includes a file of its work tree, there already or not, or while the repository's own config names a filter command.
+Filter commands of the user's global Git config are allowed.
+Any other command that the Git config takes from the work tree isn't detected.
 
 **What it reaches.**
 Every process in the container, a script between turns included, reaches the internet, the host's private network and the services the host offers on its address there.
@@ -386,6 +426,7 @@ A turn whose end nobody recorded is lost, as when its container stopped or was r
 The ask closes at that `resume`.
 In a new container the seat begins a new session.
 A full card's builder gets a clone at the last commit Mork took, and is told that what it did since then went with the old container.
+Once its last `built` was taken it is told nothing, and Mork runs again what was lost.
 
 **How it reaches Mork.**
 In a container, `mork ctl` and `mork manual` go through the one socket in `/run/mork` to its Mini-Mork, which passes them to Mork with the text of any file they name.

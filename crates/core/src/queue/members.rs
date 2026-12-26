@@ -78,7 +78,9 @@ pub fn enter(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     p.put_card(c.clone());
     p.journal("merge.queued", Some(id.as_str()), json!({}));
     maintain(p, project.as_str(), ctx);
-    let next = if super::runs::configured_suite(&c, ctx.config).is_some() {
+    let next = if crate::container::clones::owns(&c) {
+        "its whole suite, both in its builder's container"
+    } else if super::runs::configured_suite(&c, ctx.config).is_some() {
         "its review round and its whole suite side by side"
     } else {
         "its review round"
@@ -232,7 +234,13 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
     } else {
         format!("{what} failed: {}", words.lines().next().unwrap_or(""))
     };
-    let kind = if cut { AskKind::Cut } else { AskKind::Error };
+    // Checks that no container can run any more, or that ended with no result, are checks that can't be trusted.
+    let untrusted = matches!(purpose, Purpose::TrainRun { checks: true, .. }) && crate::container::clones::owns(&c);
+    let kind = match cut {
+        true => AskKind::Cut,
+        false if untrusted => AskKind::Checks,
+        false => AskKind::Error,
+    };
     let retry = if cut { fresh_train_retry(p, &mut c, purpose) } else { None };
     hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
 }

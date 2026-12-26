@@ -93,6 +93,7 @@ impl Engine {
             folder_dirty: true,
             located: Vec::new(),
             folder_moved: false,
+            void: None,
         };
         Some(finished(serde_json::to_value(checks).unwrap_or_default()))
     }
@@ -158,9 +159,8 @@ impl Engine {
         }
         if let Some(name) = container {
             super::container_work::in_container(&mut job, name);
-        }
-        // The checks folder's commit as the run starts: the run counts for it alone (4.7.7, M3.12).
-        if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
+        } else if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
+            // The checks folder's commit as the run starts: the run counts for it alone (4.7.7, M3.12).
             job.checks_at = Some(self.checks_folder(card).0);
         }
         self.apply(&Event::JobRecorded { job: Box::new(job) });

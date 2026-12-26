@@ -27,6 +27,8 @@ pub struct Ctx<'a> {
     pub config: &'a Config,
     /// Host ports the engine could not bind on IPv4 loopback.
     pub unavailable_ports: &'a std::collections::BTreeSet<u16>,
+    /// Why no container card may start in the project of the `start` being decided, by the Git config of its checkout.
+    pub checkout_refused: Option<&'a str>,
     pub claude_accounts: &'a std::collections::BTreeMap<String, mork_types::usage::ClaudeAccountStatus>,
     pub vibe_status: &'a mork_types::usage::VibePoolStatus,
     pub reservation_costs: Option<&'a mork_types::routing::Costs>,

@@ -86,6 +86,10 @@ pub(crate) fn unrun(p: &mut Poster<'_>, purpose: &Purpose, words: &str) {
     if !matches!(purpose, Purpose::SeatClone { .. }) {
         let card = purpose.card().and_then(|c| p.card(c));
         failed(p, card, purpose, words);
+        // It ends no job, so nothing else frees the slot it was given.
+        if let (Purpose::Check { .. } | Purpose::TrainRun { .. }, Some(card)) = (purpose, purpose.card()) {
+            crate::queue::leases::release_job_lease(p, card);
+        }
     }
 }
 
@@ -196,13 +200,16 @@ fn finished(
             clones::started_at(p, &mut card, at);
             crate::lifecycle::start::cloned(p, card, v, ctx);
         }
-        Purpose::SeatClone { agent, at, .. } => clones::made(p, agent, at),
+        Purpose::SeatClone { agent, at, .. } => clones::made(p, &card, agent, at, ctx),
         Purpose::Opening { .. } => return opening_read(p, card, purpose, v),
         Purpose::Install { cloned: Some(c), .. } => {
             let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_else(|_| c.resolved.clone());
             crate::reviews::gate::ready(p, card, &Cloned { resolved, ..(**c).clone() }, true, ctx);
         }
         Purpose::Install { cloned: None, .. } if card.stage != Stage::Starting => {
+            if clones::owns(&card) {
+                answered(p, purpose);
+            }
             crate::sandbox::work::ready(p, card, ctx);
         }
         Purpose::Install { cloned: None, .. } => crate::lifecycle::start::made(p, card, ctx),
@@ -332,14 +339,14 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
         p.act(mork_types::action::ActionWhat::RemoveClone { card: id, run: c.run, keep_proofs: false });
         return;
     }
+    if clones::lost(p, &mut c, purpose) {
+        return p.put_card(c);
+    }
     if crate::queue::order::is_train(Some(purpose)) {
         return crate::queue::members::job_failed(p, c, purpose, words, false);
     }
     if let Purpose::SeatClone { agent, .. } = purpose {
         return clones::unmade(p, agent, words);
-    }
-    if clones::lost(p, &mut c, purpose) {
-        return p.put_card(c);
     }
     if let Purpose::Check { head, .. } = purpose {
         c.gates.checking = None;
@@ -355,6 +362,9 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
     }
     if !keeps_held_run(&c, purpose) {
         c.failed_job = Some(purpose.clone());
+    }
+    if matches!(purpose, Purpose::Install { cloned: None, .. }) {
+        clones::uninstalled(p, &mut c);
     }
     p.put_card(c);
     let text = failed_line(&what(purpose), words);

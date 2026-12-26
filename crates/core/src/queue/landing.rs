@@ -118,6 +118,7 @@ pub fn moved(p: &mut Poster<'_>, mut c: Card, target: &Sha, v: &Value, ctx: Ctx<
                 base: project.base.clone(),
                 remote: remote.clone(),
                 landed: target.clone(),
+                quiet: c.contained || project.container.is_some(),
             });
         }
         let span = after.is_none().then(|| (None, target.clone()));

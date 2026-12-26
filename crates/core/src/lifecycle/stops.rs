@@ -157,13 +157,14 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     c.paused = false;
     let waited = c.gates.checks_waiting.take();
     let rerun = c.failed_job.take().filter(|w| !crate::sandbox::work::remade(&p, &c, w));
+    let rerun = rerun.map(|w| crate::container::clones::rerun(state, &c, w));
     p.put_card(c.clone());
     crate::sandbox::work::resumed(&mut p, &c);
     for k in agents_of(&p, &cid) {
         let Some(mut a) = p.agent(&k) else { continue };
         crate::agents::seats::resumed(state, &mut a);
         p.put_agent(a.clone());
-        crate::container::resumed(&mut p, &a);
+        crate::container::resumed(&mut p, &a, ctx);
     }
     let cancelled: Vec<_> = p.all_actions().filter(|a| a.cancelled && a.what.card() == Some(&cid)).cloned().collect();
     for mut a in cancelled {
@@ -180,10 +181,14 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let landing = c.stage == Stage::Merging && c.landing.is_some();
     if let Some(purpose) = &rerun {
         crate::queue::members::retry(&mut p, &cid, purpose, ctx);
-    } else if checks_waiting && !landing {
+    }
+    // Checks in a container wait for the install that failed before them.
+    let installs = matches!(rerun, Some(Purpose::Install { .. })) && crate::container::clones::owns(&c);
+    if checks_waiting && !landing && (rerun.is_none() || installs) {
         super::gates::start_checks(&mut p, c.clone(), ctx);
     }
     if landing {
+        crate::queue::runs::resumed(&mut p, &cid, ctx);
         crate::queue::train::maintain(&mut p, c.project.as_str(), ctx);
     }
     // A review clone's failure its suite's end cleared, or its suite's held run took the place of, is made again.

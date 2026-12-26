@@ -104,9 +104,12 @@ impl Purpose {
     /// no container does.
     pub fn contained_seat(&self) -> Option<AgentKey> {
         match self {
-            Self::Clone { card, .. } | Self::Bundle { card, .. } | Self::Opening { card } => {
-                Some(AgentKey::new(format!("{card}/builder")))
-            }
+            Self::Clone { card, .. }
+            | Self::Install { card, cloned: None }
+            | Self::Bundle { card, .. }
+            | Self::Opening { card }
+            | Self::Check { card, .. }
+            | Self::TrainRun { card, .. } => Some(AgentKey::new(format!("{card}/builder"))),
             Self::SeatClone { agent, .. } => Some(agent.clone()),
             _ => None,
         }
@@ -202,14 +205,18 @@ pub struct CheckRun {
     /// The diagnostic tail for exit 1 with no reported findings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_output: Option<String>,
-    /// The checks folder's commit, and whether it had uncommitted changes.
+    /// What supplied the checks: their folder's commit, or a container's image ID and the command run in it.
     pub folder_commit: String,
+    /// Whether the checks folder had uncommitted changes.
     pub folder_dirty: bool,
     /// Each finding's place in the clone, located (4.8.2): the path read, or why not.
     pub located: Vec<Result<String, String>>,
     /// The checks folder moved while they ran (4.7.7, M3.12).
     #[serde(default)]
     pub folder_moved: bool,
+    /// Why a run in a container counts for nothing: its clone wasn't the head alone before or after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub void: Option<String>,
 }
 
 /// A train's candidate as its clone made it (fac-68): the paths its merges conflicted in; else the
@@ -244,6 +251,9 @@ pub struct Checkout {
     pub tracked_clean: bool,
     /// Nor is any file untracked, ignored ones aside.
     pub clean: bool,
+    /// The first paths that aren't clean.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dirty: Vec<String>,
 }
 
 /// The merge queue's final run (fac-10): the checkout around it, the checks' run, the suite's.
@@ -267,6 +277,9 @@ pub struct FinalRun {
     /// Its whole log copied into each card's clone its failure is told in: the copy's path, by card.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub logs: std::collections::BTreeMap<CardId, String>,
+    /// The ID of the image its container was made from; none for a run on the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// A candidate's install that failed before its checks and suite (fac-970): its exit (none when a signal

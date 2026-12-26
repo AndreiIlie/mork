@@ -12,6 +12,7 @@ use serde_json::json;
 use super::members::{hold, say};
 use super::order::{candidate, clone_of, is_train, place};
 use super::train::maintain;
+use crate::container::clones;
 use crate::decide::{Ctx, Intent};
 use crate::post::Poster;
 use crate::state::Change;
@@ -215,6 +216,11 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
     let (Some(commit), Some(tree)) = (m.commit, m.tree) else {
         return hold(p, c, purpose.clone(), AskKind::Error, "its candidate named no commit or tree");
     };
+    if clones::owns(&c) && c.head.as_ref() != Some(&commit) {
+        release(p, &c.id, k.clone);
+        rejoin(p, c, "the base moved", k.on, ctx);
+        return maintain(p, project.as_str(), ctx);
+    }
     (k.commit, k.tree, k.contents) = (Some(commit.clone()), Some(tree), m.contents);
     k.cargo = m.cargo;
     k.review_changes = m.review_changes;
@@ -228,6 +234,18 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
     p.put_card(c.clone());
     super::runs::run(p, c, k, made_on, ctx);
     maintain(p, project.as_str(), ctx);
+}
+
+/// A container card's commit lacks the base's tip: its builder merges it, since what runs in its clone is only ever a
+/// commit taken from there.
+pub(super) fn rejoin(p: &mut Poster<'_>, mut c: Card, why: &str, tip: Sha, ctx: Ctx<'_>) {
+    let base = ctx.config.projects.get(&c.project).map_or("the base", |x| x.base.as_str());
+    let head = c.head.as_ref().map_or("?", Sha::short);
+    let why = format!("{why}, and {base}'s tip {} isn't in the captured commit {head}", tip.short());
+    let text = format!("{} left verification: {why}. Its builder merges it, and the new commit is verified.", c.id);
+    say(p, &c.id, "left verification: the base moved", &text);
+    super::members::drop_landing(p, &mut c);
+    super::joins::through_foreman(p, c, &why, tip, ctx);
 }
 
 /// A card's train jobs and its clone: what the start's sweep keeps of `trains/` (fac-68).

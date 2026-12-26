@@ -281,8 +281,7 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
     }
     p.put_card(card.clone());
     let install = ctx.config.projects.get(&card.project).and_then(|pr| pr.install.clone());
-    // A container card's image brings its dependencies, and its project's `install` never runs on the host.
-    if install.is_some() && !crate::container::clones::owns(&card) {
+    if install.is_some() {
         p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone(), cloned: None } });
     } else {
         made(p, card, ctx);

@@ -1,7 +1,9 @@
 //! `mork container-work <job>`: Mork's own work in a seat's container, by the order the container was handed. Git runs on
 //! the seat's clone only there. What the work makes leaves on its output: one line of JSON, then the files it names.
 
-use std::io::{self, Write};
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{self, Read as _, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,6 +22,13 @@ pub const OUT: &str = "out.bundle";
 pub const OUT_REF: &str = "refs/mork/out";
 /// What a removed container's clone still held.
 pub const KEPT: &str = "kept.tar";
+/// The report of a run's checks, and the output of its suite or of the install that failed before it.
+pub const REPORT: &str = "final-checks.json";
+pub const LOG: &str = "suite.out";
+/// The most of that output that leaves the container: a longer one's end.
+pub const LOG_MOST: u64 = 64 << 20;
+/// In a clone: no turn has run in it yet, so its files are still Mork's to put back.
+pub const UNUSED: &str = ".git/mork/unused";
 // In a clone's `.git`: Mork made it. A clone is ordered only while its seat never used one, so such a one is made again.
 const MADE: &str = "mork/clone";
 // How often a clone may move under its reader before the reader gives up.
@@ -45,6 +54,10 @@ pub enum Work {
     Keep {
         known: Vec<String>,
     },
+    /// The project's install, whose words and exit are this program's own.
+    Install(Install),
+    /// The checks or the suite on one commit, as the merge queue runs them on the host.
+    Run(super::work::Order),
 }
 
 /// A clone made in the project's folder of the image, whose ignored files stay.
@@ -57,6 +70,14 @@ pub struct Fresh {
     pub local_base: Option<String>,
     /// The name and email address its commits are made under.
     pub author: (String, String),
+}
+
+/// The install's command, and the branch and the commit that a clone no turn has run in is put back to first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Install {
+    pub command: String,
+    pub branch: String,
+    pub at: String,
 }
 
 /// A clone's status, with its commits past `past` bundled when it is named.
@@ -80,8 +101,8 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("usage: mork container-work <job>");
         return 2;
     };
-    match done(&super::mini::handed_work(job)) {
-        Ok(()) => 0,
+    match done(job) {
+        Ok(code) => code,
         Err(e) => {
             eprintln!("{e}");
             1
@@ -89,8 +110,8 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-// A status, and the one file that leaves with it, by its name.
-type Outcome = (Value, Option<(&'static str, PathBuf)>);
+// A status, and the files that leave with it, by their names.
+type Outcome = (Value, Vec<(&'static str, PathBuf)>);
 
 // Removed with what it holds once its result has left.
 struct Scratch(PathBuf);
@@ -101,7 +122,8 @@ impl Drop for Scratch {
     }
 }
 
-fn done(handed: &Path) -> Result<(), WorkError> {
+fn done(job: &str) -> Result<i32, WorkError> {
+    let handed = super::mini::handed_work(job);
     let order: Order = files::read_json(&handed.join(ORDER))
         .map_err(io_err("the order"))?
         .ok_or_else(|| WorkError::Order("the container was handed no order".into()))?;
@@ -110,24 +132,29 @@ fn done(handed: &Path) -> Result<(), WorkError> {
     std::fs::create_dir_all(&scratch.0).map_err(io_err(scratch.0.display().to_string()))?;
     let handed = |b: &BundleIn| BundleIn { bundle: handed.join(&b.bundle).display().to_string(), ..b.clone() };
     let outcome = match &order.work {
-        Work::Clone(f) => (clone(dir, f, &handed)?, None),
+        Work::Clone(f) => (clone(dir, f, &handed)?, Vec::new()),
         Work::Give(ins) => {
             ins.iter().try_for_each(|b| fetch_in(dir, &handed(b)))?;
-            (json!({}), None)
+            (json!({}), Vec::new())
         }
         Work::Read(r) => read(dir, r, &handed, &scratch.0.join(OUT))?,
-        Work::Keep { known } => (json!({}), Some((KEPT, kept(dir, known, &scratch.0.join(KEPT))?))),
+        Work::Keep { known } => (json!({}), vec![(KEPT, kept(dir, known, &scratch.0.join(KEPT))?)]),
+        Work::Install(i) => match install(dir, i)? {
+            Ok(status) => (status, Vec::new()),
+            Err(code) => return Ok(code),
+        },
+        Work::Run(run) => ran(dir, run, job, &scratch.0)?,
     };
-    sent(outcome)
+    sent(outcome).map(|()| 0)
 }
 
-fn sent((status, file): Outcome) -> Result<(), WorkError> {
-    let opened = file.map(|(name, path)| {
-        let f = std::fs::File::open(&path)?;
+fn sent((status, files): Outcome) -> Result<(), WorkError> {
+    let opened = files.into_iter().map(|(name, path)| {
+        let f = File::open(&path)?;
         let len = f.metadata()?.len();
         Ok::<_, io::Error>((name.to_owned(), len, f))
     });
-    let opened = opened.transpose().map_err(io_err("the result"))?;
+    let opened = opened.collect::<Result<Vec<_>, _>>().map_err(io_err("the result"))?;
     let files = opened.iter().map(|(name, len, _)| (name.clone(), *len)).collect();
     let mut line = serde_json::to_vec(&Header { status, files })
         .map_err(|source| WorkError::Json { what: "the result".into(), source })?;
@@ -135,8 +162,9 @@ fn sent((status, file): Outcome) -> Result<(), WorkError> {
     let mut out = io::stdout().lock();
     let mut send = || {
         out.write_all(&line)?;
-        if let Some((_, _, f)) = &opened {
-            io::copy(&mut &*f, &mut out)?;
+        // What a suite left running may still write to its log: no more than was named leaves.
+        for (_, len, f) in &opened {
+            io::copy(&mut f.take(*len), &mut out)?;
         }
         out.flush()
     };
@@ -192,7 +220,8 @@ fn clone(dir: &Path, f: &Fresh, handed: &impl Fn(&BundleIn) -> BundleIn) -> Resu
     git(dir, &["init", "-q", "--template="])?;
     let made = dir.join(".git").join(MADE);
     let handoff = dir.join(".git/mork/handoff");
-    std::fs::create_dir_all(&handoff).and_then(|()| std::fs::write(&made, b"")).map_err(io_err("the new clone"))?;
+    let mark = || std::fs::create_dir_all(&handoff).and_then(|()| std::fs::write(dir.join(UNUSED), b""));
+    mark().and_then(|()| std::fs::write(&made, b"")).map_err(io_err("the new clone"))?;
     git(dir, &["config", "user.name", &f.author.0])?;
     git(dir, &["config", "user.email", &f.author.1])?;
     for b in f.base.iter().chain([&f.start]) {
@@ -251,12 +280,95 @@ fn read(dir: &Path, r: &Read, handed: &impl Fn(&BundleIn) -> BundleIn, out: &Pat
         let named: Vec<&String> = dirty.iter().take(PATHS).collect();
         let status =
             json!({"branch": branch, "head": head, "clean": dirty.is_empty(), "dirty": named, "bundle": bundled});
-        return Ok((status, bundled.then(|| (OUT, out.to_path_buf()))));
+        return Ok((status, bundled.then(|| (OUT, out.to_path_buf())).into_iter().collect()));
     }
+    moving(dir)
+}
+
+fn moving<T>(dir: &Path) -> Result<T, WorkError> {
     refused(format!(
         "{} changed {MOVES} times while it was read: a script that still runs in the container writes there",
         dir.display()
     ))
+}
+
+fn settled(dir: &Path) -> Result<Found, WorkError> {
+    for _ in 0..MOVES {
+        if let Some(found) = seen(dir)? {
+            return Ok(found);
+        }
+    }
+    moving(dir)
+}
+
+// The install's exit when it fails; else what it changed that Git sees, in words.
+fn install(dir: &Path, i: &Install) -> Result<Result<Value, i32>, WorkError> {
+    // What an earlier try left in an unused clone, a commit too, is nobody's.
+    if dir.join(UNUSED).exists() {
+        git_no_hooks(dir, &["checkout", "-q", "-f", "--no-track", "-B", &i.branch, &i.at])?;
+        git_no_hooks(dir, &["clean", "-q", "-f", "-d"])?;
+    }
+    let before = settled(dir)?;
+    let mut sh = Command::new("sh");
+    sh.args(["-c", &i.command]).current_dir(dir).stdin(Stdio::null()).stdout(io::stderr());
+    match sh.status().map_err(WorkError::Run)?.code() {
+        Some(0) => Ok(Ok(json!({"changed": changed(&before, &settled(dir)?)}))),
+        code => Ok(Err(code.unwrap_or(255))),
+    }
+}
+
+fn changed((branch, head, dirty): &Found, now: &Found) -> Option<String> {
+    let at = |h: &Option<String>| h.clone().unwrap_or_else(|| "no commit".into());
+    if (branch, head) != (&now.0, &now.1) {
+        return Some(format!("it moved the clone from {branch} at {} to {} at {}", at(head), now.0, at(&now.1)));
+    }
+    let of = |paths: &Vec<String>| paths.iter().cloned().collect::<BTreeSet<_>>();
+    let paths: Vec<String> = of(dirty).symmetric_difference(&of(&now.2)).cloned().collect();
+    let named = paths.iter().take(10).map(String::as_str).collect::<Vec<_>>().join(", ");
+    (!paths.is_empty()).then(|| {
+        format!(
+            "it changed {} paths that Git doesn't ignore: {named}. Have the project ignore what its install writes",
+            paths.len()
+        )
+    })
+}
+
+// The run's own files are beside the clone; a failed one's log is copied into it, for its builder to read.
+fn ran(dir: &Path, order: &super::work::Order, job: &str, io: &Path) -> Result<Outcome, WorkError> {
+    super::runner::final_run(dir, io, order)?;
+    let status: Value = files::read_json(&io.join("final.json"))
+        .map_err(io_err("the run's result"))?
+        .ok_or_else(|| WorkError::Order("the run left no result".into()))?;
+    let log = io.join(LOG);
+    if status["install"].is_object() || (status["ran"] == true && status["exit"] != 0) {
+        let copy = dir.join(mork_core::queue::suite_log::copy(job));
+        let to = copy.parent().unwrap_or(dir);
+        let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(&log, &copy));
+        copied.map_err(io_err(copy.display().to_string()))?;
+    }
+    let mut files = vec![(REPORT, io.join(REPORT))];
+    if log.exists() {
+        files.push((LOG, end_of(log).map_err(io_err("the run's log"))?));
+    }
+    files.retain(|(_, path)| path.exists());
+    Ok((status, files))
+}
+
+// The end of a log too long to leave whole, led by a line that says so.
+fn end_of(log: PathBuf) -> io::Result<PathBuf> {
+    let mut from = File::open(&log)?;
+    let len = from.metadata()?.len();
+    if len <= LOG_MOST {
+        return Ok(log);
+    }
+    let line = format!("[This log is cut: only the end of its {len} bytes is here.]\n");
+    let most = LOG_MOST.saturating_sub(line.len() as u64);
+    from.seek(SeekFrom::Start(len - most))?;
+    let cut = log.with_extension("cut");
+    let mut to = File::create(&cut)?;
+    to.write_all(line.as_bytes())?;
+    io::copy(&mut from.take(most), &mut to)?;
+    Ok(cut)
 }
 
 fn bundled(dir: &Path, head: &str, past: &str, out: &Path) -> Result<bool, WorkError> {

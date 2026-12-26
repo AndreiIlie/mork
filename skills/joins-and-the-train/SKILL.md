@@ -24,6 +24,10 @@ Both results come back together once both ended: a failed round never stops the 
 **A candidate** is made and run in a disposable clone from the mirror's commits: the card's branch never sees it, and its agents may work on (a new head takes the card out).
 Its run is the project's install and its steps, the commit and its tracked files read before and after, a change discarding the run.
 
+**A full card whose seats run in containers** is checked and tested in its builder's container and clone instead, on the commit Mork took there, with the builder's turns held meanwhile.
+A commit that moved, or a path that isn't clean, new files included, voids the run and comes back to the builder with the paths named: stop the script that wrote there, and commit, remove or ignore what it left.
+A moved base is never merged into it by the engine, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
+
 **The merge queue.**
 On a project without pull requests, our verified card enters its project's merge queue at the back and waits there, its agents needed for nothing.
 One card at a time lands, the front, in the order they entered.

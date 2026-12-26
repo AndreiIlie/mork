@@ -46,7 +46,8 @@ impl Engine {
                     {
                         return;
                     }
-                    self.work_result(job, &purpose, &dir.io(), code, &self.failure_words(&purpose, &dir, code))
+                    let words = self.failure_words(job, &purpose, &dir, code);
+                    self.work_result(job, &purpose, &dir.io(), code, &words)
                 }
                 // No end at all: its supervisor died, and the job is cut (1.4.6, M3.10).
                 (None, None) => JobEnd::Cut { session: mork_core::decide::SessionSeen::default(), lost: None },
@@ -73,8 +74,8 @@ impl Engine {
     }
 
     // An install's failure is in the last lines it printed, not the first of its warnings.
-    fn failure_words(&self, purpose: &Purpose, dir: &crate::jobs::folder::JobDir, code: i32) -> String {
-        if matches!(purpose, Purpose::Check { .. }) && code == 1 {
+    fn failure_words(&self, job: &Job, purpose: &Purpose, dir: &crate::jobs::folder::JobDir, code: i32) -> String {
+        if matches!(purpose, Purpose::Check { .. }) && code == 1 && job.spec.container.is_none() {
             let mut lines = std::fs::read_to_string(dir.out()).unwrap_or_default();
             lines.push('\n');
             lines.push_str(&std::fs::read_to_string(dir.err()).unwrap_or_default());
@@ -91,6 +92,9 @@ impl Engine {
 
     fn work_result(&mut self, job: &Job, purpose: &Purpose, io: &Path, code: i32, words: &str) -> JobEnd {
         let ok_exit = code == 0;
+        if !ok_exit && job.spec.container.is_some() {
+            return failed(words.to_owned());
+        }
         let r = match purpose {
             Purpose::Check { card, head, .. } => {
                 return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
@@ -177,16 +181,16 @@ impl Engine {
 
     /// The checks folder's commit, and whether it has uncommitted changes (4.7.2).
     pub(super) fn checks_folder(&self, card: &CardId) -> (String, bool) {
-        let Some(folder) =
-            self.card(card).ok().and_then(|c| self.project(&c.project).ok()).and_then(|p| p.checks).map(|k| k.folder)
-        else {
+        let Some(p) = self.card(card).ok().and_then(|c| self.project(&c.project).ok()) else {
             return (String::new(), false);
         };
-        let t = std::time::Duration::from_secs(30);
-        let dir = Path::new(&folder);
-        let commit = git::git(&self.opts.home, dir, &["rev-parse", "HEAD"], t).unwrap_or_default();
-        let dirty = git::git(&self.opts.home, dir, &["status", "--porcelain"], t).map_or(true, |s| !s.is_empty());
-        (commit, dirty)
+        let Some(checks) = &p.checks else { return (String::new(), false) };
+        let read = |args: &[&str]| {
+            let args = git::checkout::reading(&p, args);
+            git::git(&self.opts.home, Path::new(&checks.folder), &args, std::time::Duration::from_secs(30))
+        };
+        let commit = read(&["rev-parse", "HEAD"]).unwrap_or_default();
+        (commit, read(&["status", "--porcelain"]).map_or(true, |s| !s.is_empty()))
     }
 
     /// What a wall mounts, read-only, for a checks folder: its git checkout's root, for the checks to

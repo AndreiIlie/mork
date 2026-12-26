@@ -143,7 +143,7 @@ pub(super) fn io_err(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> 
     move |source| WorkError::Io { what, source }
 }
 
-pub(super) const NO_HOOKS: [&str; 4] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+pub(crate) const NO_HOOKS: [&str; 4] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
 pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String, WorkError> {
     git_bytes(dir, args).map(|out| String::from_utf8_lossy(&out).trim_end().to_owned())

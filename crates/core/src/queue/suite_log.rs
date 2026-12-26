@@ -6,6 +6,11 @@ use mork_types::work::Failing;
 /// Where a failed run's whole log is copied in each told card's clone (fac-164), from the clone's root.
 pub const COPIES: &str = ".git/mork/suite-logs";
 
+/// The copy of that job's log, from the clone's root.
+pub fn copy(job: &str) -> String {
+    format!("{COPIES}/{job}.out")
+}
+
 // What each step of `cargo xtask checks` is said under.
 const XTASK: &str = "xtask: ";
 

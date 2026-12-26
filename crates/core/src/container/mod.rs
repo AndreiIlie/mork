@@ -18,6 +18,7 @@ use crate::state::{Change, State};
 
 pub mod clones;
 mod keep;
+pub mod runs;
 mod words;
 
 pub(crate) use keep::{held, removed, resumed, retire, settled, started};
@@ -229,7 +230,11 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
                 c.phase = Phase::Gone;
             }
             tell(&mut p, "container.failed", json!({"words": words, "gone": gone}));
+            // Saved first: what was owed in it ends by what became of it.
+            put(&mut p, c.clone());
             on_failed(&mut p, &c, words, *gone);
+            p.finish(&mut d);
+            return d;
         }
         Said::Away { words } => {
             tell(&mut p, "container.away", json!({"words": words}));

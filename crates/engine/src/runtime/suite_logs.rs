@@ -27,7 +27,7 @@ fn copied(clone: &Path, io: &Path, job: &str) -> Option<String> {
     for folder in [Path::new(".git/mork"), dir] {
         mork_sys::mkdir_beneath(clone, folder).ok()?;
     }
-    let file: PathBuf = dir.join(format!("{job}.out"));
+    let file = PathBuf::from(mork_core::queue::suite_log::copy(job));
     let mut log = crate::files::regular_file_beneath(io, Path::new("suite.out")).ok()?;
     // An earlier settling of the same job may have left its copy: the append starts from an empty file.
     mork_sys::write_beneath(clone, &file, b"").ok()?;

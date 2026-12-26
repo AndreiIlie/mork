@@ -8,7 +8,8 @@ use serde_json::json;
 
 use super::act_run::{Call, source};
 use crate::forge;
-use crate::git::{checkout, mirror};
+use crate::git::checkout::{self, Checkout};
+use crate::git::mirror;
 
 fn unclear(words: impl Into<String>) -> Found {
     Found::Unclear { words: words.into() }
@@ -47,7 +48,8 @@ pub fn found(c: &Call) -> Found {
 // Recovery cannot publish the new tip to live clones until the mirror has caught up (fac-613).
 fn move_base(c: &Call, project: &str, base: &str, (from, target): (&Sha, &Sha)) -> Found {
     let Ok(p) = c.project(project) else { return unclear("the project is gone") };
-    let result = match checkout::found(&c.home, std::path::Path::new(&p.repo), base, from.as_str(), target.as_str()) {
+    let opened = Checkout::open(&c.home, &p, c.contained());
+    let result = match opened.and_then(|k| checkout::found(&k, base, from.as_str(), target.as_str())) {
         Ok(Some(result)) => result,
         Ok(None) => return Found::NotDone,
         Err(words) => return unclear(words),

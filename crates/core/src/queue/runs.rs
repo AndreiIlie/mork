@@ -1,7 +1,7 @@
 //! A candidate's verification (fac-375): its checks, then its review round and its whole suite at once on the same
 //! commit, both results returned together; made again at the merge queue's front, its checks and suite alone.
 
-use mork_types::ask::AskKind;
+use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::{Config, ReviewKind};
 use mork_types::landing::HeldRound;
@@ -15,7 +15,9 @@ use super::candidates::stale;
 use super::members::{hold, say};
 use super::run_faults::{infra, unchanged};
 use super::train::maintain;
+use crate::container::{clones, runs as contained};
 use crate::decide::Ctx;
+use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::reviews::gate;
 use crate::state::{Change, State};
@@ -88,6 +90,10 @@ fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx
 // again; verified, its round, unless none is owed, and its suite start at once, neither waiting for the other.
 fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: TestChanges, ctx: Ctx<'_>) {
     k.checked = true;
+    // No review of a container card starts yet, and none ever on the host: its suite runs alone.
+    if clones::owns(&c) {
+        return suite(p, c, k, ctx);
+    }
     if k.queue {
         if !gate::reviewed(&c) || gate::settles(p, &c, &k.contents) || gate::declined(p, &c, on, &k.contents) {
             return suite(p, c, k, ctx);
@@ -173,8 +179,13 @@ pub(crate) fn suite(p: &mut Poster<'_>, c: Card, k: Candidate, ctx: Ctx<'_>) {
         say(p, &c.id, NO_SUITE, "This project has no suite configured.");
         return tested(p, c, k, None, ctx);
     };
-    if p.state.passes.iter().any(|x| x.project == c.project && x.tree == tree && x.command == [test]) {
-        let text = format!("The suite passed on this tree before ({tree}): it isn't run again.");
+    let image = contained::image(p.state, &c);
+    let same = |x: &Pass| x.project == c.project && x.tree == tree && x.command == [test];
+    // A container card whose image isn't known has no pass to compare with.
+    let known = image.is_some() || !clones::owns(&c);
+    if known && p.state.passes.iter().any(|x| same(x) && x.image.as_deref() == image) {
+        let within = image.map(|i| format!(", in image {i}")).unwrap_or_default();
+        let text = format!("The suite passed on this tree before ({tree}{within}): it isn't run again.");
         say(p, &c.id, "the suite's pass remembered", &text);
         return tested(p, c, k, None, ctx);
     }
@@ -188,16 +199,29 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
         && run.ran
     {
         if let Some(tree) = k.tree.clone() {
-            remember(p, &c, &tree, vec![test.clone()]);
+            let (project, command) = (c.project.clone(), vec![test.clone()]);
+            remember(p, Pass { project, tree, command, image: run.image.clone() });
         }
-        suite_result(p, &c, &k, true);
+        suite_result(p, &c, &k, run, test, true);
+        if let Some(tied) = suite_tied(run, test) {
+            let text = format!("The suite passed in the builder's container: {tied}.");
+            say(p, &c.id, "the suite passed", &text);
+        }
     }
     tested(p, c, k, None, ctx);
 }
 
-fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, passed: bool) {
-    let data = serde_json::json!({"passed": passed, "head": c.head, "commit": k.commit});
+fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, run: &FinalRun, test: &str, passed: bool) {
+    let mut data = serde_json::json!({"passed": passed, "head": c.head, "commit": k.commit});
+    if let Some(image) = &run.image {
+        (data["image"], data["command"]) = (image.as_str().into(), test.into());
+    }
     p.journal("suite.result", Some(c.id.as_str()), data);
+}
+
+// What a suite in a container is tied to; none for one on the host.
+fn suite_tied(run: &FinalRun, test: &str) -> Option<String> {
+    run.image.as_ref().map(|image| contained::tied(run.head.as_str(), image, test))
 }
 
 /// The candidate's run: the checkout unchanged around it, its checks and its suite passed; a failure is kept for
@@ -210,6 +234,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     let (Some(commit), Some(tree)) = (k.commit.clone(), k.tree.clone()) else { return };
     // Checks that can't be trusted first: with their folder dirty nothing ran at all (4.7.2).
     let checks = run.checks.as_ref().map(crate::lifecycle::gates::verdict);
+    let Some(mut c) = in_container(p, c, &k.on, &run, checks.as_ref(), ctx) else { return };
     if let Some(Err(why)) = &checks {
         let words = format!("the checks on {} can't be trusted: {why}", commit.short());
         return hold(p, c, purpose.clone(), AskKind::Checks, &words);
@@ -228,15 +253,43 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     if let Some(words) = infra(c.project.as_str(), &run, ctx) {
         return hold(p, c, purpose.clone(), AskKind::Error, &words);
     }
-    let mut c = c;
     if let Some(words) = failed_install(p, &mut c, &k, &run) {
         k.install_failed = true;
         failures.push(words);
+    } else if clones::owns(&c) {
+        // It installed there first, so an install that failed on its own before is answered.
+        crate::decide::jobs::answered(p, &Purpose::Install { card: c.id.clone(), cloned: None });
     }
     failures.extend(record_suite_failure(p, &mut c, &mut k, purpose, &run));
     let project = c.project.clone();
     dispatch_run(p, c, k, purpose, &run, failures, ctx);
     maintain(p, project.as_str(), ctx);
+}
+
+// A container card's run: its checks are recorded, and a void one sends the card back, which leaves nothing to weigh:
+// only its builder can clean its clone. A host card's is weighed as it is.
+fn in_container(
+    p: &mut Poster<'_>,
+    mut c: Card,
+    on: &Sha,
+    run: &FinalRun,
+    found: Option<&Result<usize, String>>,
+    ctx: Ctx<'_>,
+) -> Option<Card> {
+    if !clones::owns(&c) {
+        return Some(c);
+    }
+    if let (Some(checks), Some(found)) = (&run.checks, found) {
+        contained::checked(p, &c, checks, found);
+        if *found == Ok(0) {
+            crate::lifecycle::gates::keep_pass(&mut c, checks, on);
+        }
+    }
+    let Some(why) = contained::void(&run.before, &run.after, &run.head) else { return Some(c) };
+    let project = c.project.clone();
+    super::members::leave(p, c, "its run was void", &contained::void_words("your card's candidate", &why), ctx);
+    maintain(p, project.as_str(), ctx);
+    None
 }
 
 fn record_suite_failure(
@@ -249,11 +302,13 @@ fn record_suite_failure(
     let (true, Some(code)) = (run.ran, run.exit.filter(|e| *e != 0)) else { return None };
     // Its log's copies, for each delivery of its news to name.
     c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
-    if matches!(purpose, Purpose::TrainRun { test: Some(_), .. }) {
-        suite_result(p, c, k, false);
+    let mut tied = String::new();
+    if let Purpose::TrainRun { test: Some(test), .. } = purpose {
+        suite_result(p, c, k, run, test, false);
+        tied = suite_tied(run, test).map(|t| format!("\n\nIt ran in your container: {t}.")).unwrap_or_default();
     }
     k.failing = run.failing.clone().unwrap_or_default();
-    Some(format!("The suite failed (exit {code}):\n{}", run.output))
+    Some(format!("The suite failed (exit {code}):\n{}{tied}", run.output))
 }
 
 fn dispatch_run(
@@ -328,6 +383,12 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
             held.tip = Some(k.on).or_else(|| super::order::base_on(p, c.project.as_str()));
             crate::reviews::triage::leave_for_triage(p, c, held, &reason, ctx);
         }
+        // Its image or their command changed since its checks passed.
+        None if k.failure.is_none() && clones::owns(&c) && !crate::lifecycle::gates::checks_stand(p, &c, ctx) => {
+            let on = k.on.clone();
+            start(p, c, Candidate { checked: false, ..k }, on, true, None, ctx);
+        }
+        None if k.failure.is_none() && clones::owns(&c) => unreviewed(p, c, k),
         None if k.failure.is_none() => {
             let declined = gate::declined(p, &c, &k.on, &k.contents);
             if k.queue || !gate::reviewed(&c) || gate::approves(p, &c, &k.contents) || declined {
@@ -350,14 +411,35 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
     }
 }
 
-// FAC-9's pass, by project, tree and the suite's command it ran (4.9.6, M4.11).
-fn remember(p: &mut Poster<'_>, c: &Card, tree: &str, command: Vec<String>) {
-    let known = p.state.passes.iter().any(|x| x.project == c.project && x.tree == tree && x.command == command)
-        || p.other.iter().any(
-            |ch| matches!(ch, Change::AddPass(x) if x.project == c.project && x.tree == tree && x.command == command),
-        );
+// A container card that passed all that runs before its review waits here: no review of it runs in a container yet,
+// and none ever on the host.
+fn unreviewed(p: &mut Poster<'_>, mut c: Card, k: Candidate) {
+    let id = c.id.clone();
+    let commit = k.commit.as_ref().map_or("?", Sha::as_str).to_owned();
+    let image = contained::image(p.state, &c).unwrap_or("unknown").to_owned();
+    c.landing = Some(Landing::Review(k));
+    p.put_card(c);
+    let text = format!(
+        "{id} passed all that runs before its review, on commit {commit} in image {image}, but this build of Mork can't \
+         review a card whose seats run in containers yet: no review of it started, in a container or on the host. The \
+         card waits here; `resume {id}` says this again."
+    );
+    asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));
+}
+
+/// `resume` of a card that waits for the review it can't have yet says so again, once what no longer stands ran again.
+pub(crate) fn resumed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
+    let Some(c) = p.card(id).filter(clones::owns) else { return };
+    if let Some(Landing::Review(k)) = c.landing.clone() {
+        complete(p, c, k, ctx);
+    }
+}
+
+// FAC-9's pass, by project, tree, the suite's command it ran (4.9.6, M4.11) and the image it ran in, if any.
+fn remember(p: &mut Poster<'_>, pass: Pass) {
+    let known = p.state.passes.contains(&pass) || p.other.iter().any(|x| matches!(x, Change::AddPass(x) if *x == pass));
     if !known {
-        p.other.push(Change::AddPass(Pass { project: c.project.clone(), tree: tree.to_owned(), command }));
+        p.other.push(Change::AddPass(pass));
     }
 }
 

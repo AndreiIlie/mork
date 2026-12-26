@@ -2,7 +2,6 @@
 // master's tip (fac-19) and each live card's base ahead of its head; the rest each view needs is read for that view.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use mork_core::views::outside::{AgentSeen, LookbackCounts, Outside};
@@ -260,7 +259,7 @@ fn master(home: &crate::paths::Home, config: &mork_types::config::Config) -> Mas
         return Master::Unknown;
     };
     let range = format!("{pin}..{}", project.base);
-    let out = git::git(home, Path::new(&project.repo), &["rev-list", "--count", &range], GIT);
+    let out = git::checkout::read(home, project, &["rev-list", "--count", &range], GIT);
     match out.ok().and_then(|n| n.trim().parse::<u32>().ok()) {
         Some(0) => Master::Equal,
         Some(commits) => Master::Ahead { commits },
@@ -274,7 +273,7 @@ fn tip(home: &crate::paths::Home, config: &mork_types::config::Config) -> Option
     let base = &project.base;
     let spec =
         if base.starts_with("refs/") { format!("{base}^{{commit}}") } else { format!("refs/heads/{base}^{{commit}}") };
-    let out = git::git(home, Path::new(&project.repo), &["rev-parse", "--verify", "-q", &spec], GIT).ok()?;
+    let out = git::checkout::read(home, project, &["rev-parse", "--verify", "-q", &spec], GIT).ok()?;
     let full = out.trim().to_owned();
     (full.len() == 40).then_some(full)
 }
@@ -306,9 +305,14 @@ fn lookback_counts(
         .into_iter()
         .filter_map(|(project, read, commit)| {
             let p = config.projects.get(&project)?;
-            let repo = if p.forge.hosted() { home.mirrors().join(project.as_str()) } else { p.repo.clone().into() };
             let range = format!("{commit}..refs/heads/{}", p.base);
-            let n = git::git(home, &repo, &["rev-list", "--count", "--end-of-options", &range, "--"], GIT).ok()?;
+            let count = ["rev-list", "--count", "--end-of-options", &range, "--"];
+            let n = if p.forge.hosted() {
+                git::git(home, &home.mirrors().join(project.as_str()), &count, GIT)
+            } else {
+                git::checkout::read(home, p, &count, GIT)
+            };
+            let n = n.ok()?;
             Some(((project, read), (commit, n.trim().parse().ok()?)))
         })
         .collect()

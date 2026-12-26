@@ -14,30 +14,36 @@ use mork_types::work::Purpose;
 use mork_types::{AgentKey, JobId, Sha};
 use serde_json::{Value, json};
 
+use super::queue_work::Judge;
 use super::work::{Plan, done, failed, finished, plan};
 use super::work_plan::Worktree;
 use super::{Engine, Input};
 use crate::git::{import, mirror};
-use crate::jobs::container_work::{Fresh, Header, KEPT, ORDER, OUT, Order, Read as Reading, Work};
+use crate::jobs::container_work::{
+    Fresh, Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
+};
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::Folder;
-use crate::jobs::work::BundleIn;
+use crate::jobs::runner::FinalChecks;
+use crate::jobs::work::{BundleIn, Order as RunOrder};
 
 // The largest pack of a removed container's unfinished work.
 const KEPT_MOST: u64 = 1 << 30;
 const HEADER_MOST: u64 = 1 << 20;
+// The largest report of a project's checks.
+const REPORT_MOST: u64 = 16 << 20;
 
-/// The container a card's work is planned for, and whether the seat it is for has its clone there already.
+/// The container a card's work is planned for, and the commit that the clone in it stands at, once it has one.
 pub(super) struct Contained {
     pub name: String,
-    pub cloned: bool,
+    pub stands: Option<Sha>,
 }
 
 impl Engine {
     /// Where the work is done: true when the host has no part in it, or not yet.
     pub(super) fn contained_work(&mut self, purpose: &Purpose) -> bool {
-        match clones::work(&self.state, purpose) {
+        match clones::work(&self.state, &self.ctx.config, purpose) {
             Place::Host => return false,
             Place::Waits => self.pipe.work.wait(purpose),
             Place::Refused(why) => self.work_refused(purpose, &why, crate::clock::now_ms()),
@@ -47,9 +53,9 @@ impl Engine {
     }
 
     pub(super) fn contained(&self, purpose: &Purpose) -> Option<Contained> {
-        let Place::In(name) = clones::work(&self.state, purpose) else { return None };
-        let cloned = self.state.containers.get(&name).is_some_and(|c| c.stands.is_some());
-        Some(Contained { name, cloned })
+        let Place::In(name) = clones::work(&self.state, &self.ctx.config, purpose) else { return None };
+        let stands = self.state.containers.get(&name).and_then(|c| c.stands.clone());
+        Some(Contained { name, stands })
     }
 
     /// Puts what the job is given where its container sees it, once.
@@ -70,13 +76,18 @@ impl Engine {
                 return true;
             }
         };
+        let image = self.state.containers.get(&within.name).and_then(|c| c.image_id.clone()).unwrap_or_default();
+        // Only the words of failed checks are masked by them.
+        let checks = matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { .. });
+        let secrets = if checks { self.settings_secrets() } else { Default::default() };
+        let by = Judge { job: job.id.to_string(), image, secrets };
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
         let (job, purpose, out, io, tx) = (job.id.clone(), purpose.clone(), dir.out(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
-            let end = received(&out, &io).and_then(|status| work.ended_in_container(&purpose, status));
+            let end = received(&out, &io).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
             // The whole result is in the job's `io/` now: its files aren't kept twice.
             if end.is_ok() {
                 let _ = File::create(&out);
@@ -134,7 +145,25 @@ pub(super) fn hand(to: &Path, job: &str, files: &Path) -> io::Result<()> {
     std::fs::rename(part, dest)
 }
 
-/// Reads what the work brought out: its status, written to `io` beside the one file it may name.
+// The most a file that leaves a container may hold; none for a name nothing brings out.
+fn most(name: &str) -> Option<u64> {
+    match name {
+        OUT => Some(import::MOST),
+        KEPT => Some(KEPT_MOST),
+        REPORT => Some(REPORT_MOST),
+        LOG => Some(LOG_MOST),
+        _ => None,
+    }
+}
+
+// The work brings out one file, or a run's report and log.
+fn expected(files: &[(String, u64)]) -> bool {
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    let together = names.len() < 2 || names == [REPORT, LOG];
+    together && files.iter().all(|(name, len)| most(name).is_some_and(|m| *len <= m))
+}
+
+/// Reads what the work brought out: its status, written to `io` beside the files it names.
 pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
     let words = |e: io::Error| format!("its result couldn't be read: {e}");
     let opened = File::open(out).map_err(words)?;
@@ -148,13 +177,11 @@ pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
     let mut line = Vec::new();
     from.by_ref().take(HEADER_MOST).read_until(b'\n', &mut line).map_err(words)?;
     let header: Header = serde_json::from_slice(&line).map_err(|e| format!("its result isn't valid: {e}"))?;
-    let file = match header.files.as_slice() {
-        [] => None,
-        [(name, len)] if name == OUT && *len <= import::MOST => Some((OUT, *len)),
-        [(name, len)] if name == KEPT && *len <= KEPT_MOST => Some((KEPT, *len)),
-        _ => return Err("its result names a file that isn't expected, or one that is too large".into()),
-    };
-    if let Some((name, len)) = file {
+    if !expected(&header.files) {
+        return Err("its result names a file that isn't expected, or one that is too large".into());
+    }
+    for (name, len) in &header.files {
+        let len = *len;
         let mut to = File::create(io.join(name)).map_err(words)?;
         let got = io::copy(&mut from.by_ref().take(len), &mut to).map_err(words)?;
         if got != len {
@@ -170,7 +197,7 @@ pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
 }
 
 impl Worktree {
-    fn ended_in_container(&self, purpose: &Purpose, status: Value) -> Result<JobEnd, String> {
+    fn ended_in_container(&self, purpose: &Purpose, status: Value, io: &Path, by: &Judge) -> Result<JobEnd, String> {
         match purpose {
             // A later run's clone forks from the base before its tip (fac-111).
             Purpose::Clone { at, .. } => {
@@ -183,6 +210,8 @@ impl Worktree {
                 Ok(finished(json!({"fork": fork.transpose()?.unwrap_or_else(|| at.to_string())})))
             }
             Purpose::SeatClone { .. } => Ok(done()),
+            Purpose::Install { .. } => status["changed"].as_str().map_or(Ok(done()), |words| Err(words.to_owned())),
+            Purpose::Check { .. } | Purpose::TrainRun { .. } => self.ran_in_container(purpose, &status, io, by),
             _ => Ok(finished(status)),
         }
     }
@@ -194,7 +223,12 @@ impl Worktree {
         exports: &mut Vec<PathBuf>,
     ) -> Result<Plan, String> {
         let argv = vec![BINARY.to_owned(), "container-work".to_owned()];
-        let mut pl = plan(purpose, JobKind::Bundle, argv, "", &self.card.project);
+        let kind = match purpose {
+            Purpose::Install { .. } => JobKind::Install,
+            Purpose::Check { .. } | Purpose::TrainRun { .. } => JobKind::Check,
+            _ => JobKind::Bundle,
+        };
+        let mut pl = plan(purpose, kind, argv, "", &self.card.project);
         pl.container = Some(within.name.clone());
         let mut from = Bundles { of: self, pl: &mut pl, exports };
         let work = match purpose {
@@ -216,11 +250,38 @@ impl Worktree {
                     local_base: base.and_then(|_| self.local_base()),
                 })
             }
+            Purpose::Install { .. } => {
+                let command = self.project.install.clone().ok_or("the project has no install any more")?;
+                let branch = self.card.branch.clone().ok_or("the card has no branch")?;
+                let at = within.stands.as_ref().ok_or("the builder has no clone yet")?.to_string();
+                Work::Install(Install { command, branch, at })
+            }
+            Purpose::Check { head, fork, .. } => Work::Run(self.run_order(head, Some(fork), None, None)?),
+            Purpose::TrainRun { commit, on, checks, test, .. } => {
+                let base = checks.then_some(on);
+                Work::Run(self.run_order(commit, base, self.project.install.clone(), test.clone())?)
+            }
             _ => return Err("nothing of a container card runs on the host".into()),
         };
         let order = Order { dir: clones::place(&self.card.project), work };
         pl.files.insert(ORDER.into(), serde_json::to_string(&order).map_err(|e| e.to_string())?);
         Ok(pl)
+    }
+
+    // `base`, for the checks to run against it.
+    fn run_order(
+        &self,
+        expect: &Sha,
+        base: Option<&Sha>,
+        install: Option<String>,
+        test: Option<String>,
+    ) -> Result<RunOrder, String> {
+        let checks = base.map(|base| {
+            let k = self.project.checks.as_ref().ok_or("the project has no checks any more")?;
+            Ok::<_, String>(FinalChecks { command: k.command.clone(), base: base.to_string() })
+        });
+        let (expect, checks) = (expect.to_string(), checks.transpose()?);
+        Ok(RunOrder::Final { expect, install, checks, test, cargo: None, restore: None })
     }
 
     fn seat_clone(
@@ -231,7 +292,7 @@ impl Worktree {
         at: &Sha,
     ) -> Result<Work, String> {
         let branch = self.card.branch.as_deref().ok_or("the card has no branch")?;
-        if within.cloned {
+        if within.stands.is_some() {
             return Ok(Work::Give(vec![from.add("start", at, format!("refs/remotes/origin/{branch}"))?]));
         }
         // Only the builder stands on the branch: no other seat's commits are the card's.

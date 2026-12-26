@@ -56,11 +56,11 @@ fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
          itself, `/data` and your `io/` folder aren't here: put what others need from you into your reply or a \
          message.\n",
     );
-    out.push_str(&commands(ctx.config.projects.get(&c.project)));
+    out.push_str(&commands(ctx.config.projects.get(&c.project), builds));
     out
 }
 
-fn commands(project: Option<&ProjectConfig>) -> String {
+fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
     let Some(p) = project else { return String::new() };
     let checks = p.checks.as_ref().map(|c| c.command.as_str());
     let test = Some(p.test.as_str()).filter(|t| !t.is_empty());
@@ -71,8 +71,22 @@ fn commands(project: Option<&ProjectConfig>) -> String {
     if named.is_empty() {
         return String::new();
     }
-    format!("The project's commands, for you to run directly in the clone when you need them: {}.\n", named.join(", "))
+    let whose = match (builds, &p.install) {
+        (true, _) => OWN_RUNS,
+        (false, Some(_)) => NO_INSTALL,
+        (false, None) => "",
+    };
+    let named = named.join(", ");
+    format!("The project's commands, for you to run directly in the clone when you need them: {named}.\n{whose}")
 }
+
+const OWN_RUNS: &str = "\
+Mork runs them in this clone too: the install before your first turn, and after your last `built` the checks, then the \
+install and the whole suite, on the commit it took. Your turns wait while they run. A result counts only if HEAD and \
+`git status` are as clean after it as before, new files included. So stop your scripts before you end `built`, and \
+have Git ignore what your tools leave.\n";
+
+const NO_INSTALL: &str = "Mork installed nothing in your clone: run the install yourself if your work needs it.\n";
 
 const INTRO: &str = "\n## Your place: a Docker container\n\n\
 You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\

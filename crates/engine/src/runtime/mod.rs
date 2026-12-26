@@ -338,6 +338,7 @@ impl Engine {
             now,
             config: &self.ctx.config,
             unavailable_ports: &NO_UNAVAILABLE_PORTS,
+            checkout_refused: None,
             reservation_costs: self.routing.costs.as_deref(),
             scores: &self.scores,
             claude_accounts: &self.views_cache.claude_accounts.statuses,
@@ -355,7 +356,7 @@ impl Engine {
 
     /// Decides one event on the state as it stands, committing nothing.
     pub(super) fn decide(&self, event: &Event, now: i64) -> Decision {
-        ports::decide(&self.state, event, self.decision_ctx(now))
+        ports::decide(&self.state, &self.opts.home, event, self.decision_ctx(now))
     }
 
     /// Commits what [`Engine::decide`] decided, nothing committed since; carries out its intents after.
