@@ -223,7 +223,7 @@ pub fn argv(
     a
 }
 
-/// Where a container's Codex is told to renew its login: nothing answers there, as only the host renews.
+/// Where a Codex that must not renew its login is told to, a container's and Mork's usage read: nothing answers there.
 pub const RENEWS_AT: &str = "http://127.0.0.1:1/none";
 
 // How Codex words a refused login once it can't renew it: with that address, through a proxy, or at its account check.

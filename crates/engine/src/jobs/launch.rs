@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use mork_types::job::JobSpec;
 
-use super::renewal::{self, Kept};
 use super::{proclog, wall};
 use crate::clock;
 use crate::lock::Lock;
@@ -250,11 +249,11 @@ pub fn interactive_wall(spec: &JobSpec, home_root: &Path) -> io::Result<i32> {
     Ok(status.code().unwrap_or(1))
 }
 
-/// How a limits read answers: Codex's server answers id 2 while `lines` hold its stdin open, and is left to renew a
-/// refused login; agy's command prints one JSON object and exits, read whole only at a successful exit.
+/// How a limits read answers: Codex's server answers id 2 while `lines` hold its stdin open; agy's command prints one
+/// JSON object and exits, read whole only at a successful exit.
 #[derive(Clone, Copy)]
 pub enum Answer<'a> {
-    Rpc(&'a [&'a str], Kept<'a>),
+    Rpc(&'a [&'a str]),
     AtExit,
 }
 
@@ -329,7 +328,7 @@ pub fn walled_read(
 ) -> io::Result<String> {
     use std::io::Write;
     walled_exchange(spec, home_root, !matches!(answer, Answer::AtExit), group, |mut stdin, rx, child| {
-        let lines: &[&str] = if let Answer::Rpc(lines, _) = &answer { lines } else { &[] };
+        let lines: &[&str] = if let Answer::Rpc(lines) = &answer { lines } else { &[] };
         for l in lines {
             if let Some(input) = stdin.as_mut() {
                 let _ = writeln!(input, "{l}");
@@ -355,12 +354,7 @@ fn read_answer(
         let said = serde_json::from_str::<serde_json::Value>(&line).unwrap_or_default();
         text.push_str(&line);
         text.push('\n');
-        if let Answer::Rpc(_, kept) = answer
-            && said.get("id").and_then(serde_json::Value::as_u64) == Some(2)
-        {
-            if renewal::refused(&said) {
-                renewal::leave(child, kept, start, cut);
-            }
+        if matches!(answer, Answer::Rpc(_)) && said.get("id").and_then(serde_json::Value::as_u64) == Some(2) {
             return Ok(text);
         }
     }

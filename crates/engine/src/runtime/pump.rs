@@ -148,6 +148,10 @@ impl Engine {
             if contained && !self.login_ready(&key) {
                 continue;
             }
+            // Its Codex could spend the refresh token that Mork's renewal is spending.
+            if !boxed && self.renewing_codex() && seat.as_ref().is_ok_and(|s| s.cli == Cli::Codex) {
+                continue;
+            }
             let ctx = self.ctx_now();
             let codex_exec = !contained && seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
             let Some(plan) = turns::plan(&self.state, &key, ctx, codex_exec) else { continue };
@@ -422,9 +426,10 @@ impl Engine {
             replayed_to: 0,
             stamps,
             ended: false,
-            token_copy: None,
+            login: None,
         };
         self.live.insert(id.clone(), live);
+        self.keep_masks(id);
     }
 
     /// A stream's reader, with the folder its paths are shortened against.
@@ -438,7 +443,7 @@ impl Engine {
             None => (String::new(), String::new()),
         };
         let mut st = cli::StreamState::for_folder(&cwd, &home);
-        st.masks = self.known_secrets();
+        st.masks = self.turn_masks(id);
         // Its readings are its pool's: the pool its turn launched on, whose login its wall holds.
         st.account = self
             .state

@@ -68,7 +68,7 @@ A card started in a project with `[projects.<name>.container]` has these rows, e
 `container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it.
 `checks.result` says how a full card's checks ended in its builder's container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `untrusted`, or `void` when the clone wasn't that commit alone before or after them.
 `checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
-`login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, or whose Codex has no ChatGPT sign-in, with why in `reason`.
+`login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, that waited 10 minutes for a turn on the host to renew Codex's, or whose Codex has no ChatGPT sign-in, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with.
 `turn.lost` names a turn in a container that can't be finished, as for a sandbox.
 `container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox. For a full card's builder, `kept` names the folder of the records that has what its clone still held (`dir`), with its `files` and what was `skipped`.

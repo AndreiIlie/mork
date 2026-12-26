@@ -80,8 +80,8 @@ pub fn refused(said: &Value) -> bool {
     said.get("error").is_some_and(|e| e.to_string().contains("401"))
 }
 
-/// Leaves the CLI to its renewal until the login file has the result, or it ends, or `most` has passed since `start`.
-pub fn leave(child: &mut Child, kept: Kept<'_>, start: Instant, most: Duration) {
+// Leaves the CLI to its renewal until the login file has the result, or it ends, or `most` has passed since `start`.
+fn leave(child: &mut Child, kept: Kept<'_>, start: Instant, most: Duration) {
     while !kept() && clock::elapsed(start) < most && matches!(child.try_wait(), Ok(None)) {
         clock::sleep(Duration::from_millis(50));
     }

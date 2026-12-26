@@ -55,7 +55,7 @@ fn cost_group(card: &History, row: &Event, review: bool) -> QualityGroup {
 }
 
 fn percent(part: usize, total: usize) -> Option<f64> {
-    (total > 0).then(|| 100.0 * part as f64 / total as f64)
+    if total > 0 { Some(100.0 * part as f64 / total as f64) } else { None }
 }
 
 /// Aggregates events in insertion order, including earlier work belonging to runs in the reporting window.
@@ -91,7 +91,8 @@ fn tools(since: i64, cards: &Histories) -> Vec<ToolRow> {
     groups
         .into_iter()
         .map(|(group, mut counts)| {
-            counts.percent = (counts.calls > 0).then(|| 100.0 * counts.failed as f64 / counts.calls as f64);
+            counts.percent =
+                if counts.calls > 0 { Some(100.0 * counts.failed as f64 / counts.calls as f64) } else { None };
             ToolRow { group, counts }
         })
         .collect()

@@ -82,8 +82,8 @@ class Brain:
         self.given = {}  # How often a step's line was in one request, at most.
 
     def think(self, thread, texts, output, token):
-        """The next thing the model does: ("run", command) or ("end", last step). `show` puts the access that the thread
-        had before its present one in a command."""
+        """The next thing the model does: ("run", command) or ("end", last step). `show` puts the thread's access in a
+        command, "now" its present one and otherwise the one before, and `then` goes on in that command."""
         t = self.threads.setdefault(thread, {"seat": None, "steps": [], "running": None, "last": {}, "tokens": []})
         if token not in t["tokens"]:
             t["tokens"].append(token)
@@ -110,8 +110,8 @@ class Brain:
             step = t["steps"][0]
             if step.get("run"):
                 return self.run(t, step, step["run"].pop(0))
-            if step.pop("show", False):
-                return self.run(t, step, f": {t['tokens'][-2]}")
+            if show := step.pop("show", False):
+                return self.run(t, step, f": {t['tokens'][-1 if show == 'now' else -2]}{step.get('then', '')}")
             if step.pop("until", False):
                 return self.run(t, step, f"sleep 1; ls $HOME/go-{step['name']} 2> /dev/null {WAITS}")
             t["last"] = t["steps"].pop(0)
@@ -174,6 +174,7 @@ class Provider:
         self.held = {k: threading.Event() for k in ("claude", "codex", "usage")}  # Clear, it delays the answer.
         for event in self.held.values():
             event.set()
+        self.hushed = {}  # By step, what lets go of Codex's model calls in it: until then they get no answer.
         self.ports = {"inside": self.listen("inside", inside), "outside": self.listen("outside", 0)}
 
     # What the scenario does with it.
@@ -441,12 +442,26 @@ class Provider:
                 waiting = []
                 known = {"side": side, "token": mark(token), "account": account.name}
                 events = self.responses(known, token not in self.refused, token, body)
+                self.hush(s, body.get("prompt_cache_key"))
             for e in events:
-                data = json.dumps(e).encode()
-                size = struct.pack(">BH", 126, len(data)) if 126 <= len(data) < 65536 else \
-                    bytes([len(data)]) if len(data) < 126 else struct.pack(">BQ", 127, len(data))
-                s.sendall(b"\x81" + size + data)
+                self.send(s, e)
         return False
+
+    def hush(self, s, thread):
+        """Keeps a call open while its step is hushed. Codex gives up on a silent model after five minutes."""
+        steps = self.brain.threads.get(thread, {}).get("steps")
+        step = steps[0]["name"] if steps else None
+        if gate := self.hushed.get(step):
+            self.note("hushed", step=step)
+            while not gate.wait(20):
+                self.send(s, {"type": "response.in_progress", "response": {"id": "hushed"}})
+
+    @staticmethod
+    def send(s, event):
+        data = json.dumps(event).encode()
+        size = struct.pack(">BH", 126, len(data)) if 126 <= len(data) < 65536 else \
+            bytes([len(data)]) if len(data) < 126 else struct.pack(">BQ", 127, len(data))
+        s.sendall(b"\x81" + size + data)
 
     @staticmethod
     def frame(s, f):

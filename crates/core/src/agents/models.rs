@@ -36,9 +36,21 @@ pub(crate) fn standing_on(state: &State, card: Option<&Card>) -> Standing {
     })
 }
 
-/// The catalog models permitted by this seat's wall.
+/// The catalog models that a pick for this seat accepts.
 pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice> {
-    offers(config, a, standing(state, a))
+    let mut models = offers(config, a, standing(state, a));
+    models.retain(|m| place_refuses(state, a, m.cli).is_none());
+    models
+}
+
+// Why the seat's sandbox or container can't run the CLI.
+fn place_refuses(state: &State, a: &Agent, cli: Cli) -> Option<String> {
+    let key = &a.key;
+    if cli != Cli::Claude && crate::sandbox::of_seat(state, a).is_some() {
+        return Some(format!("{key} works in a Docker Sandbox, which runs only Claude: pick a Claude model"));
+    }
+    (!crate::container::runs(cli) && crate::container::holds(state, a))
+        .then(|| format!("{key} works in a container, where only Claude and Codex run: pick a model of theirs"))
 }
 
 fn offers(config: &Config, a: &Agent, at: Standing) -> Vec<ModelChoice> {
@@ -450,15 +462,8 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         Ok(s) => s,
         Err(e) => return Decision::refused(e),
     };
-    if m.cli != Cli::Claude && crate::sandbox::of_seat(state, agent).is_some() {
-        return Decision::refused(format!(
-            "{key} works in a Docker Sandbox, which runs only Claude: pick a Claude model"
-        ));
-    }
-    if !crate::container::runs(m.cli) && crate::container::holds(state, agent) {
-        return Decision::refused(format!(
-            "{key} works in a container, where only Claude and Codex run: pick a model of theirs"
-        ));
+    if let Some(why) = place_refuses(state, agent, m.cli) {
+        return Decision::refused(why);
     }
     let picked_pool = pools::pool(m.cli, &m.model, account.as_deref());
     let open = pools::open(state, ctx, m.cli, account.as_deref(), &m.model);

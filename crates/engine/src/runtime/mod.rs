@@ -26,6 +26,7 @@ mod limits_read;
 pub(crate) mod locate;
 mod login_renewal;
 mod lookback;
+mod masks;
 mod mock_kept;
 mod mocks;
 mod outside;
@@ -133,8 +134,8 @@ pub struct Live {
     pub stamps: crate::jobs::stamps::Stamps,
     /// Its processes were asked to end once its report was read (fac-321).
     pub ended: bool,
-    /// An agy or Vibe turn's token copy as its masks last covered it: a renewal changes it.
-    pub token_copy: Option<crate::login_files::Stamp>,
+    /// The login its CLI reads, as its masks last covered it: a renewal changes it.
+    pub login: Option<crate::login_files::Stamp>,
 }
 
 /// What the views show of an agent's latest turn, kept in memory (1.4.7.2).

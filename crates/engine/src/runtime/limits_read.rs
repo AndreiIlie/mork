@@ -16,6 +16,8 @@ use mork_types::usage::{VibeAuth, VibePoolStatus};
 use super::{Engine, Phase};
 use crate::agy_login::Trusted;
 use crate::jobs::launch::{self, Answer};
+use crate::jobs::renewal;
+use crate::login_files::Stamp;
 use crate::vibe_billing::{self, BillingOutcome};
 use crate::{cli, clock, login_files, random, vibe_login};
 
@@ -31,8 +33,15 @@ pub const CUT: Duration = Duration::from_secs(20);
 /// Reads are a minute apart, on the engine's clock.
 pub const EVERY_MS: i64 = 60_000;
 
-// A read's answer, and what publishing agy's renewed login said.
-type Read = (std::io::Result<String>, std::io::Result<()>);
+#[derive(Debug)]
+struct Read {
+    answer: std::io::Result<String>,
+    // What publishing agy's renewed login said.
+    published: std::io::Result<()>,
+    // Codex's login file as it was before the read.
+    had: Option<Stamp>,
+}
+
 type VibeRead = (BillingOutcome, Option<String>);
 
 #[derive(Debug)]
@@ -51,6 +60,8 @@ impl<T> Default for Slot<T> {
 #[derive(Debug, Default)]
 pub struct Reader {
     codex: Slot<Read>,
+    // Whether a read of Codex's has ended since Mork started.
+    codex_ended: bool,
     agy: Slot<Read>,
     vibe: Slot<VibeRead>,
 }
@@ -68,6 +79,11 @@ impl Reader {
         self.codex.running.is_some()
     }
 
+    /// Whether the first read of Codex's since Mork started, which tells a refused login, is still to end.
+    pub(super) fn codex_first_due(&self) -> bool {
+        !self.codex_ended && (self.codex.last_ms.is_none() || self.codex_running())
+    }
+
     pub(super) fn vibe_running(&self) -> bool {
         self.vibe.running.is_some()
     }
@@ -83,7 +99,7 @@ impl Engine {
     }
 
     fn read_limits_of(&mut self, cli: Cli) {
-        // Both could spend the same refresh token.
+        // A Codex that ignored the closed address would spend the same refresh token.
         let renewing = cli == Cli::Codex && self.renewing_codex();
         let slot = self.limits_read.slot(cli);
         if let Some(rx) = &slot.running {
@@ -93,11 +109,16 @@ impl Engine {
                 Err(TryRecvError::Empty) => return,
             };
             slot.running = None;
-            if let Some((result, published)) = answered {
+            self.limits_read.codex_ended |= cli == Cli::Codex;
+            if let Some(Read { answer, published, had }) = answered {
                 if let Err(e) = published {
                     self.log(&format!("agy limits: its renewed login was not published: {e}"));
                 }
-                self.limits_answered(cli, result);
+                let refused = answer.as_ref().is_ok_and(|text| login_refused(text));
+                self.limits_answered(cli, answer);
+                if cli == Cli::Codex {
+                    self.codex_read(had.filter(|_| refused));
+                }
             }
             return;
         }
@@ -127,15 +148,13 @@ impl Engine {
         let root = self.opts.home.root().to_path_buf();
         let (tx, rx) = std::sync::mpsc::channel();
         let group = Arc::clone(&self.limits_read.slot(cli).group);
-        let logins = self.opts.home.logins();
-        let had = login_files::stamp(&logins, Path::new(login_files::CODEX));
+        let had = login_files::stamp(&self.opts.home.logins(), Path::new(login_files::CODEX));
         std::thread::spawn(move || {
-            let renewed = || login_files::stamp(&logins, Path::new(login_files::CODEX)) != had;
-            let answer = if cli == Cli::Agy { Answer::AtExit } else { Answer::Rpc(&LINES, &renewed) };
-            let result = launch::walled_read(&spec, &root, answer, CUT, &group);
-            let parsed = result.as_ref().is_ok_and(|text| cli::limits::agy_read(text).is_ok());
+            let how = if cli == Cli::Agy { Answer::AtExit } else { Answer::Rpc(&LINES) };
+            let answer = launch::walled_read(&spec, &root, how, CUT, &group);
+            let parsed = answer.as_ref().is_ok_and(|text| cli::limits::agy_read(text).is_ok());
             let published = trusted.map_or(Ok(()), |run| run.finish(parsed).map(drop));
-            let _ = tx.send((result, published));
+            let _ = tx.send(Read { answer, published, had });
         });
         self.limits_read.slot(cli).running = Some(rx);
     }
@@ -272,7 +291,12 @@ impl Engine {
             Cli::Vibe => cli::vibe::argv(),
             _ => cli::codex::app_server(),
         };
-        self.host_spec(cli, None, argv, now)
+        let mut spec = self.host_spec(cli, None, argv, now)?;
+        // A stop, a reload or the cut can end the read at any moment, so it must never be renewing the shared login.
+        if cli == Cli::Codex {
+            spec.env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), cli::codex::RENEWS_AT.into());
+        }
+        Ok(spec)
     }
 
     /// The job of a CLI that Mork runs for itself on a shared login, a Claude one's its pool `account`'s.
@@ -309,6 +333,11 @@ impl Engine {
             now,
         ))
     }
+}
+
+// Whether Codex's provider refused the access that a read used.
+fn login_refused(text: &str) -> bool {
+    text.lines().filter_map(|l| serde_json::from_str(l).ok()).any(|said| renewal::refused(&said))
 }
 
 fn run_vibe_poll(

@@ -12,6 +12,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 
 ROOT, IMAGE, OTHER = os.path.realpath(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -20,6 +21,21 @@ DOCKER = os.environ["DOCKER_HOST"].removeprefix("unix://")
 CARD = "demo-1"
 FOREMAN, RESEARCHER = f"{CARD}/foreman", f"{CARD}/researcher-1"
 PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
+# With no wall for them on the host, which their containers don't care about.
+SEATS = """[seats.foreman]
+wall = "none"
+[seats.researcher]
+wall = "none"
+"""
+# A project without containers.
+SOLO_PROJECT = f"""[projects.solo]
+repo = "{ROOT}/solo"
+test = "true"
+board = {{ kind = "markdown", path = "{ROOT}/solo-board" }}
+"""
+# A model of each CLI in Mork's catalog, with an effort it takes.
+MODELS = {"claude": ("claude-opus-5-5", "high"), "codex": ("gpt-6-luna", "high"), "agy": ("claude-opus-5-5", "high"),
+          "vibe": ("mistral-5-flash", "max")}
 SLICE, LIMIT = "agents.slice", "17179869184"
 PATIENCE = 90
 LOGINS = f"{HOME}/logins"
@@ -57,19 +73,20 @@ def stuck():
 def wait(what, ready, patience=PATIENCE, losing=False):
     """Waits for `ready`, and gives up at once when Mork ended, or a seat is held behind a red ask and none is being
     lost."""
-    end = time.monotonic() + patience
+    end, missed = time.monotonic() + patience, None
     while time.monotonic() < end:
         try:
+            missed = None
             if main.poll() is not None:
                 raise Stuck(f"waiting for {what}: Mork ended with {main.returncode}, see {ROOT}/mork.log")
             if not losing and (asks := stuck()):
                 raise Stuck(f"waiting for {what}: {'; '.join(asks)}")
             if value := ready():
                 return value
-        except (sqlite3.OperationalError, OSError, StopIteration, LookupError):
-            pass
+        except (sqlite3.OperationalError, OSError, StopIteration, LookupError) as e:
+            missed = e
         time.sleep(0.1)
-    raise TimeoutError(f"after {patience} s still waiting for {what}")
+    raise TimeoutError(f"after {patience} s still waiting for {what}{f', at last with {missed!r}' if missed else ''}")
 
 
 # The host's side: Docker, processes, and what Mork keeps in the scratch folder.
@@ -104,11 +121,11 @@ def environment():
     }
 
 
-def git(*words):
+def git(*words, at="repo"):
     who = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"]
     # Fixed dates make the same commit IDs in every run, so that the other build can be made for one beforehand.
     env = environment() | {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
-    r = subprocess.run(["git", *who, *words], cwd=f"{ROOT}/repo", env=env, capture_output=True, text=True)
+    r = subprocess.run(["git", *who, *words], cwd=f"{ROOT}/{at}", env=env, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"git {' '.join(words)}: {r.stderr.strip()}")
     return r.stdout.strip()
@@ -177,6 +194,17 @@ def ready():
     wait("Mork to answer", lambda: ctl("status")[0])
 
 
+def reload(target):
+    """Has Mork go over to that build, also when it is its own."""
+    began = lambda: open(f"/proc/{main.pid}/cmdline").read()
+    before = began()
+    ok, said = ctl("reload", "--target", target)
+    if not ok:
+        raise RuntimeError(f"reload: {said}")
+    wait("Mork to have reloaded", lambda: began() != before)
+    ready()
+
+
 def kill_main():
     main.kill()
     main.wait()
@@ -202,8 +230,12 @@ def line(seat, step, **spec):
     return f"@demo {seat.split('/')[-1]} {step} {json.dumps(spec)}"
 
 
+def place(seat):
+    return seat.split("/")[0] if seat.endswith(("/foreman", "/builder")) else f"{seat}/dm"
+
+
 def tell(seat, step, **spec):
-    ok, said = ctl("say", PLACES[seat], "--to", seat.split("/")[-1], "--text", f"Go on.\n{line(seat, step, **spec)}")
+    ok, said = ctl("say", place(seat), "--to", seat.split("/")[-1], "--text", f"Go on.\n{line(seat, step, **spec)}")
     if not ok:
         raise RuntimeError(f"say to {seat}: {said}")
 
@@ -231,7 +263,8 @@ def within(what, ready, patience=20):
     """Whether it came true in that time."""
     try:
         return bool(wait(what, ready, patience))
-    except TimeoutError:
+    except TimeoutError as e:
+        print(e)
         return False
 
 
@@ -244,6 +277,39 @@ def pick(seat, model, effort):
     ok, said = ctl("pick", seat, "--model", model, "--effort", effort)
     if not ok:
         raise RuntimeError(f"pick for {seat}: {said}")
+
+
+def view(seat):
+    """The whole view of the seat's place as it is now, and the seat in it."""
+    r = subprocess.Popen([BIN, "ctl", "watch", place(seat), "--full"], env=environment(), stdout=subprocess.PIPE,
+                         text=True)
+    stop = threading.Timer(20, r.kill)
+    stop.start()
+    try:
+        for text in r.stdout:
+            whole = json.loads(text).get("event", {}).get("view", {})
+            if row := next((a for a in whole.get("agents", []) if a["agent"] == seat), None):
+                return whole, row
+    finally:
+        stop.cancel()
+        r.kill()
+        r.wait()
+    raise RuntimeError(f"no view shows {seat}")
+
+
+def offers(seat):
+    """Compares the CLIs whose models the picker offers the seat with those that a pick takes, and leaves its model."""
+    a = agent(seat)
+    shown, had = {m["cli"] for m in view(seat)[1]["choices"]}, a.get("pending") or a["choice"]
+    said = {cli: ctl("pick", seat, "--cli", cli, "--model", model, "--effort", effort)
+            for cli, (model, effort) in MODELS.items()}
+    ok, back = ctl("pick", seat, "--cli", had["cli"], "--model", had["model"], "--effort", had["effort"])
+    if not ok:
+        raise RuntimeError(f"pick for {seat}: {back}")
+    taken = {cli for cli, (ok, _) in said.items() if ok}
+    check(f"the picker offers {seat} models of the CLIs that a pick takes", shown == taken,
+          (sorted(shown), sorted(taken)))
+    return shown, {cli: why for cli, (ok, why) in said.items() if not ok}
 
 
 def asks(seat):
@@ -299,6 +365,30 @@ def replace(path, value):
     os.replace(f"{path}.new", path)
 
 
+def board(at, prefix, cards):
+    write(f"{at}/backlog/config.yml",
+          f'project_name: "{prefix}"\ntask_prefix: "{prefix}"\nstatuses: ["Backlog", "In Progress", "Done"]\n')
+    for n, text in enumerate(cards, 1):
+        write(f"{at}/backlog/tasks/{prefix}-{n} - Card-{n}.md", f"""---
+id: {prefix.upper()}-{n}
+title: Card {n}
+status: Backlog
+assignee: []
+created_date: '2026-01-01 00:00'
+labels: []
+dependencies: []
+priority: p3
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+A disposable card.
+{text}
+<!-- SECTION:DESCRIPTION:END -->
+""")
+
+
 def lay_out(mork, project, other, cards, own='project = "demo"', test="true"):
     """Mork's home, its configuration with the settings given, a board with the cards and a repository."""
     for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
@@ -326,27 +416,7 @@ board = {{ kind = "markdown", path = "{ROOT}/board" }}
 image = "{IMAGE}"
 {other}
 """)
-    write(f"{ROOT}/board/backlog/config.yml",
-          'project_name: "demo"\ntask_prefix: "demo"\nstatuses: ["Backlog", "In Progress", "Done"]\n')
-    for n, text in enumerate(cards, 1):
-        write(f"{ROOT}/board/backlog/tasks/demo-{n} - Card-{n}.md", f"""---
-id: DEMO-{n}
-title: Card {n}
-status: Backlog
-assignee: []
-created_date: '2026-01-01 00:00'
-labels: []
-dependencies: []
-priority: p3
----
-
-## Description
-
-<!-- SECTION:DESCRIPTION:BEGIN -->
-A disposable card.
-{text}
-<!-- SECTION:DESCRIPTION:END -->
-""")
+    board(f"{ROOT}/board", "demo", cards)
     write(f"{ROOT}/repo/README.md", "A disposable repository.\n")
     git("init", "-q", "-b", "master", "--object-format=sha1")
     git("add", "-A")
@@ -390,20 +460,32 @@ def install(subject, protocols=None, beside=()):
     return commit
 
 
-def traces(after, secrets, printed=b""):
-    """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything. One that a command printed
-    may be in what the CLIs said, in later turns too: Codex tells a resumed thread's past again."""
+def host_project(cards):
+    """Another project, `solo`, whose seats run on the host: its board and repository."""
+    for d in ("solo", "solo-board/backlog/tasks", "solo-board/backlog/completed", "solo-board/backlog/archive/tasks"):
+        os.makedirs(f"{ROOT}/{d}", mode=0o700)
+    board(f"{ROOT}/solo-board", "solo", cards)
+    write(f"{ROOT}/solo/README.md", "Another disposable repository.\n")
+    git("init", "-q", "-b", "master", at="solo")
+    git("add", "-A", at="solo")
+    git("commit", "-qm", "Start", at="solo")
+
+
+def traces(after, secrets, printed=(), beside=()):
+    """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything, but in the folders `beside`
+    of its home. One that a command printed may be in what the CLIs said, in later turns too: Codex tells a resumed
+    thread's past again."""
     found = []
     for at, folders, names in os.walk(HOME):
-        folders[:] = [f for f in folders if f"{at}/{f}" not in (f"{HOME}/logins", f"{HOME}/builds")]
+        folders[:] = [f for f in folders if f"{at}/{f}" not in [f"{HOME}/{b}" for b in ("logins", "builds", *beside)]]
         for name in names:
             path = f"{at}/{name}"
             # A running turn's own copy is where its access belongs, and a link leads to the logins.
             if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
                 continue
             held = open(path, "rb").read()
-            if printed and name == "out.jsonl":
-                held = held.replace(printed, b"")
+            for token in printed if name in ("out.jsonl", "err.log") else ():
+                held = held.replace(token, b"")
             if any(s in held for s in secrets):
                 found.append(path)
     text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
@@ -415,8 +497,9 @@ def traces(after, secrets, printed=b""):
 def ending(number, *words):
     """The card ends by command `words`, and nothing of it is left in Docker."""
     scene(f"{number}. The end")
-    elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
-    check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
+    ran = [j for j in turns() if j["owner"].startswith(f"{CARD}/")]
+    elsewhere = [j["id"] for j in ran if not j["spec"].get("container")]
+    check(f"all {len(ran)} turns of the card ran in containers, none on the host", not elsewhere, elsewhere)
     ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
     ok, said = ctl(*words)
     left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),

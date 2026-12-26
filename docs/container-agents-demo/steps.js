@@ -1,6 +1,6 @@
 // What both stand-in CLIs of the container demo share: no model and no provider.
-// Their input holds lines `@demo <seat> <step> {"run", "records", "gap", "until", "hold", "fail", "message", "outcome",
-// "reply", "hand"}`, each done once.
+// Their input holds lines `@demo <seat> <step> {"run", "records", "gap", "until", "hold", "die", "fail", "message",
+// "outcome", "reply", "hand"}`, each done once.
 'use strict'
 const fs = require('fs')
 const path = require('path')
@@ -30,6 +30,16 @@ function take(text) {
   }
 }
 
+// Says on both outputs what access the CLI had, and ends without a result once it is told.
+async function die(when) {
+  const lines = fs.readFileSync(path.join(home, 'log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const { access } = lines.findLast((l) => l.event === 'login')
+  fs.writeSync(2, `standard error had ${access} in it\n`)
+  fs.writeSync(1, JSON.stringify({ type: 'demo', words: `standard output had ${access} in it` }) + '\n')
+  while (!told(when)) await sleep(100)
+  process.exit(1)
+}
+
 async function perform(step, say) {
   log('step', { step: step.name })
   for (const command of step.run ?? []) {
@@ -44,6 +54,7 @@ async function perform(step, say) {
   if (step.records) log('wrote', { step: step.name, from })
   while (step.until && !told(step.until)) await sleep(100)
   if (step.hold) await sleep(step.hold * 1000)
+  if (step.die) await die(step.die)
 }
 
 // The smallest value the reply's schema allows.

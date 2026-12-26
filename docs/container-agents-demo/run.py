@@ -18,16 +18,17 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, DOCKER, FAR, FOREMAN, HOME, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, access, agent, asks,
+    BIN, CARD, DOCKER, FAR, FOREMAN, HOME, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, SEATS, access, agent, asks,
     background, check, container, ctl, did, docker, ending, entities, environment, folder, held_with, idle, inside,
-    inspect, install, kill_main, kill_mini, lay_out, line, log, messages, no_login, pick, play, processes, prompts,
-    quiet, ready, replace, resume, rows, run_inside, scene, sign_in, skip, start, tell, traces, turns, wait, within,
-    write,
+    inspect, install, kill_main, kill_mini, lay_out, line, log, messages, no_login, offers, pick, play, processes,
+    prompts, quiet, ready, reload, replace, resume, rows, run_inside, scene, sign_in, skip, start, tell, traces, turns,
+    wait, within, write,
 )
 
 SLICE, LIMIT = "agents.slice", "17179869184"
 CODEX_LOGIN = f"{LOGINS}/codex/auth.json"
 MADE_UP = [b"demo-access-", b"demo-renewed-", b"demo-refresh", b"demo-identity", b"demo-key"]
+printed = []  # The access that a dying CLI said it had.
 listeners = {}  # The host's dummy listeners: their port by name.
 
 
@@ -237,7 +238,7 @@ alias = "demo.invalid"
 port = {listeners["protected"]}
 remote_port = 80
 url = "http://demo.invalid"
-""", [line(FOREMAN, "open", run=[spawn, "echo of-foreman > $HOME/mine"]), "Nothing."])
+{SEATS}""", [line(FOREMAN, "open", run=[spawn, "echo of-foreman > $HOME/mine"]), "Nothing."])
     sign_in("demo-access-1")
     renewers = [f"{ROOT}/bin/{cli}" for cli in ("claude", "codex")]
     for path, program in zip(renewers, (RENEWER, CODEX_RENEWER)):
@@ -759,6 +760,30 @@ CLAIMS = "https://api.openai.com/auth"
 MODEL = "gpt-6-luna"
 
 
+def dying(good):
+    scene("12. A CLI that ends without a result, and whose last words hold its access")
+    quiet()
+    count = len(turns(FOREMAN))
+    access("demo-access-dying")
+    printed.append(b"demo-access-dying")
+    tell(FOREMAN, "dying", die="die")
+    wait("its words", lambda: "in it" in open(f"{folder(turns(FOREMAN)[count])}/err.log").read())
+    access("demo-access-after")
+    within("the new access", lambda: token(FOREMAN) == "demo-access-after")
+    reload(good)
+    inside(FOREMAN, "sh", "-c", 'touch "$HOME/demo/die"')
+    said = wait("the ask", lambda: [a for a in entities("ask") if a["open"] and a["agent"] == FOREMAN], losing=True)
+    kept = agent(FOREMAN)["status"]
+    check("after new access and a reload, its access is masked in the ask, and the other words are there",
+          "standard error had ‹secret› in it" in said[0]["text"], said[0]["text"])
+    check("and in the seat's error, with what it wrote on both outputs",
+          "standard error had ‹secret› in it" in json.dumps(kept, ensure_ascii=False)
+          and "standard output had ‹secret› in it" in json.dumps(kept, ensure_ascii=False), kept)
+    resume(FOREMAN)
+    idle(FOREMAN)
+    traces("that turn", MADE_UP, printed)
+
+
 def jwt(claims, mark):
     body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     return f"e30.{body}.{mark}"
@@ -803,8 +828,12 @@ OPENING = ["initialize", "initialized", "account/read"]
 
 
 def codex():
-    scene("12. Codex in the containers")
+    scene("13. Codex in the containers")
     quiet()
+    for seat in PLACES:
+        shown, refused = offers(seat)
+        check(f"{seat} is offered Claude and Codex, and a pick of another says why",
+              shown == {"claude", "codex"} and all("works in a container" in why for why in refused.values()), refused)
     count = len(turns(FOREMAN))
     replace(CODEX_LOGIN, {"auth_mode": "apikey", "OPENAI_API_KEY": "demo-key"})
     pick(FOREMAN, MODEL, "low")
@@ -821,7 +850,7 @@ def codex():
     codex_steered()
     codex_accounts()
     codex_refused()
-    traces("Codex's turns", MADE_UP)
+    traces("Codex's turns", MADE_UP, printed)
 
 
 def codex_logins():
@@ -975,8 +1004,9 @@ def run():
     streams()
     losses()
     losing()
+    dying(good)
     codex()
-    ending(13, "done", CARD)
+    ending(14, "done", CARD)
 
 
 play(run)
