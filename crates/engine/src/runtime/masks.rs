@@ -47,7 +47,9 @@ impl Engine {
     pub(super) fn keep_masks(&mut self, id: &JobId) {
         // Before the secrets are read, so a change meanwhile is seen the next time.
         let Some(login) = self.login_read(id).filter(|l| self.live_of(id).login != Some(*l)) else { return };
-        let own = self.own_home(id).map(Path::to_path_buf);
+        // Only these two sign in from the turn's own home. Another turn's HOME can be the operator's, as in a Sandbox.
+        let copied = matches!(super::watch::cli_of(&self.state, id), Some(Cli::Agy | Cli::Vibe));
+        let own = self.own_home(id).filter(|_| copied).map(Path::to_path_buf);
         let mut digests = Secrets::login_digests(&self.opts.home, own.as_deref());
         if self.live_of(id).login.is_none() {
             digests.extend(self.earlier_digests(id));
