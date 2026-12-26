@@ -116,16 +116,19 @@ After a failure `provider.json` in the folder that stays holds all requests.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 
-**On a disposable host** the script of commit `0ea884a4` passed both ways, unmodified, on 2026-12-25, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
+**On a disposable host** the script of commit `74e295ce` passed both ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 128 passed, none failed, none skipped, and all 67 turns ran in containers.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 135 passed, none failed, none skipped, and all 71 turns ran in containers.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
-- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 75 passed, none failed, none skipped, and all 63 turns ran in containers.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 104 passed, none failed, none skipped, and all 79 turns of the card with containers ran in them.
   The accounts were made up and the providers were the script's own.
 
-The script of commit `1c45a5a7` passed both ways before, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
+Only documents have changed since that commit.
+
+The script of commit `0ea884a4` passed both ways on 2026-12-25, before one side at a time renewed Codex's login and before the masks lasted.
+The script of commit `1c45a5a7` passed both ways before that, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
 Four runs with stand-ins passed before that: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
-Four earlier runs ended early, and each led to a fix:
+Five earlier runs ended early or with failures, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
 - The script's second build was a copy with its commit ID overwritten, and Mork's own check at the reload stopped it.
@@ -134,6 +137,8 @@ Four earlier runs ended early, and each led to a fix:
   Results now come from standard output alone.
 - After its reload Mork looked for the host's `codex` beside the second build, where the script had put none, so no renewal worked.
   The stand-ins are now beside both builds.
+- The script stumbled over a button's command while it looked for a turn's, and started a card before Mork had seen a new sign-in, so 6 checks of commit `8ae2a6e0` failed.
+  It now reads past the buttons, and tries the start again until Mork has seen it.
 
 ### With stand-ins
 
@@ -158,6 +163,8 @@ Four earlier runs ended early, and each led to a fix:
 | A Codex turn whose login was replaced and that ends in an error raises an ask and isn't run again | no | shown |
 | A Codex that shows another user is never given its task; one that shows none is asked again; one with only an API key on the host isn't started | no | shown |
 | Codex's access refused during a turn raises an ask, and the seat's next turn starts on renewed access | no | shown |
+| A CLI that ends without a result after new access and a reload: its last words are in the seat's error, its access masked | no | shown |
+| The models offered to both seats are Claude's and Codex's, as a pick takes them, with `wall = "none"` for the host too | no | shown |
 | Messages steer a running Codex turn; its Mini-Mork killed before the thread, after the task and after a message, each is sent once | no | shown |
 | A reload to another build, and the refusal of another protocol | shown | shown |
 | Main or a Mini-Mork killed during a turn: one launch, each record once | shown | shown |
@@ -182,18 +189,27 @@ All of this was shown on the disposable host:
   A script that a turn left goes on afterwards and wakes its seat once.
 - A Codex turn is picked up after its Mini-Mork was killed.
 - Both renew on the host, once for two running seats, which get the same new access while their earlier access is refused.
-  All 18 renewals came from the host, and none spent a refresh token twice.
+  All 29 renewals came from the host, and none spent a refresh token twice.
 - Claude's access refused during a turn: with a renewal due the turn runs again on new access, and with none due its pool closes and the engine gives the seat Codex.
 - Codex's access refused during a turn raises an ask, and the next turn starts once the login has been renewed.
 - Four failed renewals end in an ask, and `resume` tries again.
   A reload and a stop of Mork wait for a renewal under way.
+- A failed renewal of Codex's login leaves its file as it was, and the next try has the waiting turn start.
 - Mork's read of Codex's usage and a renewal of its login wait for each other.
+- While a turn of Codex on the host is silent and its access refused, a seat in a container waits and nothing is renewed.
+  A reload and a stop each cut a usage read then, and the login file stayed as it was.
+  The seat went on after a single renewal each time: by the host's turn at its next request, and by Mork once that turn was stopped.
+- After 10 minutes of such a wait the seat is held, and its ask names the seat on the host.
+  Once the host's turn had renewed, `resume` had it go on.
 - After an account change the running turn finishes on its first account.
   For Claude, its later readings are left out, and a refusal then ends in an ask without another run.
 - A CLI whose access is another account's is never given its task.
 - No API key was sent, though the image names one for each CLI.
 - No token was left in Mork's records, in what Docker tells or in the arguments of processes, apart from one that a command was told to print.
-  Mork masked that one in what it showed of the running turn.
+  Mork masked that one in what it showed of the turn: while it ran, after new access, another account and a reload, and after its end and a new start of Mork, in a container and on the host.
+- A Claude killed in the middle of a command: its last words are in the seat's error, with its replaced access masked, in a container and on the host.
+- The models offered to seats in containers and on the host are of the CLIs that a pick takes there.
+- With the certificate in the image's system bundle both checks of [the image](#an-image-for-live-agents) pass, and without a bundle both fail.
   The containers' homes were searched four times after turns of either CLI, before that command, and held none.
 
 The CLIs also asked their providers for things that the stand-in doesn't know, such as settings and event logs, and one on the host asked for `github.com`: none of it was answered.
