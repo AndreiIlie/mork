@@ -161,13 +161,13 @@ The builder's run passes there with all 48 checks, and so do 81 other cases, ref
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
 - **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the same image and with the host taken offline, commit `9061dcf6`: 106 passed, none failed, none skipped, and all 79 turns of the card with containers ran in them.
   The accounts were made up and the providers were the script's own.
-- **The builder's run**, on `node:24-bookworm`, commit `01e1ba07`: 37 passed, none failed, none skipped, and all 34 turns ran in containers.
-  Of all 74 jobs, turns or not, the host ran the three that make a candidate, with Git alone.
-  The card stopped before its review then: the review and the landing have run in the build sandbox alone.
+- **The builder's run**, on `node:24-bookworm`, commit `e4beef64`: 48 passed, none failed, none skipped, and all 44 turns ran in containers.
+  Of all 93 jobs, turns or not, the host ran the four that make a candidate, with Git alone.
+  The commit that was checked, tested and reviewed is the one that landed and reached the backup.
 
-Commit `9061dcf6` ran no full card in containers.
-Commit `01e1ba07` passed the run with stand-ins too, with 128 checks, but handled logins as before one side at a time renewed them.
-The two are one build only since then, and that build has run in the build sandbox alone.
+Commit `9061dcf6` ran no full card in containers, and the real CLIs haven't run on a build that does and has its handling of logins.
+Commit `e4beef64` is such a build. Its run with stand-ins passed 134 checks and failed one, the last in the list of failures below.
+The script of commit `01e1ba07` passed the builder's run with 37 checks before, when a full card stopped before its review, and the run with stand-ins with 128, before one side at a time renewed the logins.
 
 The script of commit `60377c09` passed all three ways before, when no install, check or suite of a full card ran in a container yet.
 One of the 29 checks of its builder's run showed less than it said: that `built` with an uncommitted file is sent back could pass on an earlier message about another file.
@@ -175,7 +175,7 @@ The script of commit `74e295ce` passed both ways of a report card earlier that d
 The script of commit `0ea884a4` passed both on 2026-12-25, before one side at a time renewed Codex's login and before the masks lasted.
 The script of commit `1c45a5a7` passed both before that, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
 Four runs with stand-ins passed before that: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
-Five earlier runs ended early or with failures, and each led to a fix:
+Six runs ended early or with failures, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
 - The script's second build was a copy with its commit ID overwritten, and Mork's own check at the reload stopped it.
@@ -186,6 +186,8 @@ Five earlier runs ended early or with failures, and each led to a fix:
   The stand-ins are now beside both builds.
 - The script stumbled over a button's command while it looked for a turn's, and started a card before Mork had seen a new sign-in, so 6 checks of commit `8ae2a6e0` failed.
   It now reads past the buttons, and tries the start again until Mork has seen it.
+- The script counted the start of the turn before with those of the turn whose CLI shows no account, so 1 check of commit `e4beef64` failed.
+  It now waits until every seat is idle, and finds the turn by the step it did.
 
 ### A full card's builder
 

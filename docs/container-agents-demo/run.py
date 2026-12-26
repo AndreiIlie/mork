@@ -564,6 +564,15 @@ def renewals():
     did(FOREMAN, "renewed")
 
 
+def starts_of(step, events):
+    """Each start of the CLI in the turn that did the step: whether it showed no account, its inputs and its steps."""
+    of = lambda event, pid: [e for e in events if e["event"] == event and e["pid"] == pid]
+    did_it = next(e["pid"] for e in events if e["event"] == "step" and e["step"] == step)
+    turn = of("launch", did_it)[0]["parent"]
+    return [(any(e["silent"] for e in of("login", p)), len(of("input", p)), [e["step"] for e in of("step", p)])
+            for p in (e["pid"] for e in events if e["event"] == "launch" and e["parent"] == turn)]
+
+
 def accounts():
     idle(RESEARCHER)
     count, inputs = len(turns(RESEARCHER)), len(log(RESEARCHER, "input"))
@@ -579,16 +588,16 @@ def accounts():
     wait("the ask to close", lambda: not asks(), losing=True)
     did(RESEARCHER, "wrong")
     check("after `resume` the task is done once", records(RESEARCHER, "wrong") == [0])
-    count, starts = len(turns(FOREMAN)), len(log(FOREMAN, "launch"))
+    # The researcher's end wakes the foreman, and the start that shows no account must be one of the next turn's.
+    quiet()
+    count, before = len(turns(FOREMAN)), len(log(FOREMAN))
     inside(FOREMAN, "sh", "-c", 'touch "$HOME/demo/silent"')
     tell(FOREMAN, "silent", records=1)
     did(FOREMAN, "silent")
-    launches = log(FOREMAN, "launch")[starts:]
-    given = [e["pid"] for e in log(FOREMAN, "input") if e["pid"] in [x["pid"] for x in launches]]
+    starts = starts_of("silent", log(FOREMAN)[before:])
     check("a CLI that shows no account is started again in the same turn, and only the second is given the task",
-          len(launches) >= 2 and launches[0]["pid"] not in given and launches[1]["pid"] in given
-          and launches[0]["parent"] == launches[1]["parent"] and records(FOREMAN, "silent") == [0],
-          (len(turns(FOREMAN)) - count, len(launches)))
+          starts == [(True, 0, []), (False, 1, ["silent"])] and len(turns(FOREMAN)) == count + 1
+          and records(FOREMAN, "silent") == [0], (len(turns(FOREMAN)) - count, starts))
 
 
 def killed():
