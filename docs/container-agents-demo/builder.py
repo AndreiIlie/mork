@@ -20,8 +20,9 @@ from common import (
 
 BUILDER, RESEARCHER = f"{CARD}/builder", f"{CARD}/researcher-1"
 REVIEW = f"branch-demo-{CARD}"  # The card of its review, named after its branch.
-FOREMAN, REVIEWER = f"{REVIEW}/foreman", f"{REVIEW}/reviewer-1"
+FOREMAN, REVIEWER, SECOND = (f"{REVIEW}/{name}" for name in ("foreman", "reviewer-1", "reviewer-2"))
 CLONE, MIRROR, SPARE = "/work/demo", f"{HOME}/mirrors/demo", f"{ROOT}/spare.git"
+FOUND = ".git/mork/findings"  # Where a review seat's clone, and the builder's, has findings.
 TAKEN = f"refs/cards/{CARD}"  # Where Mork's own repository has the last commit it took.
 MARK = f"{ROOT}/set-off"  # What a hook or a setting of the clone would leave if the host ever ran it.
 HAND = {"changes": ["One file is added."], "code_shape": ["No module changes."]}
@@ -33,9 +34,8 @@ PLANTING = ["mkdir -p .git/hooks",
             *(f"printf '#!/bin/sh\\n{PLANTED}\\n' > .git/hooks/{h}; chmod +x .git/hooks/{h}" for h in HOOKS),
             *(f"git config {k} '{PLANTED}; true'" for k in ("core.fsmonitor", "core.sshCommand", "core.pager",
                                                             "uploadpack.packObjectsHook", "filter.x.smudge"))]
-PROOF = 'test "$(cat one.txt)" = fixed'  # It fails on the finding's bug and passes on its fix.
-FINDING = {"file": "one.txt", "line": 1, "summary": "one.txt doesn't say that it is fixed",
-           "proof": f"From the clone's root:\n\n{PROOF}\n\nIt exits 1."}
+# It fails on the finding's bug and passes on its fix, by a file beside it.
+SCRIPT = '#!/bin/sh\ntest "$(cat one.txt)" = "$(cat "$(dirname "$0")/wanted")"\n'
 OUTLINE = ["'First part | Add one file | backend=2.0'", "'Second part | Add another | backend=2.0'"]
 # The project's own commands, by the settings that name them. The suite leaves a report that Git sees at first.
 COMMANDS = {
@@ -74,10 +74,16 @@ def begun(seat):
     idle(seat)
 
 
-def ends(step, outcome, run=(), seat=BUILDER, **reply):
-    """Has the seat take one step and end its turn with that outcome, once Mork has nothing more to say by itself."""
+def in_clone(commands):
+    return [f"cd {CLONE} && {c}" for c in commands]
+
+
+def ends(step, outcome, run=(), seat=BUILDER, corrected=None, **reply):
+    """Has the seat take one step and end its turn with that outcome, once Mork has nothing more to say by itself. If
+    Mork sends that back, it does what `corrected` says."""
     quiet()
-    tell(seat, step, run=[f"cd {CLONE} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
+    spec = {"then": corrected} if corrected else {}
+    tell(seat, step, run=in_clone(run), outcome=outcome, hand=HAND, reply=reply, **spec)
     did(seat, step)
     wrong = [r for r in log(seat, "ran", step) if r["code"] != 0]
     if wrong:
@@ -117,8 +123,32 @@ def work():
     return [((j.get("purpose") or {"purpose": j["kind"]})["purpose"], j) for j in jobs]
 
 
+def finding(name, file, summary, proof, **beside):
+    """The commands by which its author writes a finding: what it says, and what stands beside that."""
+    at, said = f"{FOUND}/new/{name}", f"file: {file}\nline: 1\nsummary: {summary}\n\n{proof}\n"
+    files = {"finding.md": said, **{n.replace("_", "."): text for n, text in beside.items()}}
+    return [f"mkdir -p {at}", *(f"printf %s '{text}' > {at}/{n}" for n, text in files.items())]
+
+
+def found():
+    """What Mork's record of the review has of each author's finding; each has one here."""
+    made = [c["review"].get("registry", {}).get("entries", []) for c in entities("card") if c["id"] == REVIEW]
+    return {e["by"]: e for e in made[0]}
+
+
+def holds(seat, at):
+    """What a finding's folder in the seat's clone holds: each file with its digest, and those that can be run."""
+    return inside(seat, "sh", "-c", f"cd {CLONE}/{FOUND}/{at} && find . -type f | sort | xargs sha256sum"
+                                    " && find . -type f -perm /111")[1]
+
+
+def numbers(seat):
+    """The findings in the seat's clone."""
+    return sorted(inside(seat, "ls", f"{CLONE}/{FOUND}/existing")[1].split())
+
+
 def results(kind):
-    """What Mork's journal says of the checks' or the suite's ends."""
+    """What Mork's journal says of what ended or happened so."""
     return [json.loads(d) for (d,) in rows("select data from events where kind = ? order by seq", kind)]
 
 
@@ -376,52 +406,88 @@ def passing(tip):
 
 
 def failing(head):
-    scene("11. A round fails: its finding is text, and nothing else leaves the review's clones")
-    kept = [f"mkdir -p .git/mork/proofs node_modules && echo '{PROOF}' > .git/mork/proofs/fixed.sh",
-            "echo mine > node_modules/mine"]
-    look = line(REVIEWER, "look", run=[f"cd {CLONE} && {c}" for c in (
-        *kept, "! sh .git/mork/proofs/fixed.sh", *PLANTING, "echo theirs > theirs.txt", "git add theirs.txt",
-        "git commit -qm Theirs", "echo loose > loose.txt", "echo more >> README.md")],
-        outcome="review-fail", reply={"findings": [FINDING]})
-    ends("spawn", "working", [f"mork ctl spawn {REVIEW} reviewer 'Read the change.\n{ours(look)}' --topic correctness"
-                              " --difficulty correctness=2.0"], seat=FOREMAN)
-    begun(REVIEWER)
-    common.PLACES[REVIEWER] = f"{REVIEWER}/dm"
-    did(REVIEWER, "look")
+    scene("11. A round fails: each finding is a folder that its author alone changes, and nothing else leaves a clone")
+    proof = f"Run `sh {FOUND}/existing/<n>/index.sh` from the root: it exits 1."
+    looks = {
+        REVIEWER: [*finding("text", "one.txt", "one.txt has the wrong word", proof, index_sh=SCRIPT, wanted="fixed\n"),
+                   f"chmod +x {FOUND}/new/text/index.sh", f"! sh {FOUND}/new/text/index.sh",
+                   "echo mine > node_modules/mine", *PLANTING, "echo theirs > theirs.txt", "git add theirs.txt",
+                   "git commit -qm Theirs", "echo loose > loose.txt", "echo more >> README.md"],
+        SECOND: finding("text", "README.md", "README.md is short", "Reading it settles this: it must name one.txt."),
+    }
+    task = lambda seat: "Read the change.\n" + ours(line(seat, "look", run=in_clone(looks[seat]), outcome="review-fail"))
+    ends("spawn", "working", [f"mork ctl spawn {REVIEW} reviewer '{task(seat)}' --topic {t} --difficulty {t}=2.0"
+                              for seat, t in ((REVIEWER, "correctness"), (SECOND, "integrity"))], seat=FOREMAN)
+    for seat in (REVIEWER, SECOND):
+        begun(seat)
+        common.PLACES[seat] = f"{seat}/dm"
+        did(seat, "look")
+    quiet()
     wrong, theirs = [r for r in log(REVIEWER, "ran") if r["code"]], there("rev-parse", "HEAD", seat=REVIEWER)
-    check("its reviewer has a third clone, made at the same commit, where it proves its finding and commits",
-          not wrong and there("rev-parse", "HEAD~1", seat=REVIEWER) == head == container(REVIEWER)["stands"]
-          and len({container(s)["id"] for s in common.PLACES}) == 3, wrong)
-    raised = FINDING | {"summary": f"[reviewer-1] {FINDING['summary']}"}
-    ends("fail", "review-fail", seat=FOREMAN, findings=[raised], fix_difficulty="backend=2.0")
-    told = wait("the finding", lambda: [m for m in messages(FINDING["summary"]) if m["place"] == CARD])
+    check("each reviewer has a clone of its own, made at the same commit, where one runs its proof and commits",
+          not wrong and there("rev-parse", "HEAD~1", seat=REVIEWER) == head == there("rev-parse", "HEAD", seat=SECOND)
+          and len({container(s)["id"] for s in common.PLACES}) == 4, wrong)
+    first, second = (found()[name]["n"] for name in ("reviewer-1", "reviewer-2"))
+    wrote = holds(REVIEWER, "new/text")
+    check("their folders of one name have a number each, and the foreman's clone has both as they were written",
+          {first, second} == {1, 2} and holds(FOREMAN, f"existing/{first}") == wrote != holds(SECOND, "new/text")
+          == holds(FOREMAN, f"existing/{second}") and wrote.endswith("./index.sh"), wrote)
+    more = line(REVIEWER, "complete", outcome="review-fail", run=in_clone([
+        f"echo 'The word in wanted must be all of one.txt.' >> {FOUND}/existing/{first}/finding.md"]))
+    ask = f"mork ctl say {REVIEWER}/dm --to reviewer-1 --kind request --text 'Say what a fix must do.\n{ours(more)}'"
+    ends("early", "review-fail", [f"echo Mine. >> {FOUND}/existing/{first}/finding.md", *finding(
+        "1", "one.txt", "one.txt has one line", "Reading it settles this: it must have two.")], seat=FOREMAN,
+         accepted=[str(first), "new/1", "9"], fix_difficulty="backend=2.0",
+         corrected={"name": "ask", "run": in_clone([ask]), "outcome": "working"})
+    said = [r["reason"] for r in results("reply.refused")][-1]
+    check("a verdict that accepts a finding its foreman changed comes back whole, and says whose it is",
+          f"`accepted` names `{first}`: you changed your copy of it (`finding.md`), and only reviewer-1 changes it" in said
+          and "`accepted` names `9`: no finding has that number" in said and "foreman" not in found(), said)
+    did(FOREMAN, "ask")
+    did(REVIEWER, "complete")
+    quiet()
+    completed = holds(REVIEWER, f"existing/{first}")
+    check("its author completes it under the same number, and the foreman has that version",
+          found()["reviewer-1"]["n"] == first and len(found()["reviewer-1"]["versions"]) == 2
+          and holds(FOREMAN, f"existing/{first}") == completed != wrote, found()["reviewer-1"])
+    ends("fail", "review-fail", seat=FOREMAN, accepted=[f"#{first}", "new/1"], fix_difficulty="backend=2.0")
+    told = wait("the findings", lambda: [m for m in messages("one.txt has the wrong word") if m["place"] == CARD])
     idle(BUILDER)
-    check("the builder is told the finding once, with the whole proof",
-          len(told) == 1 and told[0]["to"] == "builder" and FINDING["proof"] in told[0]["text"], told[0]["text"])
-    check("no proof came as a file, to the host or to the builder", not os.path.exists(f"{HOME}/proofs")
-          and inside(BUILDER, "test", "-e", f"{CLONE}/.git/mork/review-proofs")[0] == 1)
+    own = found()["foreman"]["n"]
+    check("the builder is told the two that the verdict accepts, once, with their proofs",
+          own == 3 and len(told) == 1 and told[0]["to"] == "builder" and "must be all of one.txt." in told[0]["text"]
+          and "it must have two." in told[0]["text"] and "README.md is short" not in told[0]["text"], told[0]["text"])
+    check("and its clone has their folders alone, the reviewer's as completed",
+          numbers(BUILDER) == [str(first), str(own)] and holds(BUILDER, f"existing/{first}") == completed, numbers(BUILDER))
+    kept = os.listdir(f"{HOME}/findings/{REVIEW}")
+    check("the host keeps each version once, and nothing of the turns that brought them", len(kept) == 4
+          and not [n for _, _, names in os.walk(f"{HOME}/jobs") for n in names if n == "findings.pack"], kept)
     check("the reviewer's commit is in no other clone and not in Mork's repository",
           mirrored(f"{theirs}^{{commit}}") is None and mirrored(TAKEN) == head == there("rev-parse", "HEAD")
           and all(there("cat-file", "-e", theirs, seat=s).startswith("exit") for s in (BUILDER, FOREMAN)), theirs)
-    return theirs
+    return theirs, first, own, completed
 
 
-def correcting(head, theirs):
-    scene("12. The correction is reviewed in the same clones, made again for it")
+def correcting(head, theirs, first, own, completed):
+    scene("12. The correction is reviewed in the same clones, made again for it, by the proof that its builder ran")
     boxes = [container(s)["id"] for s in (FOREMAN, REVIEWER)]
-    ends("fix", "built", ["echo fixed > one.txt", "git commit -qam 'Fix one.txt'"], review=2.0)
+    proof = f"sh {FOUND}/existing/{first}/index.sh"
+    ends("fix", "built", [f"! {proof}", "echo fixed > one.txt", proof, "git commit -qam 'Fix one.txt'"], review=2.0)
     round_asked(3)
     fixed = there("rev-parse", "HEAD")
     seen = lambda seat: (there("rev-parse", "HEAD", seat=seat), there("rev-parse", "refs/rounds/2", seat=seat))
     check("the foreman's clone moved to the new commit before the round was asked, with the last round beside it",
           rounds()[-1]["commit"] == fixed == card()["head"] and seen(FOREMAN) == (fixed, head), seen(FOREMAN))
-    again = line(REVIEWER, "again", outcome="review-pass", run=[f"cd {CLONE} && {c}" for c in (
-        "sh .git/mork/proofs/fixed.sh", f"mork ctl resolve {REVIEW} 1")])
+    check("and has every finding again, the one that no verdict accepted too", numbers(FOREMAN) == ["1", "2", "3"],
+          numbers(FOREMAN))
+    again = line(REVIEWER, "again", outcome="review-pass", run=in_clone([proof, f"mork ctl resolve {REVIEW} {first}"]))
     ends("call", "working", [f"mork ctl say {REVIEWER}/dm --to reviewer-1 --kind request --text 'Check the fix.\n"
                              f"{ours(again)}'"], seat=FOREMAN)
     did(REVIEWER, "again")
     wrong = [r for r in log(REVIEWER, "ran", "again") if r["code"]]
-    check("so did the reviewer's, whose own proof stayed and passes on the fix", not wrong and seen(REVIEWER) == (fixed, head),
+    check("so did the reviewer's, with its own finding alone, as the builder had it, whose proof passes on the fix",
+          not wrong and seen(REVIEWER) == (fixed, head) and numbers(REVIEWER) == [str(first)]
+          and holds(REVIEWER, f"existing/{first}") == completed == holds(BUILDER, f"existing/{first}"),
           wrong or seen(REVIEWER))
     left = inside(REVIEWER, "sh", "-c", f"cd {CLONE} && cat node_modules/mine && ls -d theirs.txt loose.txt .git/hooks")[1]
     check("what Git ignores stayed too; its commit, files, changes, hooks and settings are gone",
@@ -429,10 +495,10 @@ def correcting(head, theirs):
           and there("status", "--porcelain", seat=REVIEWER) == "" and there("cat-file", "-e", theirs, seat=REVIEWER).startswith("exit")
           and there("config", "core.fsmonitor", seat=REVIEWER).startswith("exit"), left)
     check("both in the containers they had", boxes == [container(s)["id"] for s in (FOREMAN, REVIEWER)])
-    return fixed
+    return fixed, own
 
 
-def landing(fixed):
+def landing(fixed, own):
     scene("13. What passed lands and is backed up, and what the builder's clone still held is kept")
     wait("the suite on the fix", lambda: results("suite.result")[-1]["head"] == fixed)
     quiet()
@@ -449,7 +515,8 @@ def landing(fixed):
     os.chmod(f"{SPARE}/hooks/post-receive", 0o755)
 
     def passes():
-        tell(FOREMAN, "pass", outcome="review-pass")
+        # Its own finding's fix is its to check.
+        tell(FOREMAN, "pass", outcome="review-pass", run=in_clone([f"mork ctl resolve {REVIEW} {own}"]))
         wait("the landing", lambda: card()["stage"] == "done")
         return True, ""
 
@@ -468,7 +535,7 @@ def landing(fixed):
                              env=environment(), text=True, capture_output=True).stdout
     check("the records have the builder's handoff, commit and loose file, and nothing of the review's clones",
           says("note.md") == "note\n" and late in commits and "+loose" in says("changes.patch")
-          and "theirs" not in says("changes.patch") and "fixed.sh" not in kept, sorted(kept))
+          and "theirs" not in says("changes.patch") and "index.sh" not in kept, sorted(kept))
     elsewhere = [what for what, j in work() if not j["spec"].get("container")]
     check(f"of all {len(work())} jobs of the three cards, turns or not, the host ran four alone: the candidates, which Git"
           " makes", elsewhere == ["candidate"] * 4, elsewhere)
@@ -490,7 +557,7 @@ def run():
     losing(head, tip)
     voiding(tip)
     head = passing(joining())
-    landing(correcting(head, failing(head)))
+    landing(*correcting(head, *failing(head)))
 
 
 if __name__ == "__main__":

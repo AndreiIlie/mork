@@ -108,11 +108,15 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 - The base moves during the next checks, and the builder is asked to merge it: Mork merges nothing in the clone.
 - The merged commit passes the checks and the suite, while a message to the builder waits for the suite's end.
   The journal names that commit, the image's ID and the commands.
-- Meanwhile the review's foreman is asked for the next round, in a container and clone of its own at that commit, and has a reviewer in another.
-- The reviewer fails the commit with a finding.
-  The builder gets it as text, with the whole proof in it, and the commit that the reviewer makes goes nowhere.
-- The builder corrects its work, and the next round finds both review clones made again at the new commit.
-  The reviewer's proof and what Git ignores are still there, and its commit, files, hooks and settings are gone.
+- Meanwhile the review's foreman is asked for the next round, in a container and clone of its own at that commit, and has two reviewers in others.
+- Each reviewer fails the commit with a finding, which is a folder in its clone: one with a script that shows it, one that reading settles.
+  Mork numbers them and puts both in the foreman's clone, and the commit that a reviewer makes goes nowhere.
+- The foreman accepts the first after changing its own copy of it, and its verdict comes back.
+  It asks that finding's reviewer instead, who completes it under the same number, and then accepts that version and a finding of its own.
+  The builder gets these two, as text and as folders, and not the one left out.
+- The builder runs the reviewer's script, which fails, corrects its work, and runs it again.
+  The next round finds the review's clones made again at the new commit, where that reviewer runs the same script and resolves its finding.
+  What Git ignores is still there, and the reviewer's commit, files, hooks and settings are gone.
 - The round passes, and the commit lands in the project's checkout and in a bare repository beside it, as the backup.
 - The builder's clone holds a commit, a loose file and a handoff by then, and the script finds them in the project's records.
 
@@ -153,7 +157,7 @@ After a failure `provider.json` in the folder that stays holds all requests.
 **In the build sandbox** there is no Docker daemon.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
-The builder's run passes there with all 48 checks, and so do 81 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
+The builder's run passes there with all 53 checks, and so do 110 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
 
 **On a disposable host** the script has run in parts, each time unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 
@@ -226,6 +230,14 @@ Only the build sandbox shows these:
 - Mork restarted while a review clone is made, or away at its end, has it once, and a container that dies meanwhile is one red ask.
 - A foreman whose container can't be made or is lost before its round is asked, and a reviewer whose container is lost during a turn or between two, wait for `resume`, which makes a clone at the latest round's commit.
 - A foreman that was stopped, or whose turn failed, is started again by the next round.
+- A finding's folder that lacks something, is too large, holds a link or a secret that Mork knows goes back with the reply, everything wrong with it named, and nothing of either is recorded.
+- A verdict that accepts a settled finding, or one its author revised after the foreman's turn began, comes back too, and the correction starts with the author's latest version.
+- Findings are taken once though Mork, a Mini-Mork or the link in the container is killed while they are on their way, or Mork while it keeps them.
+  A turn that loses its container then is lost, and nothing of it is recorded.
+- A stopped turn, and a verdict on a round that is over, bring nothing out: the folders wait in the clone for the seat's next verdict.
+- A host that can't keep a finding, or no longer has it whole, is a red ask before anything goes on, and nobody's reply is blamed.
+- Links and files that a seat puts in place of Mork's own folders of findings are replaced, and none is followed.
+- A reviewer, a foreman and a builder whose container was replaced have their findings again, and a review's folders go from the host with the first daily clean-up after it ended.
 - A card closed during a round leaves no container, and nothing of its review's clones is kept.
 
 Git in the project's checkout on the host was tried in the build sandbox too, with a hook and a file-system monitor that leave a file, and a local bare repository as the backup.
@@ -342,6 +354,11 @@ It can read the file, copy the token and send it anywhere: outbound access is op
 Mork removes the file after the turn, and a copy goes on working until it ends or the provider revokes it.
 Treat everything that runs there as able to act as that account: what the agents run, what the repository's scripts and packages do, and what the image brings.
 What a turn's commands print stays in Mork's job folder as it was printed, for three days, and with Codex in those of the seat's later turns too: it tells a resumed thread's past again.
+
+**A review finding's script runs in other seats' containers.**
+A reviewer writes it, and the foreman and the builder that fixes the finding run it as themselves, each in its own container, where its own access token can be read.
+Mork checks what it carries between them for secrets it knows, for links and for size, never for what a script does, and runs none itself.
+The seats are told to read such a script first.
 
 **What Mork masks, and what it doesn't.**
 In a turn's steps Mork shows its commands, never their output, and masks the logins' tokens and the other secrets it knows in them.

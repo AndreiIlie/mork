@@ -1,6 +1,7 @@
 // What both stand-in CLIs of the container demo share: no model and no provider.
 // Their input holds lines `@demo <seat> <step> {"run", "records", "gap", "until", "hold", "die", "fail", "message",
-// "outcome", "reply", "hand"}`, each done once.
+// "outcome", "reply", "hand", "then"}`, each done once. `then` is the step of the seat's next turn that brings none, as
+// one that has its reply corrected.
 'use strict'
 const fs = require('fs')
 const path = require('path')
@@ -28,6 +29,10 @@ function take(text) {
     fs.writeFileSync(mark, '')
     steps.push({ name, ...JSON.parse(spec) })
   }
+  if (!steps.length && told('then')) {
+    steps.push(JSON.parse(fs.readFileSync(path.join(home, 'then'))))
+    forget('then')
+  }
 }
 
 // Says on both outputs what access the CLI had, and ends without a result once it is told.
@@ -42,6 +47,7 @@ async function die(when) {
 
 async function perform(step, say) {
   log('step', { step: step.name })
+  if (step.then) fs.writeFileSync(path.join(home, 'then'), JSON.stringify(step.then))
   for (const command of step.run ?? []) {
     const r = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' })
     log('ran', { step: step.name, code: r.status, out: (r.stdout + r.stderr).slice(-3000) })
