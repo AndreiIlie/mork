@@ -52,8 +52,6 @@ pub struct Folder {
 }
 
 const TEXT: &str = "`findings` is empty in this review: write each finding as a folder under `.git/mork/findings/new/`";
-// How many faults a refusal lists.
-const LISTED: usize = 20;
 const NOT_YOURS: &str = "`accepted` is only for the `review-fail` of a container card's review foreman: leave it empty";
 
 /// What a verdict of the round under way records, once its reply is accepted.
@@ -147,13 +145,11 @@ pub(crate) fn together<T>(
     if let [one] = faults.as_slice() {
         return Err(one.clone());
     }
-    let more = faults.len().saturating_sub(LISTED);
-    let more = if more > 0 { format!("\n- and {more} more") } else { String::new() };
     Err(format!(
-        "{} things in it and in your clone's `{}/` need a correction, and nothing of either was recorded:\n- {}{more}",
+        "{} things in it and in your clone's `{}/` need a correction, and nothing of either was recorded:\n- {}",
         faults.len(),
         super::FOLDER,
-        faults.iter().take(LISTED).map(String::as_str).collect::<Vec<_>>().join("\n- ")
+        faults.join("\n- ")
     ))
 }
 

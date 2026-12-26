@@ -20,7 +20,7 @@ A full card has no foreman: its builder runs it.
 
 ## Delegating
 
-A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone; a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`.
+A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone; a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`, or in a container in its findings' folders.
 A reviewer in a container has a clone of its own that you can't read: Mork puts its findings into yours as folders, and only it changes them.
 The `delegating` skill says how to rate, task, reuse and steer them.
 
@@ -64,3 +64,4 @@ When your review's seats run in containers, a `review-fail` names the findings i
 A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
 
 What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.
+Nothing is kept from a review seat's container: put what must outlive the review into your reply.

@@ -8,11 +8,13 @@ use std::path::{Path, PathBuf};
 
 use crate::jobs::docker_attach::owned::SOCKET_DIR;
 use crate::jobs::mini::Folder;
+use crate::snapshots::tree;
 
 const MOST_BYTES: u64 = 256 << 20;
 const MOST_FILES: usize = 5000;
-// How many of the files left out are named to the seat.
+// How many of the files left out are named to the seat in its prompt. A list beside its inputs names more than that.
 const NAMED: usize = 20;
+const LEFT_OUT: &str = "inputs.left-out";
 
 /// Brings the container's folder in step with `skills` and with the seat's `inputs`, if it gets any, and returns the
 /// inputs that were left out.
@@ -23,6 +25,12 @@ pub(super) fn renew(folder: &Folder, skills: Option<&Path>, inputs: Option<&Path
     let mut c = Copying { left: Vec::new(), files: 0, bytes: 0 };
     if let Some(from) = inputs {
         c.folder(from, &folder.inputs(), Path::new(""))?;
+    }
+    let list = folder.inputs().with_file_name(LEFT_OUT);
+    tree::remove(&list)?;
+    if c.left.len() > NAMED {
+        std::fs::write(&list, c.left.join("\n") + "\n")?;
+        std::fs::set_permissions(&list, Permissions::from_mode(0o644))?;
     }
     Ok(c.left)
 }
@@ -35,9 +43,7 @@ fn renew_skills(folder: &Folder, from: &Path) -> io::Result<()> {
     let seen = Path::new(SOCKET_DIR).join(&name);
     if !to.exists() {
         let part = link.with_file_name(".skills");
-        if part.exists() {
-            std::fs::remove_dir_all(&part)?;
-        }
+        tree::remove(&part)?;
         Copying { left: Vec::new(), files: 0, bytes: 0 }.folder(from, &part, Path::new(""))?;
         std::fs::rename(&part, &to)?;
     }
@@ -91,7 +97,7 @@ impl Copying {
         for old in std::fs::read_dir(to)? {
             let old = old?;
             if !kept.contains(&old.file_name()) {
-                removed(&old.path())?;
+                tree::remove(&old.path())?;
             }
         }
         Ok(())
@@ -111,25 +117,38 @@ impl Copying {
             return Ok(true);
         }
         let part = to.with_file_name(".mork-part");
-        removed(&part)?;
+        tree::remove(&part)?;
         let mut out = std::fs::File::create(&part)?;
         io::copy(&mut src, &mut out)?;
         let runs = is.permissions().mode() & 0o100 != 0;
         out.set_permissions(Permissions::from_mode(if runs { 0o755 } else { 0o644 }))?;
         out.set_modified(is.modified()?)?;
-        removed(to)?;
+        tree::remove(to)?;
         std::fs::rename(&part, to)?;
         Ok(true)
     }
 }
 
-fn removed(path: &Path) -> io::Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) if m.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+/// Hands a job what `fill` puts into a folder: the seat finds it under `to/<job>`, whole at once, in place of what an
+/// earlier job was handed. What is there already stays.
+pub(super) fn hand_whole(to: &Path, job: &str, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let dest = to.join(job);
+    if dest.exists() {
+        return Ok(());
     }
+    tree::remove(to)?;
+    let part = to.join(format!(".{job}"));
+    for dir in [to, part.as_path()] {
+        std::fs::create_dir(dir)?;
+        std::fs::set_permissions(dir, Permissions::from_mode(0o755))?;
+    }
+    fill(&part)?;
+    std::fs::rename(part, dest)
+}
+
+/// The same file at `to`, or a copy where the two folders can't share one.
+pub(super) fn link_or_copy(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(drop))
 }
 
 /// What the seat is told of the inputs that were left out.
@@ -139,7 +158,8 @@ pub(super) fn left_line(left: &[String]) -> String {
     }
     let named: Vec<String> = left.iter().take(NAMED).map(|p| format!("`{p}`")).collect();
     let more = left.len().saturating_sub(NAMED);
-    let more = if more == 0 { String::new() } else { format!(" and {more} more") };
+    let more =
+        if more == 0 { String::new() } else { format!(" and {more} more, all listed in `{SOCKET_DIR}/{LEFT_OUT}`") };
     format!(
         "\n\nThese files of the card's `work/` folder aren't in `/run/mork/inputs/`, being links or special files or past \
          its limit of {MOST_FILES} files and {} MiB: {}{more}.\n",

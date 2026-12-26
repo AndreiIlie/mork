@@ -108,13 +108,7 @@ impl Worktree {
             fresh_dir(&dir)?;
         }
         let (bundle, r) = self.bundle_of(&c.project, &format!("{card}-start"), at, exports)?;
-        // A later run's clone starts on its branch, the base's tip beside it (fac-111).
-        let tip = c.base_tip.as_ref().filter(|t| c.mode != Mode::Review && t.as_str() != at);
-        let into = if c.mode == Mode::Review || tip.is_some() {
-            format!("refs/remotes/origin/{branch}")
-        } else {
-            format!("refs/remotes/origin/{}", p.base)
-        };
+        let (into, tip) = self.start_of(at, branch);
         let d = dir.display().to_string();
         let mut pl = plan(
             &Purpose::Clone { card: card.clone(), at: mork_types::Sha::new(at), branch: branch.to_owned() },
@@ -150,6 +144,21 @@ impl Worktree {
         pl.files.insert("work.json".into(), json_of(&order)?);
         pl.copies.insert("start.bundle".into(), bundle);
         Ok(pl)
+    }
+
+    /// The ref that a new clone at `at` starts at, and the base's tip that it has beside it: a later run's starts on its
+    /// branch (fac-111).
+    pub(super) fn start_of(&self, at: &str, branch: &str) -> (String, Option<&Sha>) {
+        let review = self.card.mode == Mode::Review;
+        let tip = self.card.base_tip.as_ref().filter(|t| !review && t.as_str() != at);
+        let on = if review || tip.is_some() { branch } else { &self.project.base };
+        (format!("refs/remotes/origin/{on}"), tip)
+    }
+
+    /// The commit that a capture's bundle starts past: the recovered fork point, else the card's.
+    pub(super) fn past<'a>(&'a self, recover: Option<&'a Sha>) -> Result<&'a Sha, String> {
+        let c = &self.card;
+        Ok(recover.or(c.fork.as_ref()).or(c.base_tip.as_ref()).ok_or("the card has no fork point")?)
     }
 
     // A later round's clone keeps the round before it as `refs/rounds/<n>` (fac-251) and, when both
@@ -197,7 +206,7 @@ impl Worktree {
         let c = &self.card;
         let p = &self.project;
         let dir = self.home.clones().join(card.as_str()).display().to_string();
-        let past = recover.or(c.fork.as_ref()).or(c.base_tip.as_ref()).ok_or("the card has no fork point")?;
+        let past = self.past(recover)?;
         let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), &dir, &c.project).rw(dir);
         let base_in = match base_in {
             Some(tip) => {
@@ -262,8 +271,8 @@ impl Worktree {
     }
 }
 
-// A review clone's remote branch is the candidate, not the base (fac-165); no local base there,
-// nor where the card's own branch has the base's name.
-fn local_base(c: &Card, branch: &str, base: &str) -> Option<String> {
+/// The local branch of the base that a clone gets beside `branch`. A review clone's remote branch is the candidate, not the
+/// base (fac-165); no local base there, nor where the card's own branch has the base's name.
+pub(super) fn local_base(c: &Card, branch: &str, base: &str) -> Option<String> {
     (c.mode != Mode::Review && branch != base).then(|| base.to_owned())
 }

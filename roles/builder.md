@@ -110,6 +110,7 @@ In that turn, merge the base's tip, already in the clone as `origin/<base>` and 
 
 **A full card's build runs:** to show the build works, the builder runs only the checks gate and the project's existing test command on what it touched.
 Use `mork test --checks`, `--file`, or `--run` on a narrow target.
+In a container, where `mork test` is refused, run the project's checks command and those tests directly.
 For that, it writes no script or harness of its own, starts no server, seeds no data, takes no screenshot, and probes nothing it started and no running app or server.
 
 **Exceptions:**

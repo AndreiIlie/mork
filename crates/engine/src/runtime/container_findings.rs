@@ -16,6 +16,7 @@ use mork_types::reply::Finding;
 use mork_types::review::registry::Handed;
 use mork_types::state::Job;
 
+use super::container_files::{hand_whole, link_or_copy};
 use super::containers::Heard;
 use super::{Engine, Input};
 use crate::jobs::findings::{Content, Entry, Pack, Said, Unread, plain};
@@ -27,7 +28,7 @@ use crate::snapshots::tree;
 /// The folders that an ended turn wrote, or what of the host's own kept them from being read or kept.
 pub(super) type Read = Result<Vec<Folder>, String>;
 
-// How many faults of one folder are named.
+// How many paths tell how a seat changed another's folder.
 const NAMED: usize = 5;
 // The longest path that is shown of a seat's.
 const SHOWN: usize = 200;
@@ -211,11 +212,6 @@ impl Reading {
                 }
             }
         }
-        let more = wrong.len().saturating_sub(NAMED);
-        wrong.truncate(NAMED);
-        if more > 0 {
-            wrong.push(format!("and {more} more"));
-        }
         finding.ok().filter(|_| wrong.is_empty()).ok_or_else(|| wrong.join("; "))
     }
 }
@@ -266,29 +262,20 @@ fn keep(kept: &Path, hash: &str, content: &Content, job: &str) -> io::Result<()>
 
 // Hands the listed findings in under `to/<job>`, whole at once, in place of what an earlier turn was handed.
 fn hand(to: &Path, job: &str, handed: &Handed, kept: &Path) -> io::Result<()> {
-    let dest = to.join(job);
-    if dest.exists() {
-        return Ok(());
-    }
-    tree::remove(to)?;
-    let part = to.join(format!(".{job}"));
-    for dir in [to, part.as_path()] {
-        std::fs::create_dir(dir)?;
-        std::fs::set_permissions(dir, Permissions::from_mode(0o755))?;
-    }
-    for f in &handed.folders {
-        let there = part.join(&f.hash);
-        if !there.exists() {
-            linked(&kept.join(&f.hash), &there).map_err(|e| {
-                let from = kept.join(&f.hash);
-                io::Error::new(e.kind(), format!("finding {} from {}: {e}", f.n, from.display()))
-            })?;
+    hand_whole(to, job, |part| {
+        for f in &handed.folders {
+            let there = part.join(&f.hash);
+            if !there.exists() {
+                linked(&kept.join(&f.hash), &there).map_err(|e| {
+                    let from = kept.join(&f.hash);
+                    io::Error::new(e.kind(), format!("finding {} from {}: {e}", f.n, from.display()))
+                })?;
+            }
         }
-    }
-    let list = part.join(mini::findings::LIST);
-    std::fs::write(&list, serde_json::to_vec(handed)?)?;
-    std::fs::set_permissions(&list, Permissions::from_mode(0o644))?;
-    std::fs::rename(part, dest)
+        let list = part.join(mini::findings::LIST);
+        std::fs::write(&list, serde_json::to_vec(handed)?)?;
+        std::fs::set_permissions(&list, Permissions::from_mode(0o644))
+    })
 }
 
 // The kept files themselves, which the container sees read-only.
@@ -302,7 +289,7 @@ fn linked(from: &Path, to: &Path) -> io::Result<()> {
         if e.file_type()?.is_dir() {
             linked(&path, &there)?;
         } else {
-            std::fs::hard_link(&path, &there).or_else(|_| std::fs::copy(&path, &there).map(drop))?;
+            link_or_copy(&path, &there)?;
         }
     }
     Ok(())

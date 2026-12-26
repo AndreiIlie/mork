@@ -88,9 +88,8 @@ pub fn handed(state: &State, a: &Agent) -> Option<Handed> {
     }
     let rc = state.cards.get(&super::gate::id_of(card)).filter(|rc| rounds::reviews(rc))?;
     let review = rc.review.as_deref()?;
-    let given = Some(&review.registry.given).filter(|g| !g.is_empty())?;
-    // The host keeps no folder of a review that ended.
-    let open = given.iter().filter(|g| rc.stage.is_live() && !settled(review, g.n));
+    // With none open its list is empty, and what it was given before goes. The host keeps no folder of a review that ended.
+    let open = review.registry.given.iter().filter(|g| rc.stage.is_live() && !settled(review, g.n));
     let folders = open.map(|g| HandedFolder { n: g.n, hash: g.hash.clone(), own: false }).collect();
     Some(Handed { review: rc.id.clone(), clone, writes: false, folders, numbered: Vec::new() })
 }

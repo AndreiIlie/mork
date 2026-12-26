@@ -156,9 +156,10 @@ fn remove(p: &mut Poster<'_>, c: Container) {
     p.act(what);
 }
 
-/// Its removal ended, by Mork or by the operator's word.
+/// Its removal ended, by Mork or by the operator's word. What it kept of a builder's clone is filed as the card's handoff.
 pub(crate) fn removed(p: &mut Poster<'_>, card: &CardId, name: &str, how: &Value) {
-    if p.state.containers.contains_key(name) {
+    if let Some(c) = p.state.containers.get(name) {
+        crate::memory::handed_off(p, card, c.run, how);
         p.journal("container.removed", Some(card.as_str()), json!({"name": name, "result": how}));
         p.other.push(Change::RemoveContainer { name: name.to_owned() });
     }

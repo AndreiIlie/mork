@@ -7,7 +7,7 @@ use mork_types::Sha;
 use mork_types::card::Card;
 use mork_types::config::{Config, ProjectConfig};
 use mork_types::container::Phase;
-use mork_types::work::{CheckRun, Checkout, Purpose};
+use mork_types::work::{CheckRun, Checkout, FinalRun, Purpose};
 use serde_json::json;
 
 use super::clones::{builder, owns};
@@ -94,11 +94,12 @@ pub fn void(before: &Checkout, after: &Checkout, head: &Sha) -> Option<String> {
 }
 
 /// The request that a void run sends its builder.
-pub(crate) fn void_words(what: &str, why: &str) -> String {
+pub(crate) fn void_words(what: &str, why: &str, tied: Option<String>) -> String {
+    let tied = ran_there("\n\nIt", tied, ".");
     format!(
         "Mork ran {what} in your clone, and the result counts for nothing: {why}. A script of yours may still be \
          writing there: stop it. Then commit or remove what is left, have Git ignore what your tools write, and end \
-         `built` again."
+         `built` again.{tied}"
     )
 }
 
@@ -111,6 +112,35 @@ pub(crate) fn tied(commit: &str, image: &str, command: &str) -> String {
 pub(crate) fn checks_tied(card: &Card, run: &CheckRun) -> Option<String> {
     let (image, command) = run.folder_commit.split_once(' ').filter(|_| owns(card))?;
     Some(tied(run.head.as_str(), image, command))
+}
+
+/// The same for a suite on the commit that `run` was made on.
+pub(crate) fn suite_tied(run: &FinalRun, test: &str) -> Option<String> {
+    run.image.as_ref().map(|image| tied(run.head.as_str(), image, test))
+}
+
+/// The same for the last command that a candidate's run in a container came to.
+pub(crate) fn run_tied(purpose: &Purpose, run: &FinalRun) -> Option<String> {
+    let test = if let Purpose::TrainRun { test, .. } = purpose { test.as_deref() } else { None };
+    let checks = || run.checks.as_ref().and_then(|c| c.folder_commit.split_once(' ')).map(|(_, command)| command);
+    let last = match &run.install {
+        Some(install) => install.command.as_deref(),
+        None => test.filter(|_| run.ran).or_else(checks),
+    };
+    suite_tied(run, last?)
+}
+
+/// A sentence that says where a run was made, between `lead` and `end`; nothing for a run on the host.
+pub(crate) fn ran_there(lead: &str, tied: Option<String>, end: &str) -> String {
+    tied.map(|t| format!("{lead} ran in the builder's container: {t}{end}")).unwrap_or_default()
+}
+
+/// Records a container's suite whose end is no verdict on the commit: `untrusted`, or `void`.
+pub(crate) fn suite_uncounted(p: &mut Poster<'_>, card: &Card, purpose: &Purpose, run: &FinalRun, result: &str) {
+    if let (Purpose::TrainRun { test: Some(test), .. }, Some(image), true) = (purpose, &run.image, run.ran) {
+        let data = json!({"head": card.head, "commit": run.head, "image": image, "command": test, "result": result});
+        p.journal("suite.uncounted", Some(card.id.as_str()), data);
+    }
 }
 
 /// Records what a container card's checks ended as, and says in its room that they passed.

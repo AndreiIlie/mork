@@ -65,8 +65,8 @@ pub fn line(what: &OrchestratorWhat) -> Option<String> {
     })
 }
 
-/// Whether a card that ended has settled (fac-287): its seats' closing turns ended and its clone,
-/// its handoff copied first, gone. Only then does its line say all it left.
+/// Whether a card that ended has settled (fac-287): its seats' closing turns ended and its clone, or its builder's
+/// container, gone, its handoff copied first. Only then does its line say all it left.
 pub fn settled(state: &State, card: &Card) -> bool {
     let id = card.id.as_str();
     let closing = state.agents.values().any(|a| a.retiring.is_some() && a.key.as_str().split('/').next() == Some(id));
@@ -77,7 +77,11 @@ pub fn settled(state: &State, card: &Card) -> bool {
     });
     // So is its sandbox, which may hold a handoff of its own.
     let boxed = state.sandboxes.get(&card.id).is_some_and(|s| s.run == card.run);
-    !closing && !held && !boxed && !crate::agents::closing::clone_going(state, id)
+    // And the container of its builder, whose clone's handoff is copied as it goes.
+    let builder = crate::container::clones::builder(&card.id);
+    let contained = crate::container::clones::owns(card)
+        && state.containers.values().any(|c| c.agent == builder && c.run == card.run);
+    !closing && !held && !boxed && !contained && !crate::agents::closing::clone_going(state, id)
 }
 
 /// The line for a card whose run ended, done or closed, and what it left among the notes `notes` lists under its

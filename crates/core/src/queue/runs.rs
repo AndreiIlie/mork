@@ -75,7 +75,8 @@ pub(super) fn start(
 }
 
 fn cargo_target(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::ProjectId> {
-    (k.cargo && !outside_review(p.state, c)).then(|| c.project.clone())
+    // A run in a container shares no build folder with another's.
+    (k.cargo && !outside_review(p.state, c) && !clones::owns(c)).then(|| c.project.clone())
 }
 
 fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx<'_>) {
@@ -198,7 +199,7 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
             remember(p, Pass { project, tree, command, image: run.image.clone() });
         }
         suite_result(p, &c, &k, run, test, true);
-        if let Some(tied) = suite_tied(run, test) {
+        if let Some(tied) = contained::suite_tied(run, test) {
             let text = format!("The suite passed in the builder's container: {tied}.");
             say(p, &c.id, "the suite passed", &text);
         }
@@ -214,11 +215,6 @@ fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, run: &FinalRun, tes
     p.journal("suite.result", Some(c.id.as_str()), data);
 }
 
-// What a suite in a container is tied to; none for one on the host.
-fn suite_tied(run: &FinalRun, test: &str) -> Option<String> {
-    run.image.as_ref().map(|image| contained::tied(run.head.as_str(), image, test))
-}
-
 /// The candidate's run: the checkout unchanged around it, its checks and its suite passed; a failure is kept for
 /// its verification's end; what can't be trusted holds the card, with a red ask (decision 14).
 pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: Ctx<'_>) {
@@ -229,12 +225,16 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     let (Some(commit), Some(tree)) = (k.commit.clone(), k.tree.clone()) else { return };
     // Checks that can't be trusted first: with their folder dirty nothing ran at all (4.7.2).
     let checks = run.checks.as_ref().map(crate::lifecycle::gates::verdict);
-    let Some(mut c) = in_container(p, c, &k.on, &run, checks.as_ref(), ctx) else { return };
+    let Some(mut c) = in_container(p, c, &k, purpose, &run, checks.as_ref(), ctx) else { return };
+    let checks_tied = run.checks.as_ref().and_then(|r| contained::checks_tied(&c, r));
     if let Some(Err(why)) = &checks {
-        let words = format!("the checks on {} can't be trusted: {why}", commit.short());
+        let tied = contained::ran_there(". They", checks_tied, "");
+        let words = format!("the checks on {} can't be trusted: {why}{tied}", commit.short());
         return hold(p, c, purpose.clone(), AskKind::Checks, &words);
     }
-    if let Err(why) = unchanged(&run, &commit, &tree) {
+    if !clones::owns(&c)
+        && let Err(why) = unchanged(&run, &commit, &tree)
+    {
         return hold(p, c, purpose.clone(), AskKind::Error, &format!("its run's result is discarded: {why}"));
     }
     let report = run.checks.as_ref().and_then(|r| r.report.as_ref());
@@ -243,10 +243,14 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         && *n > 0
     {
         // The round selects its bar when asked, so keep the entry's complete report until then.
-        failures.push(if gate::entry(&c) { report.to_string() } else { format!("The checks found {n}:\n{report}") });
+        let tied = contained::ran_there("\n\nThey", checks_tied, ".");
+        let found = format!("The checks found {n}:\n{report}{tied}");
+        failures.push(if gate::entry(&c) { report.to_string() } else { found });
     }
     if let Some(words) = infra(c.project.as_str(), &run, ctx) {
-        return hold(p, c, purpose.clone(), AskKind::Error, &words);
+        contained::suite_uncounted(p, &c, purpose, &run, "untrusted");
+        let tied = contained::ran_there(". It", contained::run_tied(purpose, &run), "");
+        return hold(p, c, purpose.clone(), AskKind::Error, &format!("{words}{tied}"));
     }
     if let Some(words) = failed_install(p, &mut c, &k, &run) {
         k.install_failed = true;
@@ -266,7 +270,8 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
 fn in_container(
     p: &mut Poster<'_>,
     mut c: Card,
-    on: &Sha,
+    k: &Candidate,
+    purpose: &Purpose,
     run: &FinalRun,
     found: Option<&Result<usize, String>>,
     ctx: Ctx<'_>,
@@ -274,15 +279,24 @@ fn in_container(
     if !clones::owns(&c) {
         return Some(c);
     }
+    // After an install that failed nothing else ran, and its own words say what it left.
+    let void = contained::void(&run.before, &run.after, &run.head).filter(|_| run.install.is_none());
     if let (Some(checks), Some(found)) = (&run.checks, found) {
         contained::checked(p, &c, checks, found);
-        if *found == Ok(0) {
-            crate::lifecycle::gates::keep_pass(&mut c, checks, on);
+        if *found == Ok(0) && void.is_none() {
+            crate::lifecycle::gates::keep_pass(&mut c, checks, &k.on);
         }
     }
-    let Some(why) = contained::void(&run.before, &run.after, &run.head) else { return Some(c) };
+    let Some(why) = void else { return Some(c) };
     let project = c.project.clone();
-    super::members::leave(p, c, "its run was void", &contained::void_words("your card's candidate", &why), ctx);
+    contained::suite_uncounted(p, &c, purpose, run, "void");
+    let words = contained::void_words("your card's candidate", &why, contained::run_tied(purpose, run));
+    if k.round.is_some() {
+        // Its review round failed meanwhile and waited for this run: the builder gets both.
+        complete(p, c, Candidate { failure: Some(words), ..k.clone() }, ctx);
+    } else {
+        super::members::leave(p, c, "its run was void", &words, ctx);
+    }
     maintain(p, project.as_str(), ctx);
     None
 }
@@ -300,7 +314,7 @@ fn record_suite_failure(
     let mut tied = String::new();
     if let Purpose::TrainRun { test: Some(test), .. } = purpose {
         suite_result(p, c, k, run, test, false);
-        tied = suite_tied(run, test).map(|t| format!("\n\nIt ran in your container: {t}.")).unwrap_or_default();
+        tied = contained::ran_there("\n\nIt", contained::suite_tied(run, test), ".");
     }
     k.failing = run.failing.clone().unwrap_or_default();
     Some(format!("The suite failed (exit {code}):\n{}{tied}", run.output))
@@ -339,12 +353,13 @@ fn dispatch_run(
 // run was held before.
 fn failed_install(p: &mut Poster<'_>, c: &mut Card, k: &Candidate, run: &FinalRun) -> Option<String> {
     let install = run.install.as_ref()?;
-    let code = install.exit.filter(|e| *e != 0)?;
+    let code = install.exit.filter(|e| *e != 0 || install.changed.is_some())?;
     // Its log's copies, for each delivery of its news to name.
     c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
     let data = serde_json::json!({"head": c.head, "commit": k.commit, "exit": code});
     p.journal("install.failed", Some(c.id.as_str()), data);
-    Some(format!("The install failed (exit {code}):\n{}", install.output))
+    let changed = install.changed.as_ref().map(|what| format!("; {what}")).unwrap_or_default();
+    Some(format!("The install failed (exit {code}{changed}):\n{}", install.output))
 }
 
 // Its suite ended, or none was owed: its verification completes once no round is under way (fac-375).

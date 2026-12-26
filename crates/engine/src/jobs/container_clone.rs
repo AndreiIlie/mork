@@ -80,7 +80,9 @@ fn cleared(dir: &Path) -> Result<(), WorkError> {
     if std::fs::symlink_metadata(&git_dir).is_err() {
         return Ok(());
     }
-    if !git_dir.join(MADE).exists() {
+    // One cut short before its mark is a folder of Mork's alone, not a repository.
+    let begun = git_dir.join(KEPT).is_dir() && !git_dir.join("HEAD").exists();
+    if !begun && !git_dir.join(MADE).exists() {
         return refused(format!("the image brings a repository of its own at {}: build it without one", dir.display()));
     }
     for path in git(dir, &["ls-files", "-z"]).unwrap_or_default().split('\0').filter(|p| !p.is_empty()) {
@@ -127,15 +129,18 @@ fn started_over(dir: &Path, scratch: &Path) -> Result<(), WorkError> {
     Ok(())
 }
 
-// The image's own templates could bring hooks.
+// Marked before Git begins, so that one cut short at any point is known for Mork's. The image's own templates could bring
+// hooks.
 fn init(dir: &Path) -> Result<(), WorkError> {
+    marked(dir).map_err(io_err("the new clone"))?;
     git(dir, &["init", "-q", "--template="]).map(|_| ())
 }
 
 fn marked(dir: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(dir.join(".git/mork/handoff"))?;
+    std::fs::create_dir_all(dir.join(".git").join(KEPT))?;
+    std::fs::write(dir.join(".git").join(MADE), b"")?;
     std::fs::write(dir.join(UNUSED), b"")?;
-    std::fs::write(dir.join(".git").join(MADE), b"")
+    std::fs::create_dir_all(dir.join(".git/mork/handoff"))
 }
 
 /// Makes the clone, or makes it again for its seat's next round, and says what became of the round before in it.
@@ -153,7 +158,6 @@ pub(super) fn clone(
         cleared(dir)?;
         init(dir)?;
     }
-    marked(dir).map_err(io_err("the new clone"))?;
     git(dir, &["config", "user.name", &f.author.0])?;
     git(dir, &["config", "user.email", &f.author.1])?;
     for b in f.base.iter().chain([&f.start]) {

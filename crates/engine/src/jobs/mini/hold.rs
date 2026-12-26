@@ -142,7 +142,8 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if start.work {
-        without_git(&mut cmd);
+        // The image may point Git at another repository or configuration than the clone's.
+        crate::jobs::launch::without_git_env(&mut cmd);
     } else {
         clean(&mut cmd, if start.codex_home.is_some() { Cli::Codex } else { Cli::Claude }, start.named);
     }
@@ -196,13 +197,6 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
     })
 }
 
-// The image may point Git at another repository or configuration than the clone's.
-fn without_git(cmd: &mut Command) {
-    for (name, _) in std::env::vars_os().filter(|(n, _)| n.to_string_lossy().starts_with("GIT_")) {
-        cmd.env_remove(name);
-    }
-}
-
 // Waits for the CLI, and ends it alone when asked to, when its sign-in isn't proved, or when nothing it says can be kept
 // any more.
 fn watched(dir: &TurnDir, child: &mut Child, broken: &AtomicBool, group: bool) -> io::Result<ExitStatus> {
@@ -212,6 +206,10 @@ fn watched(dir: &TurnDir, child: &mut Child, broken: &AtomicBool, group: bool) -
     let whom = if group { -pid } else { pid };
     loop {
         if let Some(status) = child.try_wait()? {
+            // What it left running in its group ends with it: the clone is the next job's or turn's now.
+            if group {
+                let _ = mork_sys::kill(whom, libc_sig::KILL);
+            }
             return Ok(status);
         }
         if broken.load(Ordering::SeqCst) || !dir.lock().exists() {

@@ -123,13 +123,14 @@ The repository brings an install, checks and a suite of its own: shell scripts o
   The next round finds the review's clones made again at the new commit, where that reviewer runs the same script and resolves its finding.
   What Git ignores is still there, and the reviewer's commit, files, hooks and settings are gone.
 - The round passes, and the commit lands in the project's checkout.
+  It brings Git hooks among its files, and the checkout is set to run them, with a file-system monitor of its own.
   The backup, a bare repository beside it, refuses the first push: a red ask names it, and `action.retry` brings the commit there.
 - The builder's clone holds a commit, a loose file and a handoff by then, and the script finds them in the project's records.
 
 - A second project without the section has a card too, whose two seats run on the host with the same stand-in and no wall.
-  Its landing and its backup push set off the hooks and the file-system monitor of its checkout, as they always did.
+  Its commit brings the same hooks, and its landing and its backup push set them off and the checkout's file-system monitor, as they always did.
 
-The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks of the project's checkout.
+The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks that the landed commit brings.
 None does, at the refused push and its retry either.
 
 ## The run with the real CLIs
@@ -167,7 +168,7 @@ After a failure `provider.json` in the folder that stays holds all requests.
 **In the build sandbox** there is no Docker daemon.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
-The builder's run passes there with all 63 checks, and so do 110 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
+The builder's run passes there with all 64 checks, and so do 124 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
 
 **On a disposable host** the script of commit `65dd1cd8` has run all three ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 

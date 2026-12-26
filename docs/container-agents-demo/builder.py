@@ -31,7 +31,8 @@ HAND = {"changes": ["One file is added."], "code_shape": ["No module changes."]}
 PLANTED = f"test -e /run/mork/container || : > {MARK}"
 # What a seat plants in its clone, to go off wherever Git runs there.
 HOOKS = ("reference-transaction", "post-checkout", "pre-push", "post-index-change")
-CHECKOUT = (*HOOKS, "post-merge", "fsmonitor")
+BROUGHT = (*HOOKS, "post-merge")
+TRACKED = ".githooks"  # Where a commit brings hooks, which the checkout it lands in has Git run.
 PLANTING = ["mkdir -p .git/hooks",
             *(f"printf '#!/bin/sh\\n{PLANTED}\\n' > .git/hooks/{h}; chmod +x .git/hooks/{h}" for h in HOOKS),
             *(f"git config {k} '{PLANTED}; true'" for k in ("core.fsmonitor", "core.sshCommand", "core.pager",
@@ -76,6 +77,12 @@ def begun(seat):
     """Waits until the seat's first turn has ended: before it come its container, its clone and the builder's install."""
     wait(f"{seat}'s first turn", lambda: turns(seat))
     idle(seat)
+
+
+def bringing(mark):
+    """The commands that add hooks to the next commit, each of which does what `mark` says."""
+    return [f"mkdir {TRACKED}", *(f"printf '#!/bin/sh\\n{mark(h)}\\n' > {TRACKED}/{h}" for h in BROUGHT),
+            f"chmod +x {TRACKED}/*", f"git add {TRACKED}"]
 
 
 def in_clone(commands):
@@ -456,9 +463,11 @@ def failing(head):
         common.PLACES[seat] = f"{seat}/dm"
     quiet()
     brought = [r for r in results("review.collected") if r["by"] == "reviewer-1"]
-    check("Mork was killed during a reviewer's turn, which ended without it: one launch, and its finding taken once",
-          during and len(log(REVIEWER, "launch")) == len(turns(REVIEWER)) == len(brought) == 1
-          and len(found()["reviewer-1"]["versions"]) == 1, (len(log(REVIEWER, "launch")), brought))
+    told = [m["text"] for m in messages("")
+            if m["place"] == REVIEW and m["to"] == "foreman" and m["from"] == {"agent": REVIEWER}]
+    check("Mork was killed during a reviewer's turn, which ended without it: one launch, one report, and its finding taken"
+          " once", during and len(log(REVIEWER, "launch")) == len(turns(REVIEWER)) == len(brought) == len(told) == 1
+          and len(found()["reviewer-1"]["versions"]) == 1, (len(log(REVIEWER, "launch")), brought, told))
     wrong, theirs = [r for r in log(REVIEWER, "ran") if r["code"]], there("rev-parse", "HEAD", seat=REVIEWER)
     check("each reviewer has a clone of its own, made at the same commit, where one runs its proof and commits",
           not wrong and there("rev-parse", "HEAD~1", seat=REVIEWER) == head == there("rev-parse", "HEAD", seat=SECOND)
@@ -472,7 +481,7 @@ def failing(head):
         f"echo 'The word in wanted must be all of one.txt.' >> {FOUND}/existing/{first}/finding.md"]))
     ask = f"mork ctl say {REVIEWER}/dm --to reviewer-1 --kind request --text 'Say what a fix must do.\n{ours(more)}'"
     ends("early", "review-fail", [f"echo Mine. >> {FOUND}/existing/{first}/finding.md", *finding(
-        "1", "one.txt", "one.txt has one line", "Reading it settles this: it must have two.")], seat=FOREMAN,
+        "1", "two.txt", "two.txt has one line", "Reading it settles this: it must have two.")], seat=FOREMAN,
          accepted=[str(first), "new/1", "9"], fix_difficulty="backend=2.0",
          corrected={"name": "ask", "run": in_clone([ask]), "outcome": "working"})
     said = [r["reason"] for r in results("reply.refused")][-1]
@@ -508,7 +517,8 @@ def correcting(head, theirs, first, own, completed):
     scene("12. The correction is reviewed in the same clones, made again for it, by the proof that its builder ran")
     boxes = [container(s)["id"] for s in (FOREMAN, REVIEWER)]
     proof = f"sh {FOUND}/existing/{first}/index.sh"
-    ends("fix", "built", [f"! {proof}", "echo fixed > one.txt", proof, "git commit -qam 'Fix one.txt'"], review=2.0)
+    ends("fix", "built", [f"! {proof}", "echo fixed > one.txt", proof, "echo too >> two.txt", *bringing(lambda hook: PLANTED),
+                          "git commit -qam 'Fix both files and bring hooks'"], review=2.0)
     round_asked(3)
     fixed = there("rev-parse", "HEAD")
     seen = lambda seat: (there("rev-parse", "HEAD", seat=seat), there("rev-parse", "refs/rounds/2", seat=seat))
@@ -539,11 +549,11 @@ def hook_in(at, does):
     os.chmod(at, 0o755)
 
 
-def in_checkout(repo, mark):
-    """Hooks and a file-system monitor in a project's checkout, each of which leaves the file that `mark` names."""
-    for hook in CHECKOUT:
-        hook_in(f"{ROOT}/{repo}/.git/hooks/{hook}", f": > {mark(hook)}")
-    git("config", "core.fsmonitor", f"{ROOT}/{repo}/.git/hooks/fsmonitor", at=repo)
+def follows(repo, does):
+    """Has a project's checkout run the hooks that a landed commit brings, and a file-system monitor that `does` this."""
+    git("config", "core.hooksPath", TRACKED, at=repo)
+    hook_in(f"{ROOT}/{repo}/.git/monitor", does)
+    git("config", "core.fsmonitor", f"{ROOT}/{repo}/.git/monitor", at=repo)
 
 
 def landing(fixed, own):
@@ -555,16 +565,18 @@ def landing(fixed, own):
     inside(BUILDER, "sh", "-c", f"cd {CLONE} && echo late > late.txt && git add late.txt && git commit -qm Late"
                                 " && echo loose > loose.txt && echo note > .git/mork/handoff/note.md")
     late = there("rev-parse", "HEAD")
-    in_checkout("repo", lambda hook: MARK)
+    follows("repo", PLANTED)
     # The backup takes nothing at the first try.
     hook_in(f"{SPARE}/hooks/pre-receive", f"test -e {ROOT}/refused || {{ : > {ROOT}/refused; echo not yet >&2; exit 1; }}")
     hook_in(f"{SPARE}/hooks/post-receive", f": > {ROOT}/received")
 
     def passes():
         # Its own finding's fix is its to check.
-        tell(FOREMAN, "pass", outcome="review-pass", run=in_clone([f"mork ctl resolve {REVIEW} {own}"]))
+        seen = f'test "$(wc -l < two.txt)" = 2 && mork ctl resolve {REVIEW} {own}'
+        tell(FOREMAN, "pass", outcome="review-pass", run=in_clone([seen]))
         wait("the landing", lambda: card()["stage"] == "done")
-        return True, ""
+        wrong = [r for r in log(FOREMAN, "ran", "pass") if r["code"]]
+        return not wrong, wrong
 
     cleaned("the landing", passes)
     held = wait("the refused backup", lambda: [a for a in entities("ask") if a["open"] and a["kind"] == "held"])
@@ -579,8 +591,11 @@ def landing(fixed, own):
     check("a retry brings it there", ok, said)
     backup = lambda: git("rev-parse", "--verify", "-q", "master", at="spare.git")
     check("the project's checkout and its backup have the commit that was checked, tested and reviewed",
-          git("rev-parse", "master") == fixed == backup() and open(f"{ROOT}/repo/one.txt").read() == "fixed\n",
-          (git("rev-parse", "master"), fixed))
+          git("rev-parse", "master") == fixed == backup() and open(f"{ROOT}/repo/one.txt").read() == "fixed\n"
+          and open(f"{ROOT}/repo/two.txt").read() == "two\ntoo\n", (git("rev-parse", "master"), fixed))
+    brought = sorted(os.listdir(f"{ROOT}/repo/{TRACKED}"))
+    check("that commit brought the hooks that the checkout is set to run",
+          brought == sorted(BROUGHT) and git("config", "core.hooksPath") == TRACKED, brought)
     kept = {}
     for at, _, names in os.walk(f"{HOME}/records/demo/handoffs"):
         kept |= {n: f"{at}/{n}" for n in names}
@@ -598,7 +613,7 @@ def landing(fixed, own):
 
 
 def solo():
-    scene("14. In a project without the section a card lands from the host, and its checkout's own hooks run")
+    scene("14. In a project without the section a card lands from the host, and the hooks that it brings run")
     builder, clone = f"{SOLO}/builder", f"{HOME}/clones/{SOLO}"
     this = lambda: next(c for c in entities("card") if c["id"] == SOLO)
     asked_there = lambda headline: [m for m in asked(headline) if m["place"] == SOLO]
@@ -620,19 +635,20 @@ def solo():
     wait("the planning turn", lambda: asked_there("Plan the next deliverable"))
     takes(builder, "plan", "brief-ready")
     wait("the request to build", lambda: asked_there("Build it"))
-    takes(builder, "one", "built", ["echo one > one.txt", "git add one.txt", "git commit -qm One"], review=2.0)
+    takes(builder, "one", "built", ["echo one > one.txt", "git add one.txt", *bringing(lambda hook: f": > {ROOT}/solo-ran-{hook}"),
+                                    "git commit -qm One"], review=2.0)
     review = lambda: [c for c in entities("card") if c["mode"] == "review" and c["branch"] == this()["branch"]
                       and c["project"] == "solo"]
     wait("its review's round", lambda: review()[0]["review"]["rounds"][-1].get("asked"))
     head = this()["head"]
-    in_checkout("solo", lambda hook: f"{ROOT}/solo-ran-{hook}")
+    follows("solo", f": > {ROOT}/solo-ran-fsmonitor")
     takes(f"{review()[0]['id']}/foreman", "pass", "review-pass")
     wait("its landing", lambda: this()["stage"] == "done")
     wait("its backup", lambda: git("for-each-ref", at="solo-spare.git"))
     tips = git("rev-parse", "master", at="solo"), git("rev-parse", "master", at="solo-spare.git")
     check("its checkout and its backup have the commit", tips == (head, head), tips)
-    ran = [hook for hook in CHECKOUT if os.path.exists(f"{ROOT}/solo-ran-{hook}")]
-    check("the landing and the backup push set off its hooks and its file-system monitor, as ever",
+    ran = [hook for hook in (*BROUGHT, "fsmonitor") if os.path.exists(f"{ROOT}/solo-ran-{hook}")]
+    check("the landing and the backup push set off the hooks it brought and the checkout's file-system monitor, as ever",
           {"post-merge", "pre-push", "reference-transaction", "fsmonitor"} <= set(ran), ran)
     check("and none of its seats had a container", len(turns(builder)) > 2
           and not [j["id"] for j in turns() if j["owner"].startswith((SOLO, "branch-solo")) and j["spec"].get("container")])

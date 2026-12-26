@@ -161,7 +161,7 @@ pub(super) fn refused<T>(why: impl Into<String>) -> Result<T, WorkError> {
     Err(WorkError::Order(why.into()))
 }
 
-type Found = (String, Option<String>, Vec<String>);
+pub(super) type Found = (String, Option<String>, Vec<String>);
 
 // The branch, the head and the unclean paths, all of one moment as far as Git can tell; none when the head moved.
 fn seen(dir: &Path) -> Result<Option<Found>, WorkError> {
@@ -206,7 +206,7 @@ fn moving<T>(dir: &Path) -> Result<T, WorkError> {
     ))
 }
 
-fn settled(dir: &Path) -> Result<Found, WorkError> {
+pub(super) fn settled(dir: &Path) -> Result<Found, WorkError> {
     for _ in 0..MOVES {
         if let Some(found) = seen(dir)? {
             return Ok(found);
@@ -231,7 +231,8 @@ fn install(dir: &Path, i: &Install) -> Result<Result<Value, i32>, WorkError> {
     }
 }
 
-fn changed((branch, head, dirty): &Found, now: &Found) -> Option<String> {
+/// What an install changed between two reads of the clone that Git sees, in words.
+pub(super) fn changed((branch, head, dirty): &Found, now: &Found) -> Option<String> {
     let at = |h: &Option<String>| h.clone().unwrap_or_else(|| "no commit".into());
     if (branch, head) != (&now.0, &now.1) {
         return Some(format!("it moved the clone from {branch} at {} to {} at {}", at(head), now.0, at(&now.1)));
@@ -249,7 +250,7 @@ fn changed((branch, head, dirty): &Found, now: &Found) -> Option<String> {
 
 // The run's own files are beside the clone; a failed one's log is copied into it, for its builder to read.
 fn ran(dir: &Path, order: &super::work::Order, job: &str, io: &Path) -> Result<Outcome, WorkError> {
-    super::runner::final_run(dir, io, order)?;
+    super::runner::final_run(dir, io, order, true)?;
     let status: Value = files::read_json(&io.join("final.json"))
         .map_err(io_err("the run's result"))?
         .ok_or_else(|| WorkError::Order("the run left no result".into()))?;

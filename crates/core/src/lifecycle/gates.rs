@@ -409,10 +409,10 @@ pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha
     let id = card.id.clone();
     let found = verdict(&run);
     runs::checked(p, &card, &run, &found);
-    if let Some(why) = &run.void {
-        return super::fixes::send_back(p, card, &runs::void_words("the checks", why));
-    }
     let tied = runs::checks_tied(&card, &run);
+    if let Some(why) = &run.void {
+        return super::fixes::send_back(p, card, &runs::void_words("the checks", why, tied));
+    }
     match found {
         Ok(0) => {
             keep_pass(&mut card, &run, fork);
@@ -420,14 +420,14 @@ pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha
         }
         Ok(n) => {
             p.put_card(card.clone());
-            let tied = tied.map(|t| format!("\n\nThey ran in your container: {t}.")).unwrap_or_default();
+            let tied = runs::ran_there("\n\nThey", tied, ".");
             let found = super::fixes::findings_text(&run);
             super::fixes::send_back(p, card, &format!("Fix the checks' findings below ({n})\n\n{found}{tied}"));
         }
         Err(why) => {
             card.gates.checks_waiting = Some(run.head.clone());
             p.put_card(card);
-            let tied = tied.map(|t| format!(". They ran in the builder's container: {t}")).unwrap_or_default();
+            let tied = runs::ran_there(". They", tied, "");
             let at = run.head.short();
             let text = format!("the checks on {at} can't be trusted: {why}; /resume runs them again{tied}");
             asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));

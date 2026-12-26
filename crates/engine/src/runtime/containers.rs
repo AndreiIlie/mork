@@ -297,7 +297,7 @@ pub(super) fn remove(
     };
     std::fs::remove_dir_all(folder.dir()).map_err(words)?;
     Ok(match kept {
-        Some(kept) => json!({"found": found, "kept": kept}),
+        Some(kept) => json!({"found": found, "handoff": kept}),
         None => json!({"found": found}),
     })
 }

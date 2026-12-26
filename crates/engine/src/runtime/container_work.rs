@@ -14,9 +14,10 @@ use mork_types::work::Purpose;
 use mork_types::{AgentKey, JobId, Sha};
 use serde_json::{Value, json};
 
+use super::container_files::{hand_whole, link_or_copy};
 use super::queue_work::Judge;
 use super::work::{Plan, done, failed, finished, plan};
-use super::work_plan::{UNMERGED, Worktree};
+use super::work_plan::{UNMERGED, Worktree, local_base};
 use super::{Engine, Input};
 use crate::git::{import, mirror};
 use crate::jobs::container_clone::{Beside, Fresh};
@@ -125,30 +126,20 @@ pub(super) fn in_container(job: &mut Job, name: String) {
 
 /// Hands `files`' order and bundles in under `to/<job>`, whole at once, in place of what earlier work was handed.
 pub(super) fn hand(to: &Path, job: &str, files: &Path) -> io::Result<()> {
-    let dest = to.join(job);
-    if dest.exists() {
-        return Ok(());
-    }
-    if to.exists() {
-        std::fs::remove_dir_all(to)?;
-    }
-    let part = to.join(format!(".{job}"));
-    for dir in [to, part.as_path()] {
-        std::fs::create_dir(dir)?;
-        std::fs::set_permissions(dir, Permissions::from_mode(0o755))?;
-    }
-    for file in std::fs::read_dir(files)? {
-        let file = file?;
-        let name = file.file_name();
-        if name != ORDER && Path::new(&name).extension().is_none_or(|e| e != "bundle") {
-            continue;
+    hand_whole(to, job, |part| {
+        for file in std::fs::read_dir(files)? {
+            let file = file?;
+            let name = file.file_name();
+            if name != ORDER && Path::new(&name).extension().is_none_or(|e| e != "bundle") {
+                continue;
+            }
+            let there = part.join(&name);
+            link_or_copy(&file.path(), &there)?;
+            // Another user of the container reads it, whatever the engine's umask. `containers/` is this host user's alone.
+            std::fs::set_permissions(&there, Permissions::from_mode(0o644))?;
         }
-        let there = part.join(&name);
-        // Another user of the container reads it, whatever the engine's umask. `containers/` is this host user's alone.
-        std::fs::hard_link(file.path(), &there).or_else(|_| std::fs::copy(file.path(), &there).map(drop))?;
-        std::fs::set_permissions(&there, Permissions::from_mode(0o644))?;
-    }
-    std::fs::rename(part, dest)
+        Ok(())
+    })
 }
 
 // The most a file that leaves a container may hold; none for a name nothing brings out.
@@ -205,15 +196,8 @@ pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
 impl Worktree {
     fn ended_in_container(&self, purpose: &Purpose, status: Value, io: &Path, by: &Judge) -> Result<JobEnd, String> {
         match purpose {
-            // A later run's clone forks from the base before its tip (fac-111).
             Purpose::Clone { at, .. } => {
-                let tip = self.card.base_tip.as_ref().filter(|t| *t != at);
-                let fork = tip.map(|tip| {
-                    let m = mirror::ensure(&self.home, &self.card.project)?;
-                    let base = mirror::merge_base(&self.home, &m, at.as_str(), tip.as_str());
-                    Ok::<_, String>(base.unwrap_or_else(|_| at.to_string()))
-                });
-                Ok(finished(json!({"fork": fork.transpose()?.unwrap_or_else(|| at.to_string())})))
+                Ok(finished(json!({"fork": super::work_end::fork_of(&self.home, &self.card, at.as_str())?})))
             }
             Purpose::SeatClone { round: Some(_), .. } => {
                 let seen = super::work_end::read_report(io, REBASED).unwrap_or(status["rebased"].clone());
@@ -251,8 +235,7 @@ impl Worktree {
                 Work::Read(Reading { past: None, fork_in: None, base_in: None, local_base: None })
             }
             Purpose::Bundle { base_in, recover, refresh, .. } => {
-                let past = recover.as_ref().or(self.card.fork.as_ref()).or(self.card.base_tip.as_ref());
-                let past = past.ok_or("the card has no fork point")?;
+                let past = self.past(recover.as_ref())?;
                 let base = base_in.as_ref().or(refresh.as_ref());
                 let base_ref = format!("refs/remotes/origin/{}", self.project.base);
                 Work::Read(Reading {
@@ -260,7 +243,7 @@ impl Worktree {
                     past: refresh.is_none().then(|| past.to_string()),
                     fork_in: recover.as_ref().map(|f| from.add("fork", f, "refs/mork/fork".into())).transpose()?,
                     base_in: base.map(|b| from.add("base", b, base_ref)).transpose()?,
-                    local_base: base.and_then(|_| self.local_base()),
+                    local_base: base.and_then(|_| self.own_local_base()),
                 })
             }
             Purpose::Install { .. } => {
@@ -313,18 +296,16 @@ impl Worktree {
         self.fresh(from, at, own).map(Work::Clone)
     }
 
-    fn local_base(&self) -> Option<String> {
-        (self.card.branch.as_deref() != Some(self.project.base.as_str())).then(|| self.project.base.clone())
+    fn own_local_base(&self) -> Option<String> {
+        local_base(&self.card, self.card.branch.as_deref().unwrap_or_default(), &self.project.base)
     }
 
     fn fresh(&self, from: &mut Bundles<'_>, at: &Sha, branch: Option<&str>) -> Result<Fresh, String> {
-        let remote = |b: &str| format!("refs/remotes/origin/{b}");
-        // Past the base's tip, a clone has it beside its branch.
-        let tip = self.card.base_tip.as_ref().filter(|t| *t != at);
-        let of = self.card.branch.as_deref().filter(|_| tip.is_some()).unwrap_or(&self.project.base);
-        let start = from.add("start", at, remote(of))?;
-        let base = tip.map(|t| from.add("base", t, remote(&self.project.base))).transpose()?;
-        let (branch, local_base) = (branch.map(str::to_owned), self.local_base());
+        let (into, tip) = self.start_of(at.as_str(), self.card.branch.as_deref().ok_or("the card has no branch")?);
+        let start = from.add("start", at, into)?;
+        let base_ref = format!("refs/remotes/origin/{}", self.project.base);
+        let base = tip.map(|t| from.add("base", t, base_ref)).transpose()?;
+        let (branch, local_base) = (branch.map(str::to_owned), self.own_local_base());
         Ok(Fresh { start, branch, base, local_base, author: self.author.clone(), round: None })
     }
 

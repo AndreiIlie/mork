@@ -29,8 +29,9 @@ A board run's `card.start` records its `run`, `mode` and optional `fixes` with t
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite. One that ran in a container also has its `image`'s ID and its `command`.
+`suite.uncounted` records a suite that ran in a container and says nothing of the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when the clone wasn't that commit alone before or after it.
 Older rows may also hold `phases` and `walled_only`, which said which of the retired walled and host runs of Mork's own suite the result covered.
-`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed, sending a full card back to its builder or failing a review entry's verification; that run writes no `suite.result` row.
+`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (0 for one in a container that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification; that run writes no `suite.result` row.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.
@@ -71,7 +72,7 @@ A card started in a project with `[projects.<name>.container]` has these rows, e
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, that waited 10 minutes for a turn on the host to renew Codex's, or whose Codex has no ChatGPT sign-in, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with.
 `turn.lost` names a turn in a container that can't be finished, as for a sandbox.
-`container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox. For a full card's builder, `kept` names the folder of the records that has what its clone still held (`dir`), with its `files` and what was `skipped`.
+`container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox. For a full card's builder, `handoff` names the folder of the records that has what its clone still held (`dir`), with its `files` and what was `skipped`.
 A command sent from the container leaves the same rows as its seat's own `mork ctl`; the outcomes saved for its retries are state, not rows, and go with the container's record.
 
 ## Project passes

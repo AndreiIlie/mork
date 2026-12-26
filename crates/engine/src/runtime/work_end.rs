@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use mork_core::decide::{Event, JobEnd};
+use mork_types::card::{Card, Mode};
 use mork_types::job::ExitRecord;
 use mork_types::state::Job;
 use mork_types::work::Purpose;
@@ -14,6 +15,7 @@ use super::Engine;
 use super::work::{done, failed, finished};
 use crate::git::{self, mirror};
 use crate::jobs::work::REBASED;
+use crate::paths::Home;
 
 pub(super) fn read_report(io: &Path, name: &str) -> Option<Value> {
     serde_json::from_str(&crate::files::read_to_string_beneath(io, Path::new(name)).ok()?).ok()
@@ -135,14 +137,7 @@ impl Engine {
         for f in &p.copy {
             copy_in(&Path::new(&p.repo).join(f), &dir, f).map_err(|e| format!("the copy file {f}: {e}"))?;
         }
-        // A review's branch, or a later run's, forks from the base before its tip (fac-111).
-        let fork = match c.base_tip.as_ref().filter(|t| c.mode == mork_types::card::Mode::Review || t.as_str() != at) {
-            Some(tip) => {
-                let m = mirror::ensure(&self.opts.home, &c.project)?;
-                mirror::merge_base(&self.opts.home, &m, at, tip.as_str()).unwrap_or_else(|_| at.to_owned())
-            }
-            None => at.to_owned(),
-        };
+        let fork = fork_of(&self.opts.home, &c, at)?;
         let resolved = self.operator_resolved(card);
         let mut result = json!({"fork": fork, "resolved": resolved});
         if let Some(rebased) = read_report(io, REBASED) {
@@ -247,4 +242,13 @@ pub(super) fn copy_in(src: &Path, clone: &Path, rel: &str) -> std::io::Result<()
     let mut to = mork_sys::create_no_follow(&clone.join(rel))?;
     std::io::copy(&mut from, &mut to)?;
     Ok(())
+}
+
+/// The fork point of a card's new clone at `at`: a review's branch, or a later run's, forks from the base before its tip
+/// (fac-111).
+pub(super) fn fork_of(home: &Home, c: &Card, at: &str) -> Result<String, String> {
+    let tip = c.base_tip.as_ref().filter(|t| c.mode == Mode::Review || t.as_str() != at);
+    let Some(tip) = tip else { return Ok(at.to_owned()) };
+    let m = mirror::ensure(home, &c.project)?;
+    Ok(mirror::merge_base(home, &m, at, tip.as_str()).unwrap_or_else(|_| at.to_owned()))
 }

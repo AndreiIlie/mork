@@ -140,7 +140,8 @@ pub fn wants(state: &State, ctx: Ctx<'_>) -> Vec<Want> {
         return Vec::new();
     }
     let next = |a: &Agent| match of_seat(state, a) {
-        None => Some(Want::Name(a.key.clone())),
+        // One that couldn't be named holds its seat until `resume`, whatever work of Mork's is owed there.
+        None => (!a.paused).then(|| Want::Name(a.key.clone())),
         Some(c) => (c.phase != Phase::Gone).then(|| Want::Ready(c.name.clone())),
     };
     let seats = turns::wanted(state, ctx).chain(clones::owed_seats(state)).chain(rounds::asking(state));

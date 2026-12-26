@@ -320,8 +320,8 @@ pub(crate) fn lost(p: &mut Poster<'_>, card: &mut Card, w: &Purpose) -> bool {
         if !crate::queue::candidates::stale(p, card, w) {
             card.failed_job = Some(w.clone());
         }
-    } else if matches!(w, Purpose::Install { .. }) {
-        // Past the start, the new clone gets its own.
+    } else if matches!(w, Purpose::Clone { .. } | Purpose::Install { .. }) {
+        // Past the start, the new clone gets its own install.
         if card.stage == Stage::Starting {
             card.failed_job = Some(again(card, w.clone()));
         }
@@ -331,7 +331,7 @@ pub(crate) fn lost(p: &mut Poster<'_>, card: &mut Card, w: &Purpose) -> bool {
     true
 }
 
-// What `resume` runs for failed work whose container went: at the start, the install's clone went with it.
+// What `resume` runs for failed work whose container went: at the start, an install's clone went with it.
 fn again(card: &Card, w: Purpose) -> Purpose {
     match (&w, &card.seeded, &card.branch) {
         (Purpose::Install { card: id, .. }, Some(at), Some(branch)) if card.stage == Stage::Starting => {

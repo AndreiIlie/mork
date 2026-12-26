@@ -351,7 +351,7 @@ If it isn't, the builder is asked to save its work as patches in `.git/mork/hand
 Before each turn a seat of a full card or its review is handed two read-only folders beside its login, a reviewer the first alone.
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
-Links and special files aren't copied, and the prompt names what was left out.
+Links and special files aren't copied, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
 
 **A full card's install, checks and suite.**
 Mork runs them in the builder's container and clone, never on the host, as its other work there.
@@ -365,7 +365,7 @@ After the last `built` the checks run on the commit Mork took, then the install 
 They wait for the builder's running turn, and its turns wait for them.
 Mork reads HEAD and `git status` before and after each run.
 A commit that moved, or a path that isn't clean, new files included, voids the result, and the card goes back to its builder with the paths named: the project must ignore what its tools write.
-Its review's round, which starts beside the suite once the checks have passed, goes on then.
+Its review's round, which starts beside the suite once the checks have passed, goes on then; one that had failed by then goes back in the same request.
 
 Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
 The checks stand only while all three stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
@@ -498,7 +498,7 @@ From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, 
 
 **How it ends.**
 The container, its network, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
-Before a full card's builder's goes, Mork saves what its clone still holds in the project's records, at `handoffs/<card>-<run>/`: its `.git/mork/handoff/`, the commits Mork hasn't taken and the uncommitted changes, up to 1 GiB.
+Before a full card's builder's goes, Mork saves what its clone still holds in the project's records, at `handoffs/<card>-<run>/`: its `.git/mork/handoff/`, the commits Mork hasn't taken and the uncommitted changes, up to 1 GiB, and files the usual handoff note when there was any of it.
 If that can't be saved, the container stays and its removal is held.
 Nothing can be saved from a container that Docker no longer has.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
@@ -826,7 +826,7 @@ A project with waking enabled has a line Mork writes for each of these:
 - each request a seat or the engine sends `orchestrator` (`request from ex-550/builder in ex-550`: who and where, never its text; an update or a response wakes nobody);
 - each message another project's orchestrator sends it or `orchestrators` in main, whatever its kind (`request from orchestrator:ex in main` for a request, `message from orchestrator:ex in main` for an update, a response or one with no kind: who and where, never its text);
 - each of its cards whose run ends (`ex-550 is done`, `ex-550 is closed`), a review card's excepted, whose end wakes nobody.
-  The line is held until the card settles: its seats' closing turns ended and its clone removed, its handoff copied first.
+  The line is held until the card settles: its seats' closing turns ended and its clone, or the container of a full card's builder, removed, its handoff copied first.
   A removal held on a failed copy keeps it waiting until it is retried and done, dropped or done by hand.
   The line then names the notes of the card still listed under the card's project, as `notes` lists them, by kind and count (`ex-550 is done, left a feedback and a handoff`, `ex-550 is closed, left 2 code smells`, lessons and proposals counted too), and is the plain line when there are none.
   Mork's notes a seat of another project's card filed are Mork's orchestrator's to find with `notes`, and wake no line.
@@ -2604,9 +2604,9 @@ Examples:
 
 Lists a project's notes, newest first.
 Any sender may read them.
-Answers `{"notes": {"project", "notes": [<note>]}}`, each note `{"id", "project", "card", "seat", "time", "kind", ...}`, time in milliseconds since the epoch, `card` and `seat` null where none filed it, and by `kind`: `feedback` (filed with `notes.add`, or by the engine from a seat's closing turn, with its seat), `lesson` (filed with `notes.add`) and `survey` carry `text` (`survey`, an answer of the sampled survey kept from before the closing turn replaced it, also `from`, its seat's role and card); `smell` carries `file`, `line`, `what` and `why`; `proposal` carries `title`, `text` and `files`, an array of paths; `handoff`, filed by the engine as a card's clone is removed, carries the clone's `run`, `dir`, the folder in the project's records its handoff was copied to, `files`, each `{"path", "bytes"}` under `.git/mork/handoff/`, and `skipped`, the paths not copied: a link, or anything but a folder or a regular file.
+Answers `{"notes": {"project", "notes": [<note>]}}`, each note `{"id", "project", "card", "seat", "time", "kind", ...}`, time in milliseconds since the epoch, `card` and `seat` null where none filed it, and by `kind`: `feedback` (filed with `notes.add`, or by the engine from a seat's closing turn, with its seat), `lesson` (filed with `notes.add`) and `survey` carry `text` (`survey`, an answer of the sampled survey kept from before the closing turn replaced it, also `from`, its seat's role and card); `smell` carries `file`, `line`, `what` and `why`; `proposal` carries `title`, `text` and `files`, an array of paths; `handoff`, filed by the engine as a card's clone, or its builder's container, is removed, carries the clone's `run`, `dir`, the folder in the project's records its handoff was copied to, `files`, each `{"path", "bytes"}` under `.git/mork/handoff/`, and `skipped`, the paths not copied: a link, or anything but a folder or a regular file.
 A clone with no handoff folder, or one holding no regular file, files none.
-A review card's handoff holds what its foreman left through every round.
+A review card's handoff holds what its foreman left through every round; a review whose seats run in containers leaves none.
 A note whose project nothing accounted for is listed under Mork project when `[mork] project` is configured, and under no project when it is unset.
 An unknown project is refused.
 

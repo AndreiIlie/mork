@@ -295,6 +295,12 @@ pub struct FinalRun {
 pub struct InstallFailure {
     pub exit: Option<i32>,
     pub output: String,
+    /// What it changed of a container's clone that Git doesn't ignore, which fails it whatever its exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<String>,
+    /// The command that failed in a container; none on the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 /// A failing test, under the test file that holds it.

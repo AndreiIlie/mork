@@ -194,7 +194,7 @@ pub fn run(order_path: &Path) -> Result<i32, WorkError> {
             bundle(&here, &io, &base_tip, diff, local_base.as_deref(), !base_only)
         }
         Order::Candidate { .. } => super::runner::candidate(&here, &io, &order),
-        Order::Final { .. } => super::runner::final_run(&here, &io, &order),
+        Order::Final { .. } => super::runner::final_run(&here, &io, &order, false),
         Order::Install { install, restore } => return super::restore::install(&here, &install, &restore),
         Order::SandboxCreate { .. } | Order::SandboxStart { .. } | Order::SandboxBundle { .. } => sandbox(&io, &order),
     }

@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::container_work::{changed, settled};
 use super::work::{BundleIn, NO_HOOKS, Order, WorkError, dirty_paths, git_bytes, io_err, sh, write};
 
 /// A final run's checks: their command, and the base they run against.
@@ -154,8 +155,23 @@ fn tail(io: &Path) -> String {
     tail.into_iter().rev().collect::<Vec<_>>().join("\n")
 }
 
-/// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
-pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
+// The install's failure, if it failed. In a `kept` clone, one that a seat goes on with, it fails too when it changes what
+// Git doesn't ignore.
+fn install_failure(dir: &Path, io: &Path, install: &str, kept: bool) -> Result<Option<Value>, WorkError> {
+    if !kept {
+        let (code, words) = suite(dir, io, install)?;
+        return Ok((code != Some(0)).then(|| json!({"exit": code, "output": words})));
+    }
+    let before = settled(dir)?;
+    let (code, words) = suite(dir, io, install)?;
+    let changed = changed(&before, &settled(dir)?);
+    let failed = code != Some(0) || changed.is_some();
+    Ok(failed.then(|| json!({"exit": code, "output": words, "changed": changed, "command": install})))
+}
+
+/// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after. `kept`
+/// says that its clone is a container's builder's own.
+pub(super) fn final_run(dir: &Path, io: &Path, order: &Order, kept: bool) -> Result<(), WorkError> {
     let Order::Final { expect, install, checks, test, cargo, restore } = order else {
         return Err(WorkError::Order("not a train's run".into()));
     };
@@ -169,10 +185,9 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), Work
     // The project's install first, in a clone just made: its failure is told as its own, no suite having run.
     if let Some(i) = install.as_deref().filter(|_| ready) {
         let i = restore.as_ref().map_or(i, |r| super::restore::command(dir, i, r));
-        let (code, words) = suite(dir, io, i)?;
-        if code != Some(0) {
+        if let Some(failure) = install_failure(dir, io, i, kept)? {
             let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
-                           "exit": null, "output": "", "install": {"exit": code, "output": words}});
+                           "exit": null, "output": "", "install": failure});
             return write(io, "final.json", &j);
         }
     }
