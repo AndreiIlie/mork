@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
-use std::io;
+use std::io::{self, Seek};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -23,14 +23,20 @@ pub(crate) fn start(
     bin: &Path,
 ) -> io::Result<(BTreeSet<u16>, Option<u16>, Option<PathBuf>)> {
     // Surviving proxies lock this same inode through connect, including while an ephemeral port is assigned.
-    let file = OpenOptions::new().create(true).truncate(false).write(true).open(home.root().join(FILE))?;
+    let mut file =
+        OpenOptions::new().create(true).truncate(false).read(true).write(true).open(home.root().join(FILE))?;
     file.lock()?;
     OpenOptions::new().create(true).append(true).open(home.root().join(TUNNELS))?;
-    file.set_len(0)?;
+    // A living sandbox is known only once the state loads: until then the last run's ports stay reserved, or every
+    // port when its list can't be read.
+    let last: BTreeSet<u16> = serde_json::from_reader(&file).unwrap_or_else(|_| (1..=u16::MAX).collect());
     let assets = crate::web::resolve_assets(bin, config.mork.web_assets.as_deref());
     let web =
         config.mork.web_port.and_then(|port| crate::web::start(home, port, assets.clone())).map(|addr| addr.port());
-    let ports = service_ports(config, web);
+    let mut ports = service_ports(config, web);
+    ports.extend(last);
+    file.rewind()?;
+    file.set_len(0)?;
     serde_json::to_writer(&file, &ports)?;
     Ok((ports, web, assets))
 }
