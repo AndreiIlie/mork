@@ -4,7 +4,8 @@ In a project with `[projects.<name>.container]`, each seat of a report card, or 
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
 One script runs it on a host you can throw away, in one of three ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
-[Before a real account](#before-a-real-account) is for whoever would run it for real, [a live trial](#a-live-trial) says what has run with one, and [the live check](#the-live-check) is the least that shows a report card whole.
+[Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
+[The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
 
 ## What the host needs
 
@@ -27,6 +28,7 @@ One script runs it on a host you can throw away, in one of three ways: a report 
 - A base image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`, already pulled: `docker pull node:24-bookworm-slim`.
   That is only what the script builds on: without CLIs and without system certificates it is [no image for live agents](#an-image-for-live-agents).
   The builder's run needs one with Git too: `docker pull node:24-bookworm`.
+  It also runs that image's Node on the host, which needs `libstdc++6` there.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
   The builder's run doesn't reload and needs the first alone.
@@ -89,7 +91,7 @@ A container that has stopped can't give its files, and the run says so.
 DEMO_BUILDER=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
-It takes about a minute, and its host, its stand-ins, its folder and its clean-up are those of the run above.
+It takes one or two minutes, and its host, its stand-ins, its folder and its clean-up are those of the run above.
 Nothing in it needs the internet.
 The image also gets the folder `/work/demo`, owned by its user, with a made-up dependency that the repository ignores.
 The repository brings an install, checks and a suite of its own: shell scripts of a few lines that note in the container's home which commit they ran on.
@@ -105,11 +107,14 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 - After the last deliverable the checks, the install and the suite run in the builder's clone, on the commit Mork took.
   The suite leaves a file that Git doesn't ignore, so its result counts for nothing and the card goes back to its builder.
   The review's first round, asked beside the suite, stays open.
-- The base moves during the next checks, and the builder is asked to merge it: Mork merges nothing in the clone.
+- The builder's Mini-Mork is killed during the next checks, which run once and count once.
+  The base moves meanwhile, and the builder is asked to merge it: Mork merges nothing in the clone.
 - The merged commit passes the checks and the suite, while a message to the builder waits for the suite's end.
+  Mork itself is killed during that suite and started again after its end: the suite ran once and counts once, and no round is asked twice.
   The journal names that commit, the image's ID and the commands.
 - Meanwhile the review's foreman is asked for the next round, in a container and clone of its own at that commit, and has two reviewers in others.
 - Each reviewer fails the commit with a finding, which is a folder in its clone: one with a script that shows it, one that reading settles.
+  Mork is killed again before the first of them ends its turn, and started after it: one launch, and one finding with one number.
   Mork numbers them and puts both in the foreman's clone, and the commit that a reviewer makes goes nowhere.
 - The foreman accepts the first after changing its own copy of it, and its verdict comes back.
   It asks that finding's reviewer instead, who completes it under the same number, and then accepts that version and a finding of its own.
@@ -117,10 +122,15 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 - The builder runs the reviewer's script, which fails, corrects its work, and runs it again.
   The next round finds the review's clones made again at the new commit, where that reviewer runs the same script and resolves its finding.
   What Git ignores is still there, and the reviewer's commit, files, hooks and settings are gone.
-- The round passes, and the commit lands in the project's checkout and in a bare repository beside it, as the backup.
+- The round passes, and the commit lands in the project's checkout.
+  The backup, a bare repository beside it, refuses the first push: a red ask names it, and `action.retry` brings the commit there.
 - The builder's clone holds a commit, a loose file and a handoff by then, and the script finds them in the project's records.
 
+- A second project without the section has a card too, whose two seats run on the host with the same stand-in and no wall.
+  Its landing and its backup push set off the hooks and the file-system monitor of its checkout, as they always did.
+
 The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks of the project's checkout.
+None does, at the refused push and its retry either.
 
 ## The run with the real CLIs
 
@@ -157,7 +167,7 @@ After a failure `provider.json` in the folder that stays holds all requests.
 **In the build sandbox** there is no Docker daemon.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
-The builder's run passes there with all 53 checks, and so do 110 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
+The builder's run passes there with all 63 checks, and so do 110 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
 
 **On a disposable host** the script has run in parts, each time unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 
@@ -171,17 +181,7 @@ The builder's run passes there with all 53 checks, and so do 110 other cases, re
   The finding that its reviewer completed was number 2 in the first run and number 1 in the second, since numbers follow the order in which the reviewers report.
 
 Commit `9061dcf6` ran no full card in containers, and the real CLIs haven't run since.
-Its script passed the run with stand-ins too, with the same 135 checks.
-The script of commit `b13c2417` passed that run twice in a row, and the builder's run with 48 checks, when a review's findings still travelled as text.
-The script of commit `e4beef64` passed the builder's run with the same 48 checks, and 134 of the 135 with stand-ins; the last in the list of failures below is the other one.
-The script of commit `01e1ba07` passed the builder's run with 37 checks before, when a full card stopped before its review, and the run with stand-ins with 128, before one side at a time renewed the logins.
 
-The script of commit `60377c09` passed all three ways before, when no install, check or suite of a full card ran in a container yet.
-One of the 29 checks of its builder's run showed less than it said: that `built` with an uncommitted file is sent back could pass on an earlier message about another file.
-The script of commit `74e295ce` passed both ways of a report card earlier that day, when its wait of 10 minutes had no reload in it and its time was only printed.
-The script of commit `0ea884a4` passed both on 2026-12-25, before one side at a time renewed Codex's login and before the masks lasted.
-The script of commit `1c45a5a7` passed both before that, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
-Four runs with stand-ins passed before that: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
 Six runs ended early or with failures, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
   Mork now converts it, and the stand-in refuses it too.
@@ -219,7 +219,7 @@ Only the build sandbox shows these:
 - A run that changes a tracked file or moves the commit counts for nothing, like one that leaves a new file.
 - A container lost during the install, the checks, the suite or the review is one red ask, and `resume` runs again what was lost.
   When the new container is from another image, the checks and the suite run again in it before the card lands.
-- Mork restarted during a run, or away at its end, takes its result once.
+- Mork restarted during an install or the checks takes their result once, as it does the suite's.
   One that went down with every process of the machine, all of them killed at once, waits for `resume`.
 - A suite that passed on a tree is remembered for its image alone.
 - A known secret in the commit stops the submission before the checks can print it.
@@ -234,7 +234,7 @@ Only the build sandbox shows these:
 - A foreman that was stopped, or whose turn failed, is started again by the next round.
 - A finding's folder that lacks something, is too large, holds a link or a secret that Mork knows goes back with the reply, everything wrong with it named, and nothing of either is recorded.
 - A verdict that accepts a settled finding, or one its author revised after the foreman's turn began, comes back too, and the correction starts with the author's latest version.
-- Findings are taken once though Mork, a Mini-Mork or the link in the container is killed while they are on their way, or Mork while it keeps them.
+- Findings are taken once though a Mini-Mork or the link in the container is killed while they are on their way, or Mork while it keeps them.
   A turn that loses its container then is lost, and nothing of it is recorded.
 - A stopped turn, and a verdict on a round that is over, bring nothing out: the folders wait in the clone for the seat's next verdict.
 - A host that can't keep a finding, or no longer has it whole, is a red ask before anything goes on, and nobody's reply is blamed.
@@ -242,10 +242,11 @@ Only the build sandbox shows these:
 - A reviewer, a foreman and a builder whose container was replaced have their findings again, and a review's folders go from the host with the first daily clean-up after it ended.
 - A card closed during a round leaves no container, and nothing of its review's clones is kept.
 
-Git in the project's checkout on the host was tried in the build sandbox too, with a hook and a file-system monitor that leave a file, and a local bare repository as the backup.
-Neither ran at a landing, at the backup push after it, at a failed push's retry, or after a crash on either side of the merge, while a second project without the section ran its own, and the backups' own hooks ran.
-These were cards on the host that had passed their verification before their project got the section; the builder's run lands a container card.
-`start` was refused, and a landing held, while the checkout's Git config was read from its work tree, included a file of it or named a filter command.
+Two more things about Git in the project's checkout on the host were tried in the build sandbox alone:
+
+- A Mork that crashed on either side of a landing's merge finished the landing and its backup once, and no hook and no file-system monitor of the checkout ran.
+  That was a card on the host that had passed its verification before its project got the section.
+- `start` was refused, and a landing held, while the checkout's Git config was read from its work tree, included a file of it or named a filter command.
 
 ### With stand-ins
 
@@ -495,6 +496,200 @@ Never edit, copy or move a real login file for this check.
 Stop at the first step that goes otherwise, and keep `logs/app.log`.
 Tokens are masked there, but for [one case](#before-a-real-account): the start of an unfinished line can show one that was replaced before, so look through the file before you hand it on.
 
+## A full card's pilot
+
+This takes one small nonvisual full card through its whole life with real accounts: planning, build, checks and suite, review, one correction, landing and backup.
+Nobody has run it.
+The builder's run above shows each of these steps with stand-ins, so the pilot would be the first to show real CLIs building and reviewing in a clone of their container's.
+It uses more quota than the live check: at least three seats, and the builder in several sessions.
+
+### Settle first
+
+- What [the live check](#the-live-check) says about the providers, and all of [before a real account](#before-a-real-account): any script that runs in a seat's container can read that turn's access token, a reviewer's finding in the builder's container among them.
+- That the live check has passed on this host, at least its steps 1, 2 and 6.
+- Which Mork runs it.
+  Use one of its own, under a user of its own with its own Docker, as in [the live trial](#a-live-trial), and all of [what the host needs](#what-the-host-needs) but the script's base image.
+  In a Mork that already runs other work, a reload to this build is refused while a container of an older build exists, so end those cards first.
+  Once this build has opened Mork's state, no older build opens it again.
+
+What such a project can't have: a hosted forge, `copy` files, or a visual card.
+It can't be Mork's own project either.
+
+### The image
+
+Put the Linux programs `claude`, `codex` and `codex-code-mode-host` beside this Dockerfile:
+
+```dockerfile
+FROM node:24-bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
+COPY claude codex codex-code-mode-host /usr/local/bin/
+RUN install -d -o node /work/pilot
+USER node
+WORKDIR /home/node
+```
+
+```sh
+docker build -t pilot-agents:1 .
+docker run --rm pilot-agents:1 sh -ec '
+  test -s /etc/ssl/certs/ca-certificates.crt
+  test -O /work/pilot && test -w "$HOME"
+  for tool in git tar claude codex; do "$tool" --version; done'
+docker run --rm pilot-agents:1 codex doctor --network-only
+```
+
+The second command prints four versions and exits with 0, and the third says whether Codex reaches its provider.
+The folder is named after the project, and its user owns it.
+A real project's image also has that project's tools, since its checks and suite run there.
+
+### The project
+
+Its install, checks and suite are part of the repository, because the host's files aren't in the container.
+Everything they write must be ignored by Git: a file that isn't voids the result.
+
+```sh
+git init -b main ~/pilot && cd ~/pilot && mkdir tools
+echo 'node_modules/' > .gitignore
+echo '{"name":"pilot","version":"1.0.0","private":true}' > package.json
+echo '{"name":"pilot","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"pilot","version":"1.0.0"}}}' > package-lock.json
+cat > greet.js <<'END'
+exports.greet = (name) => `Hello, ${name}!`
+END
+cat > greet.test.js <<'END'
+const test = require('node:test')
+const assert = require('node:assert')
+const { greet } = require('./greet.js')
+
+test('greets by name', () => assert.strictEqual(greet('Ada'), 'Hello, Ada!'))
+END
+cat > tools/checks.js <<'END'
+// Mork adds `--base <commit> --json <report>`. The exit code and the report's status must agree.
+const { execFileSync, spawnSync } = require('node:child_process')
+const { writeFileSync } = require('node:fs')
+const files = execFileSync('git', ['ls-files', '*.js'], { encoding: 'utf8' }).split('\n').filter(Boolean)
+const findings = files
+  .map((file) => ({ file, run: spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' }) }))
+  .filter(({ run }) => run.status !== 0)
+  .map(({ file, run }) => ({ file, line: 1, summary: "It doesn't parse", proof: run.stderr }))
+const status = findings.length ? 1 : 0
+writeFileSync(process.argv[process.argv.indexOf('--json') + 1], JSON.stringify({ status, findings }))
+process.exit(status)
+END
+git add -A && git commit -m 'Start'
+git init --bare ~/pilot-backup.git
+git remote add backup ~/pilot-backup.git
+mork init ~/pilot --name pilot --prefix pilot --test 'node --test'
+```
+
+`mork init` registers the project and makes its board.
+Then complete its section in `mork.toml`, with your user's name in the paths:
+
+```toml
+[projects.pilot]
+repo = "/home/<user>/pilot"
+base = "main"
+install = "npm ci"
+checks = { command = "node tools/checks.js", folder = "/home/<user>/pilot" }
+test = "node --test"
+board = { kind = "markdown", path = "<the path that init wrote>" }
+forge = { kind = "local", backup = "backup" }
+
+[projects.pilot.container]
+image = "pilot-agents:1"
+```
+
+- `checks.folder` is the project's own checkout, and `checks.command` names no path of the host's.
+- The Git config of `~/pilot` names no filter command and includes no file of its work tree: `git -C ~/pilot config --list --show-origin --local` shows it.
+- Mork lands the card in `~/pilot`.
+  Leave it on `main` with a clean tree, and expect none of its hooks to run there.
+
+Leave the sentence about spaces out of the card on purpose: step 5 uses it.
+
+```sh
+mork ctl card.create pilot 'Say goodbye' 'Add farewell(name) to greet.js, exported like greet, which returns "Goodbye, <name>!". Test it in greet.test.js. One deliverable is enough.'
+```
+
+### The run
+
+`mork status` shows where the card stands and how many asks are open, and Mork's window shows their words.
+Stop at the first step that goes otherwise, as [below](#when-something-goes-wrong).
+
+1. **Start.**
+   `mork ctl start pilot-1 --difficulty 2.0`.
+   This lists each container with its seat, here the builder's alone:
+
+   ```sh
+   docker ps --filter label=mork.container --format '{{.Names}} {{.Label "mork.agent"}}'
+   ```
+
+   `docker exec <container> git -C /work/pilot status -sb` shows the card's branch and nothing else, and `clones/` in Mork's home has no `pilot-1`.
+2. **Outline.**
+   Answer the builder's questions in the window or with `mork ctl say pilot-1 --to builder --text '…'`.
+   Once it offers its outline, read it and `mork ctl approve pilot-1`.
+   It then plans and builds in one more session, without another approval.
+3. **A stop of Mork during a turn.**
+   While the builder works, end Mork's main process with `kill <its process ID>`, leaving its `mork mini` processes alone, and start it again.
+   The same turn goes on, and `docker ps` shows the same container.
+4. **Checks and suite.**
+   They run once the builder has ended its build, on the commit Mork took.
+
+   ```sh
+   mork ctl history.journal pilot-1 200 --kinds checks.result,suite.result
+   docker image inspect --format '{{.Id}}' pilot-agents:1
+   ```
+
+   Both results name one commit (`head`), that image's ID and the command of `mork.toml`.
+5. **Review and one correction.**
+   The review is a card of its own, which `mork status` names, and its foreman gets a container beside the suite; its reviewers get theirs as it tasks them.
+   A change this small may well pass, so ask for a finding as soon as the review card is there:
+
+   ```sh
+   mork ctl say <review card> --to foreman --text 'I also want spaces around the name removed: farewell(" Ada ") must return "Goodbye, Ada!". Have a reviewer raise this in round 1 as a finding with an index.sh that shows it, and accept it.'
+   ```
+
+   The round fails, and `mork ctl findings pilot-1 --full` shows the finding with its number and author.
+   `docker exec <the builder's container> ls /work/pilot/.git/mork/findings/existing` shows that number, and the builder's next commit corrects it.
+   If the first round has passed before your message arrived, the pilot has shown no correction: say so in your notes, or run a second card.
+6. **The second round.**
+   Checks and suite run again on the new commit.
+   The review's containers are the same ones, `docker exec <the reviewer's container> git -C /work/pilot rev-parse HEAD` is the new commit, and the finding's own reviewer resolves it.
+7. **Landing and backup.**
+   A passed round and suite land the card without a further question.
+
+   ```sh
+   git -C ~/pilot log -1 --format=%H main
+   git -C ~/pilot-backup.git log -1 --format=%H main
+   ```
+
+   Both are the `head` of the last `suite.result`.
+   `docker ps -a --filter label=mork.container` and `docker network ls --filter label=mork.container` list nothing of the card, once the seats' closing turns are over.
+   When the builder left a handoff file, a commit Mork never took or a loose file in its clone, `records/pilot/handoffs/` in Mork's home has it.
+
+### When something goes wrong
+
+| What you see | What it means, and what to do |
+|---|---|
+| A red ask that names what the image lacks | Build the image again with it. `resume` keeps the container and so its old image: `mork ctl close pilot-1 'the image'`, then start the card again |
+| A container is gone from Docker | Its ask names the commit that a new clone starts at. Work after it is lost. `mork ctl resume --agent <seat>` |
+| "The result counts for nothing" | A run left files that Git sees, or the commit moved. The builder is told and corrects it; have the repository ignore what the tools write |
+| "Join the base" | `main` moved. The builder merges it, and checks, suite and review start again on the new commit |
+| Checks wait behind a red ask | They wrote no valid report, or their settings name the host. Set it right, then `mork ctl resume --card pilot-1` |
+| The backup push is held | The card has landed. Set the remote right, then `mork ctl action.retry <action>`, by the number in `mork ctl actions` |
+| The landing is held | The ask says what is wrong with `~/pilot`. Set it right, then `action.retry` too |
+| A turn was lost | `mork ctl resume --agent <seat>`: its container and files are still there |
+| A token may have leaked | [Do this](#when-a-token-may-have-leaked), with `mork ctl close` in place of `done` |
+
+Never repair a card by hand in its container, with `docker rm`, or in Mork's state: that hides what the pilot is to show.
+
+To end it early, `mork ctl close pilot-1 'the pilot is over'`.
+Mork first saves the builder's handoff files, the commits it never took and the uncommitted changes in `records/pilot/handoffs/`, and holds the removal behind an ask if it can't.
+Nothing is saved from a researcher's or a reviewer's container.
+Then the containers and networks go, as in step 7.
+
+Keep `logs/app.log`, the journal and what each step showed.
+To remove the project, delete its section from `mork.toml` once no container is left, and then `~/pilot`, `~/pilot-backup.git` and the image.
+
 ## What only a live account can show
 
 - Whether a renewal ends the access from before at once, or lets it run out.
@@ -511,4 +706,4 @@ Tokens are masked there, but for [one case](#before-a-real-account): the start o
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
 - Look-backs and reviews of anything but a full card's own branch, which such a project refuses.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
-- A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone.
+- A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.

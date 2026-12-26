@@ -6,6 +6,7 @@ usage: builder.py <scratch folder> <image> <the other build's commit>, as common
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -13,9 +14,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    CARD, HOME, IMAGE, ROOT, check, cleaned, container, ctl, did, docker, entities, environment, git, held_with,
-    idle, inside, lay_out, line, log, messages, play, prompts, quiet, resume, rows, run_inside, scene, sign_in,
-    start, tell, turns, wait, write,
+    BIN, CARD, HOME, IMAGE, ROOT, SEATS, SOLO_PROJECT, check, cleaned, container, ctl, did, docker,
+    ends_without_mork, entities, environment, git, held_with, host_project, idle, inside, kill_mini, lay_out, line, log,
+    messages, play, prompts, quiet, resume, rows, run_inside, scene, sign_in, start, tell, turns, wait, write,
 )
 
 BUILDER, RESEARCHER = f"{CARD}/builder", f"{CARD}/researcher-1"
@@ -30,6 +31,7 @@ HAND = {"changes": ["One file is added."], "code_shape": ["No module changes."]}
 PLANTED = f"test -e /run/mork/container || : > {MARK}"
 # What a seat plants in its clone, to go off wherever Git runs there.
 HOOKS = ("reference-transaction", "post-checkout", "pre-push", "post-index-change")
+CHECKOUT = (*HOOKS, "post-merge", "fsmonitor")
 PLANTING = ["mkdir -p .git/hooks",
             *(f"printf '#!/bin/sh\\n{PLANTED}\\n' > .git/hooks/{h}; chmod +x .git/hooks/{h}" for h in HOOKS),
             *(f"git config {k} '{PLANTED}; true'" for k in ("core.fsmonitor", "core.sshCommand", "core.pager",
@@ -37,6 +39,8 @@ PLANTING = ["mkdir -p .git/hooks",
 # It fails on the finding's bug and passes on its fix, by a file beside it.
 SCRIPT = '#!/bin/sh\ntest "$(cat one.txt)" = "$(cat "$(dirname "$0")/wanted")"\n'
 OUTLINE = ["'First part | Add one file | backend=2.0'", "'Second part | Add another | backend=2.0'"]
+SOLO, SOLO_SPARE = "solo-1", f"{ROOT}/solo-spare.git"  # The card of the project without containers, and its backup.
+BACKED_UP = 'forge = { kind = "local", backup = "spare" }'
 # The project's own commands, by the settings that name them. The suite leaves a report that Git sees at first.
 COMMANDS = {
     "install": "echo installed > node_modules/installed",
@@ -147,6 +151,11 @@ def numbers(seat):
     return sorted(inside(seat, "ls", f"{CLONE}/{FOUND}/existing")[1].split())
 
 
+def counted(kind, head):
+    """How many results of that kind the journal has for the commit."""
+    return len([r for r in results(kind) if r["head"] == head])
+
+
 def results(kind):
     """What Mork's journal says of what ended or happened so."""
     return [json.loads(d) for (d,) in rows("select data from events where kind = ? order by seq", kind)]
@@ -159,9 +168,18 @@ def asked(headline):
 
 def prepare():
     checks = f'checks = {{ command = "sh tools/checks.sh", folder = "{ROOT}/repo" }}'
-    forge = 'forge = { kind = "local", backup = "spare" }'
-    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{forge}', "", ["A full card.", "Another full card."], own="",
-            test="sh tools/test.sh")
+    alone = f'{SEATS}[seats.builder]\nwall = "none"\n[seats.review-foreman]\nwall = "none"\n{SOLO_PROJECT}{BACKED_UP}\n'
+    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{BACKED_UP}', alone, ["A full card.", "Another full card."],
+            own="", test="sh tools/test.sh")
+    host_project(["A full card on the host."])
+    git("init", "-q", "--bare", SOLO_SPARE)
+    git("remote", "add", "spare", SOLO_SPARE, at="solo")
+    # The host's own seats run the stand-in too, by the Node of the containers' image. Mork finds it beside itself.
+    here = os.path.dirname(os.path.realpath(__file__))
+    os.makedirs(f"{ROOT}/lib")
+    shutil.copy(f"{here}/steps.js", f"{ROOT}/lib/")
+    write(f"{ROOT}/bin/claude", open(f"{here}/claude").read().replace("/usr/bin/env node", f"{ROOT}/node", 1))
+    os.chmod(f"{ROOT}/bin/claude", 0o755)
     write(f"{ROOT}/repo/.gitignore", "node_modules/\n")
     os.makedirs(f"{ROOT}/repo/tools")
     for name, does in COMMANDS.items():
@@ -350,18 +368,21 @@ def voiding(tip):
 
 
 def joining():
-    scene("9. A base that moves during the checks comes back to the builder")
+    scene("9. The checks outlive their Mini-Mork, and a base that moves meanwhile comes back to the builder")
     ends("ignored", "built", ['touch "$HOME/hold-checks"', "echo report.txt >> .gitignore", "git add .gitignore",
                               "git commit -qm 'Ignore the report'"], review=2.0)
     head = there("rev-parse", "HEAD")
     under_way("checks", head)
     tip = move_base("newest.txt")
+    kill_mini(BUILDER)
     release("checks")
     told = wait("the request to join the base", lambda: asked("Join the base"))
     idle(BUILDER)
     check("it is asked to merge the newer base, which its clone has beside its branch",
           len(told) == 1 and tip in told[0]["text"] and there("rev-parse", "refs/remotes/origin/master") == tip,
           told[0]["text"])
+    check("the checks, whose Mini-Mork was killed while they ran, ran once and count once",
+          noted().count(f"checks {head}") == 1 == counted("checks.result", head), noted())
     check("Mork merged nothing there, and no suite ran", noted()[-1] == f"checks {head}"
           and there("rev-parse", "HEAD") == head and there("status", "--porcelain") == "", noted()[-1])
     return tip
@@ -373,7 +394,8 @@ def ours(text):
 
 
 def passing(tip):
-    scene("10. The next round begins beside the suite, and what passes is tied to one commit, image and command")
+    scene("10. The next round begins beside the suite, which ends while Mork is away, and what passes is tied to one"
+          " commit, image and command")
     ends("joined", "built", ['touch "$HOME/hold-test"', "git merge -q --no-edit origin/master"], review=2.0)
     head = there("rev-parse", "HEAD")
     under_way("test", head)
@@ -388,8 +410,15 @@ def passing(tip):
           and all(f"`sh tools/{name}.sh`" in first for name in COMMANDS))
     tell(BUILDER, "meanwhile", outcome="working")
     sent = time.time() * 1000
-    release("test")
+    suites = lambda: [j for what, j in work() if what == "train-run"]
+    before, requests = len(suites()), len(turns(FOREMAN))
+    during = ends_without_mork(suites()[-1], lambda: release("test"))
     did(BUILDER, "meanwhile")
+    check("Mork was killed during the suite, which ended without it: it ran once and counts once",
+          during and noted().count(f"test {head}") == 1 == counted("suite.result", head) and len(suites()) == before,
+          (noted(), len(suites()) - before))
+    check("and the round isn't asked again", len(rounds()) == 2 and len(turns(FOREMAN)) == requests,
+          len(turns(FOREMAN)) - requests)
     image = docker("image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip()
     check("the commit is the one taken, with the newest base",
           head == card()["head"] == mirrored(TAKEN) and there("merge-base", head, tip) == tip)
@@ -398,8 +427,7 @@ def passing(tip):
           len({at for at, _, _ in of("checks.result")}) == 3
           and {(i, c) for _, i, c in of("checks.result")} == {(image, "sh tools/checks.sh")}
           and of("suite.result") == [(head, image, "sh tools/test.sh")], of("checks.result") + of("suite.result"))
-    ran = [j for what, j in work() if what == "train-run"][-1]
-    turn = turns(BUILDER)[-1]
+    ran, turn = suites()[-1], turns(BUILDER)[-1]
     check("a message sent to the builder during the suite waited for its end",
           sent < ran["settled_ms"] <= turn["spec"]["created_ms"], (sent, ran["settled_ms"], turn["spec"]["created_ms"]))
     return head
@@ -415,14 +443,22 @@ def failing(head):
                    "git commit -qm Theirs", "echo loose > loose.txt", "echo more >> README.md"],
         SECOND: finding("text", "README.md", "README.md is short", "Reading it settles this: it must name one.txt."),
     }
-    task = lambda seat: "Read the change.\n" + ours(line(seat, "look", run=in_clone(looks[seat]), outcome="review-fail"))
+    held = {REVIEWER: {"records": 1, "until": "go"}, SECOND: {}}
+    task = lambda seat: "Read the change.\n" + ours(line(seat, "look", run=in_clone(looks[seat]), outcome="review-fail",
+                                                         **held[seat]))
     ends("spawn", "working", [f"mork ctl spawn {REVIEW} reviewer '{task(seat)}' --topic {t} --difficulty {t}=2.0"
                               for seat, t in ((REVIEWER, "correctness"), (SECOND, "integrity"))], seat=FOREMAN)
+    begun(SECOND)
+    wait("the first reviewer to have written its finding", lambda: log(REVIEWER, "wrote", "look"))
+    during = ends_without_mork(turns(REVIEWER)[-1], lambda: inside(REVIEWER, "sh", "-c", 'touch "$HOME/demo/go"'))
     for seat in (REVIEWER, SECOND):
-        begun(seat)
-        common.PLACES[seat] = f"{seat}/dm"
         did(seat, "look")
+        common.PLACES[seat] = f"{seat}/dm"
     quiet()
+    brought = [r for r in results("review.collected") if r["by"] == "reviewer-1"]
+    check("Mork was killed during a reviewer's turn, which ended without it: one launch, and its finding taken once",
+          during and len(log(REVIEWER, "launch")) == len(turns(REVIEWER)) == len(brought) == 1
+          and len(found()["reviewer-1"]["versions"]) == 1, (len(log(REVIEWER, "launch")), brought))
     wrong, theirs = [r for r in log(REVIEWER, "ran") if r["code"]], there("rev-parse", "HEAD", seat=REVIEWER)
     check("each reviewer has a clone of its own, made at the same commit, where one runs its proof and commits",
           not wrong and there("rev-parse", "HEAD~1", seat=REVIEWER) == head == there("rev-parse", "HEAD", seat=SECOND)
@@ -498,8 +534,20 @@ def correcting(head, theirs, first, own, completed):
     return fixed, own
 
 
+def hook_in(at, does):
+    write(at, f"#!/bin/sh\n{does}\n")
+    os.chmod(at, 0o755)
+
+
+def in_checkout(repo, mark):
+    """Hooks and a file-system monitor in a project's checkout, each of which leaves the file that `mark` names."""
+    for hook in CHECKOUT:
+        hook_in(f"{ROOT}/{repo}/.git/hooks/{hook}", f": > {mark(hook)}")
+    git("config", "core.fsmonitor", f"{ROOT}/{repo}/.git/hooks/fsmonitor", at=repo)
+
+
 def landing(fixed, own):
-    scene("13. What passed lands and is backed up, and what the builder's clone still held is kept")
+    scene("13. What passed lands and is backed up at the second try, and what the builder's clone still held is kept")
     wait("the suite on the fix", lambda: results("suite.result")[-1]["head"] == fixed)
     quiet()
     # Mork's look at the clone after the last turn has Git lock the files that this commit needs.
@@ -507,12 +555,10 @@ def landing(fixed, own):
     inside(BUILDER, "sh", "-c", f"cd {CLONE} && echo late > late.txt && git add late.txt && git commit -qm Late"
                                 " && echo loose > loose.txt && echo note > .git/mork/handoff/note.md")
     late = there("rev-parse", "HEAD")
-    for hook in (*HOOKS, "post-merge", "fsmonitor"):
-        write(f"{ROOT}/repo/.git/hooks/{hook}", f"#!/bin/sh\n: > {MARK}\n")
-        os.chmod(f"{ROOT}/repo/.git/hooks/{hook}", 0o755)
-    git("config", "core.fsmonitor", f"{ROOT}/repo/.git/hooks/fsmonitor")
-    write(f"{SPARE}/hooks/post-receive", f"#!/bin/sh\n: > {ROOT}/received\n")
-    os.chmod(f"{SPARE}/hooks/post-receive", 0o755)
+    in_checkout("repo", lambda hook: MARK)
+    # The backup takes nothing at the first try.
+    hook_in(f"{SPARE}/hooks/pre-receive", f"test -e {ROOT}/refused || {{ : > {ROOT}/refused; echo not yet >&2; exit 1; }}")
+    hook_in(f"{SPARE}/hooks/post-receive", f": > {ROOT}/received")
 
     def passes():
         # Its own finding's fix is its to check.
@@ -521,9 +567,17 @@ def landing(fixed, own):
         return True, ""
 
     cleaned("the landing", passes)
-    # Neither command has Git set off a hook or the file-system monitor.
-    backup = lambda: git("rev-parse", "--verify", "-q", "master", at="spare.git")
+    held = wait("the refused backup", lambda: [a for a in entities("ask") if a["open"] and a["kind"] == "held"])
+    # None of these commands has Git set off a hook or the file-system monitor.
+    check("the backup refuses the first push: the card has landed, an ask names the push, and nothing was set off",
+          len(held) == 1 and "backup push" in held[0]["text"] and "not yet" in held[0]["text"]
+          and git("rev-parse", "master") == fixed and not git("for-each-ref", at="spare.git")
+          and not os.path.exists(MARK), held[0]["text"])
+    ok, said = ctl("action.retry", held[0]["action"])
     wait("the backup", lambda: os.path.exists(f"{ROOT}/received"))
+    wait("the ask to close", lambda: not any(a["open"] and a["kind"] == "held" for a in entities("ask")))
+    check("a retry brings it there", ok, said)
+    backup = lambda: git("rev-parse", "--verify", "-q", "master", at="spare.git")
     check("the project's checkout and its backup have the commit that was checked, tested and reviewed",
           git("rev-parse", "master") == fixed == backup() and open(f"{ROOT}/repo/one.txt").read() == "fixed\n",
           (git("rev-parse", "master"), fixed))
@@ -543,6 +597,48 @@ def landing(fixed, own):
           not os.path.exists(MARK))
 
 
+def solo():
+    scene("14. In a project without the section a card lands from the host, and its checkout's own hooks run")
+    builder, clone = f"{SOLO}/builder", f"{HOME}/clones/{SOLO}"
+    this = lambda: next(c for c in entities("card") if c["id"] == SOLO)
+    asked_there = lambda headline: [m for m in asked(headline) if m["place"] == SOLO]
+
+    def takes(seat, step, outcome, run=(), **reply):
+        idle(seat)
+        tell(seat, step, run=[f"cd {clone} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
+
+    ok, said = ctl("start", SOLO, "--mode", "full", "--difficulty", "2.0")
+    if not ok:
+        raise RuntimeError(f"start: {said}")
+    wait("its builder's first turn", lambda: turns(builder))
+    takes(builder, "outline", "brief-ready", [f"{BIN} ctl deliverables {SOLO} {OUTLINE[0]}"], handoff="Begin.")
+    wait("the outline's approval to be asked",
+         lambda: any(a["open"] and a["kind"] == "approve-brief" and a["place"] == SOLO for a in entities("ask")))
+    ok, said = ctl("approve", SOLO)
+    if not ok:
+        raise RuntimeError(f"approve: {said}")
+    wait("the planning turn", lambda: asked_there("Plan the next deliverable"))
+    takes(builder, "plan", "brief-ready")
+    wait("the request to build", lambda: asked_there("Build it"))
+    takes(builder, "one", "built", ["echo one > one.txt", "git add one.txt", "git commit -qm One"], review=2.0)
+    review = lambda: [c for c in entities("card") if c["mode"] == "review" and c["branch"] == this()["branch"]
+                      and c["project"] == "solo"]
+    wait("its review's round", lambda: review()[0]["review"]["rounds"][-1].get("asked"))
+    head = this()["head"]
+    in_checkout("solo", lambda hook: f"{ROOT}/solo-ran-{hook}")
+    takes(f"{review()[0]['id']}/foreman", "pass", "review-pass")
+    wait("its landing", lambda: this()["stage"] == "done")
+    wait("its backup", lambda: git("for-each-ref", at="solo-spare.git"))
+    tips = git("rev-parse", "master", at="solo"), git("rev-parse", "master", at="solo-spare.git")
+    check("its checkout and its backup have the commit", tips == (head, head), tips)
+    ran = [hook for hook in CHECKOUT if os.path.exists(f"{ROOT}/solo-ran-{hook}")]
+    check("the landing and the backup push set off its hooks and its file-system monitor, as ever",
+          {"post-merge", "pre-push", "reference-transaction", "fsmonitor"} <= set(ran), ran)
+    check("and none of its seats had a container", len(turns(builder)) > 2
+          and not [j["id"] for j in turns() if j["owner"].startswith((SOLO, "branch-solo")) and j["spec"].get("container")])
+    check("the hooks of the project with containers still have set nothing off", not os.path.exists(MARK))
+
+
 def run():
     prepare()
     start()
@@ -558,6 +654,7 @@ def run():
     voiding(tip)
     head = passing(joining())
     landing(*correcting(head, *failing(head)))
+    solo()
 
 
 if __name__ == "__main__":

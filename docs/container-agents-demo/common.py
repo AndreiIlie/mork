@@ -209,6 +209,22 @@ def kill_main():
     main.wait()
 
 
+def ends_without_mork(job, go):
+    """Kills Mork, has what the job does go on, and starts Mork again once a Mini-Mork has recorded the job's end. It
+    returns whether the job had not ended before."""
+    ended = lambda: os.path.exists(f"{folder(job)}/exit.json")
+    kill_main()
+    during = not ended()
+    go()
+    end = time.monotonic() + PATIENCE
+    while not ended():
+        if time.monotonic() > end:
+            raise TimeoutError(f"after {PATIENCE} s {job['id']} hasn't ended while Mork is away")
+        time.sleep(0.1)
+    start()
+    return during
+
+
 # The seats' side.
 
 

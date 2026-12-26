@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// A stand-in for Claude in the container demo. It speaks Claude's stream format, and shows the account of the login it
-// was handed, as Claude does once its provider has named it.
+// A stand-in for Claude in the container demo. It speaks Claude's stream format, and in a container it shows the account
+// of the login it was handed, as Claude does once its provider has named it.
 'use strict'
 const fs = require('fs')
 const path = require('path')
-const { log, sleep, told, forget, steps, take, perform, reply } = require('/usr/local/lib/steps.js')
+const { log, sleep, told, forget, steps, take, perform, reply } = require('../lib/steps.js')
 
 const args = process.argv.slice(2)
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -25,6 +25,8 @@ const say = (text) =>
 // Claude's start: `silent` makes one start show no account, and `another` each one a wrong one, while they are there.
 function signIn() {
   const login = JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR, '.credentials.json')))
+  // Only a container's copy says whose it is.
+  if (!login.mork) return
   const silent = told('silent')
   log('login', { access: login.claudeAiOauth.accessToken, silent })
   if (silent) return forget('silent')

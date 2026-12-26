@@ -504,7 +504,7 @@ A failed removal is held with an ask: `action.retry` tries again, and `action.dr
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
 
 Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker: with stand-in CLIs, or with the real `claude` and `codex`, made-up accounts and a stand-in provider.
-`docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, and what only a live account can show.
+`docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, how to pilot one full card with it, and what only a live account can show.
 
 ### web_port and web_assets
 
