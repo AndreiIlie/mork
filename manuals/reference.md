@@ -206,7 +206,7 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards a Docker container of its own: the foreman, its researchers and their direct-message seats.
-It is an early stage, for a disposable project: on real Docker the real `claude` and `codex` have run only with made-up accounts at a stand-in provider, never with a live account.
+It is an early stage, for a disposable project: with live accounts two report cards have run, one on Claude and one on Codex, and everything else has been shown only with made-up accounts at a stand-in provider.
 Nothing changes in a project without the section.
 
 ```toml
@@ -243,6 +243,10 @@ Mork checks these before each use and changes none of them:
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
 The image also needs `claude` and `codex` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
 That user can't be root, since Claude refuses to run there without permission prompts as root.
+To reach a real provider it needs a working bundle of system certificates, which Codex trusts and Debian's slim images lack: install `ca-certificates` there, and see that `docker run --rm <image> test -s /etc/ssl/certs/ca-certificates.crt` succeeds.
+Another valid trust store is as good.
+Mork doesn't check it, and never turns certificate checks off; without one Codex fails with "workspace routing discovery failed".
+`docs/container-agents.md` has a small image to start from, and a check of the way to the provider.
 The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, and Codex signed in to ChatGPT with `mork login codex`: Mork renews the logins there.
 A Codex on the host with only an API key isn't used: the seat is held behind a red ask that names `mork login codex`.
 A Docker that doesn't answer is given 30 seconds first.
@@ -303,12 +307,16 @@ Any process in the container can read the token while the turn runs, copy it and
 
 Mork renews a login on the host, before a container's turn starts and while one runs, by starting its CLI there without asking any model.
 Claude's is due with less than 5 minutes left.
-Codex's is due with less than 30 minutes left while a turn uses it, and a turn waits for it only with less than 5 left or after the login was refused.
+Codex's is due with less than 30 minutes left, which Mork also sees after each of its minutely usage reads, and a turn waits for it only with less than 5 left or after the login was refused.
+Mork renews Codex's only while no turn runs Codex on the host itself, outside containers: such a turn's own Codex renews the login at its next request once it was refused or has less than 5 minutes left, and two renewals at once would spend the same refresh token.
+A container's seat that needs the login meanwhile goes on once that turn has renewed it, or once it has ended and Mork has.
+After 10 minutes it is held behind a red ask that names the seat on the host; `resume` starts the wait again, as a restart of Mork does.
+A turn that would start Codex on the host waits in turn until a renewal by Mork has ended.
 A turn about to start also waits for a renewal of its login that is already running.
 Running turns get the new access within a moment.
 A try is cut after 45 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
-Mork's own read of Codex's usage never runs beside its renewal.
-A reload or a stop ends such a read without waiting: if Codex is just renewing a refused or ending login in it, the login can be lost, and `mork login codex` signs in again.
+Mork's own read of Codex's usage never renews the login, so a reload or a stop ends it without waiting and loses nothing, and it never runs beside a renewal by Mork.
+After Mork starts, a container's Codex turn waits for the first such read, 20 seconds at most, which tells whether the login was refused.
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
 When Claude's provider refuses the renewal, Mork says so in `main`, and the pool stays closed until `mork login claude <pool>`: a seat whose pair the engine chose moves to another open pool, or waits if it has none.
 A reload or a stop of Mork waits for a renewal under way.
@@ -1606,7 +1614,7 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 The operator may send it on any seat (`mork ctl pick` or his window's picker), and a project's orchestrator may send it on its own project's seats (`mork ctl --as orchestrator:<project> pick`) without `--account`.
 Every agent, legacy PA and engine sender is refused, and every orchestrator (Mork's own included) is refused cross-project, `main`, unowned and unknown targets.
 `agent` is named as `fresh` names it.
-The picker offers the catalog's models that can run on the seat, including each Claude model allowed by at least one configured pool.
+The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of Claude and Codex, for a builder in a Docker Sandbox Claude's alone, and on the host those that the seat's wall allows.
 The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5), and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
@@ -2593,6 +2601,7 @@ The generated Dockerfile uses a fixed order with no `ARG` instructions: `FROM <b
 Because nothing below the CLI copies reads a CLI file or build argument and no undeclared source file is staged, updating only a CLI reuses the dependency layer, editing only an undeclared source file reuses every layer, and changing a lockfile or declared input reruns `deps_command`.
 
 The recipe accepts an operator-supplied Claude Code binary payload with no pinned worker version (the `2.1.0` path below is illustrative); Claude Code `2.1.354` is the tested host version supporting `claude-opus-5-6` and `claude-sonnet-5-6` across all five efforts.
+The example's `project_dockerfile` installs `ca-certificates` because Debian's slim images have no system certificates, which Codex and git need for HTTPS.
 Example recipe for a Node project using `npm ci` (a browser download configured under `node_modules` stays cached with the same layer, and `chown -R 1000:1000 node_modules` in the same `RUN` lets a UID 1000 builder write to its private copy):
 
 ```toml
