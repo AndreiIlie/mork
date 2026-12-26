@@ -3,14 +3,20 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Seek};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mork_types::config::Config;
 
+use crate::clock;
 use crate::paths::Home;
 
 pub(super) const FILE: &str = "wall-service-ports.json";
 const TUNNELS: &str = "wall-tunnel-ports.lock";
+// An edit holds this byte of the list from before it waits for the lock.
+const EDIT: u16 = 0;
+// How long a connect may take in all, and how often a pending one looks for a waiting edit.
+const LIMIT: Duration = Duration::from_secs(10);
+const STEP: Duration = Duration::from_millis(20);
 
 pub(crate) fn service_ports(config: &Config, web: Option<u16>) -> BTreeSet<u16> {
     config.tunnels.values().map(|t| t.port).chain(web).collect()
@@ -25,7 +31,7 @@ pub(crate) fn start(
     // Surviving proxies lock this same inode through connect, including while an ephemeral port is assigned.
     let mut file =
         OpenOptions::new().create(true).truncate(false).read(true).write(true).open(home.root().join(FILE))?;
-    file.lock()?;
+    lock_for_edit(&file)?;
     OpenOptions::new().create(true).append(true).open(home.root().join(TUNNELS))?;
     // A living sandbox is known only once the state loads: until then the last run's ports stay reserved, or every
     // port when its list can't be read.
@@ -41,6 +47,12 @@ pub(crate) fn start(
     Ok((ports, web, assets))
 }
 
+// The byte comes first: a pending connect shares the lock for up to `LIMIT`, and gives way once it sees the byte held.
+fn lock_for_edit(file: &File) -> io::Result<()> {
+    mork_sys::hold_byte(file, EDIT)?;
+    file.lock()
+}
+
 pub(crate) struct PortEdit {
     file: File,
     previous: BTreeSet<u16>,
@@ -48,8 +60,8 @@ pub(crate) struct PortEdit {
 
 impl PortEdit {
     pub(crate) fn prepare(home: &Home, previous: &BTreeSet<u16>, next: &BTreeSet<u16>) -> io::Result<Self> {
-        let file = OpenOptions::new().write(true).open(home.root().join(FILE))?;
-        file.lock()?;
+        let file = OpenOptions::new().read(true).write(true).open(home.root().join(FILE))?;
+        lock_for_edit(&file)?;
         let edit = Self { file, previous: previous.clone() };
         if let Err(e) = edit.write(next) {
             edit.rollback()?;
@@ -73,8 +85,33 @@ impl PortEdit {
 }
 
 pub(super) fn connect(file: &Path, addr: SocketAddr) -> io::Result<Option<TcpStream>> {
-    let Some(_guard) = permit(file, addr.port())? else { return Ok(None) };
-    TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map(Some)
+    let start = clock::instant();
+    while clock::elapsed(start) < LIMIT {
+        // A shared lock taken while an edit waits would keep it waiting.
+        if mork_sys::byte_is_free(&File::open(file)?, EDIT)? {
+            let Some(list) = permit(file, addr.port())? else { return Ok(None) };
+            if let Some(stream) = attempt(&list, &addr, start)? {
+                return Ok(Some(stream));
+            }
+        }
+        clock::sleep(STEP);
+    }
+    Err(io::ErrorKind::TimedOut.into())
+}
+
+// None once an edit waits or the time is over. The socket is closed before the caller lets the lock on `list` go, so a
+// listener that the edit brings to the port never gets this attempt.
+fn attempt(list: &File, addr: &SocketAddr, start: Instant) -> io::Result<Option<TcpStream>> {
+    let stream = mork_sys::start_connect(addr)?;
+    loop {
+        if mork_sys::is_connected(&stream, STEP)? {
+            stream.set_nonblocking(false)?;
+            return Ok(Some(stream));
+        }
+        if clock::elapsed(start) >= LIMIT || !mork_sys::byte_is_free(list, EDIT)? {
+            return Ok(None);
+        }
+    }
 }
 
 fn permit(file: &Path, port: u16) -> io::Result<Option<File>> {

@@ -6,6 +6,7 @@ pub use interface_addresses::interface_addresses;
 mod landlock;
 mod proc;
 mod seccomp;
+mod tcp_connect;
 pub mod wall_bridge;
 
 pub use landlock::{LandlockAbi, Restriction, abi as landlock_abi, restrict_self};
@@ -15,6 +16,7 @@ pub use proc::{
     setsid, term_requested, try_reap,
 };
 pub use seccomp::install_wall_filter;
+pub use tcp_connect::{is_connected, start_connect};
 
 use std::io;
 use std::os::fd::AsRawFd;
