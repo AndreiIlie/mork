@@ -146,11 +146,14 @@ if [ -n "$REAL_CLIS" ]; then
     for file in "$REAL_CLIS"/*; do
         docker cp -L "$file" "$draft:/usr/local/bin/" >/dev/null
     done
-    authority=/usr/local/share/demo-ca.pem
-    docker cp "$scratch/provider/trust/ca.pem" "$draft:$authority" >/dev/null
+    # In place of the providers' real authorities, in the image's own bundle, which Codex reads as in a live image.
+    authority=/etc/ssl/certs/ca-certificates.crt
+    install -d -m 755 "$scratch/system" "$scratch/system/ssl" "$scratch/system/ssl/certs"
+    install -m 644 "$scratch/provider/trust/ca.pem" "$scratch/system/${authority#/etc/}"
+    docker cp "$scratch/system/." "$draft:/etc/" >/dev/null
     own+=(--change 'ENV ANTHROPIC_API_KEY=image-key ANTHROPIC_BASE_URL=http://127.0.0.1:9'
         --change "ENV HTTPS_PROXY=http://127.0.0.1:$DEMO_PROVIDER_PORT"
-        --change "ENV NODE_EXTRA_CA_CERTS=$authority SSL_CERT_FILE=$authority")
+        --change "ENV NODE_EXTRA_CA_CERTS=$authority")
     scenario=real.py
 else
     for file in bin/claude bin/codex lib/steps.js; do
