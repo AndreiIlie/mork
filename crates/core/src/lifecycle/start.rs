@@ -91,9 +91,18 @@ fn start_in(
         return Err(format!("{id}'s builder runs in a sandbox, where no mock can be made: start it without --visual"));
     }
     let visual = !sandboxed && super::visual::of_run(&c, options.visual, prior.as_ref())?;
+    let owns = crate::container::clones::owns(&c);
+    if visual && owns {
+        return Err(format!(
+            "{id}'s builder runs in a container, where no mock can be made: a visual card, or one whose last run was \
+             visual, can't start in {}",
+            bc.project
+        ));
+    }
     super::stops::stop_owed(p, id, ctx);
     c.acceptance = bc.acceptance.clone();
-    c.port = port(p, ctx);
+    // Nothing in a container serves a preview, so its card takes none of the host's ports.
+    c.port = if owns { None } else { port(p, ctx) };
     if let Some(prior) = prior.as_ref().filter(|x| x.mode != Mode::Review && mode != Mode::Review) {
         continued(&mut c, prior);
         // A branch an earlier run published keeps its name, whatever the push now refuses (fac-394).
@@ -141,14 +150,12 @@ fn prepared<'s>(
 ) -> Result<(Card, &'s BoardCard, Option<Card>), String> {
     startable(p, id, ctx)?;
     let bc = p.state.board.get(id).ok_or_else(|| format!("no configured board holds {id}"))?;
-    if mode == Mode::Full {
-        crate::container::refusal(&bc.project, "a full card", ctx)?;
-    }
     crate::sandbox::room(p.state, &bc.project, mode, ctx)?;
     let prior = p.card(id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
-    c.contained = mode == Mode::Report && crate::container::selected(&bc.project, ctx);
+    c.contained = matches!(mode, Mode::Report | Mode::Full) && crate::container::selected(&bc.project, ctx);
+    crate::container::clones::startable(&c, ctx)?;
     c.carries = super::carried::members(p, id, mode, carries, prior.as_ref(), ctx)?;
     if let Some(rid) = reviewed(p, id, prior.as_ref(), mode, &c, ctx) {
         return Err(format!("{rid}, the operator's review of {id}'s branch, is under way: `done {rid}` first"));
@@ -274,7 +281,8 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
     }
     p.put_card(card.clone());
     let install = ctx.config.projects.get(&card.project).and_then(|pr| pr.install.clone());
-    if install.is_some() {
+    // A container card's image brings its dependencies, and its project's `install` never runs on the host.
+    if install.is_some() && !crate::container::clones::owns(&card) {
         p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone(), cloned: None } });
     } else {
         made(p, card, ctx);

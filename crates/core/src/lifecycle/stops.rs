@@ -162,8 +162,8 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     for k in agents_of(&p, &cid) {
         let Some(mut a) = p.agent(&k) else { continue };
         crate::agents::seats::resumed(state, &mut a);
+        p.put_agent(a.clone());
         crate::container::resumed(&mut p, &a);
-        p.put_agent(a);
     }
     let cancelled: Vec<_> = p.all_actions().filter(|a| a.cancelled && a.what.card() == Some(&cid)).cloned().collect();
     for mut a in cancelled {
@@ -257,7 +257,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     crate::reviews::triage::withdraw(&mut p, &mut c);
     c.landing = None;
     let forge = ctx.config.forge_label(&c.project);
-    let pr = c.pr;
+    let (pr, run) = (c.pr, c.run);
     p.put_card(c);
     crate::queue::joins::closed(&mut p, &cid);
     for a in asks::open_of_card(&p, id) {
@@ -265,15 +265,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     }
     crate::agents::closing::card_ended(&mut p, &cid, true, ctx.config);
     // The head is taken into the mirror first; the clone goes once it is (4.13.6, R8).
-    p.intent(Intent::StartJob {
-        purpose: mork_types::work::Purpose::Bundle {
-            card: cid.clone(),
-            base_in: None,
-            recover: None,
-            refresh: None,
-            writer: None,
-        },
-    });
+    crate::queue::landing::clone_goes(&mut p, &cid, run, true);
     if let Some(n) = pr {
         p.post(
             id,

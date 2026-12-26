@@ -1,9 +1,9 @@
-//! The Docker container a seat of a report card runs in, as the state keeps it.
+//! The Docker container a seat runs in, as the state keeps it.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ports::Ports;
-use crate::{AgentKey, CardId, ProjectId};
+use crate::{AgentKey, CardId, ProjectId, Sha};
 
 /// One seat's container, from before Docker is asked for it until it is removed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +39,12 @@ pub struct Container {
     /// Docker had stopped it since its seat's last turn, and with it every script left running.
     #[serde(default)]
     pub restarted: bool,
+    /// The commit Mork left the seat's clone at, or last took from it. None while there is no clone, as on a report card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stands: Option<Sha>,
+    /// The newest commit of the card that Mork brought into the clone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<Sha>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

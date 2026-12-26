@@ -1,9 +1,9 @@
 # Seats in Docker containers: the disposable run
 
-In a project with `[projects.<name>.container]`, each seat of a report card runs in a rootless Docker container of its own.
+In a project with `[projects.<name>.container]`, each seat of a report or full card runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs the whole path on a host you can throw away, in one of two ways: with stand-ins for Claude and Codex, or with the real CLIs, made-up accounts and a stand-in for their providers.
+One script runs it on a host you can throw away, in one of three ways: a report card with stand-ins for Claude and Codex, a full card's builder with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, and [the live check](#the-live-check) is the least that shows it with one.
 
 ## What the host needs
@@ -22,11 +22,13 @@ One script runs the whole path on a host you can throw away, in one of two ways:
 - Rootless Docker's default setting that disables host loopback, and internet access for the run with stand-ins.
   The run with the real CLIs needs a host without it.
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
-- `git`, `python3` and a `bwrap` that can make a user namespace.
-  Mork makes the card's clone in one on the host.
+- `git`, `tar`, `python3` and a `bwrap` that can make a user namespace.
+  Mork makes a report card's clone in one on the host.
 - An image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`, already pulled: `docker pull node:24-bookworm-slim`.
+  The builder's run needs one with Git too: `docker pull node:24-bookworm`.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
+  The builder's run doesn't reload and needs the first alone.
 
 The script checks these first, apart from the host loopback setting, the stand-ins' internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
@@ -49,8 +51,9 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 |---|---|---|
 | `MORK_BIN` | `mork` | The build to try |
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
-| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the other run, [below](#the-run-with-the-real-clis) |
-| `BASE_IMAGE` | `node:24-bookworm-slim` | The local image the stand-ins are added to |
+| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis) |
+| `DEMO_BUILDER` | unset | `1` chooses [the builder's run](#the-builders-run) |
+| `BASE_IMAGE` | `node:24-bookworm-slim`, or `node:24-bookworm` for the builder's run | The local image the stand-ins are added to |
 | `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
 
@@ -78,6 +81,29 @@ It ends only processes and removes only containers and networks of its own folde
 At the end its containers, networks, processes and image are gone.
 After a failure the folder stays, with Mork's log, its state, and the home of each container still running, as `left/<id>/home.tar`.
 A container that has stopped can't give its files, and the run says so.
+
+## The builder's run
+
+```sh
+DEMO_BUILDER=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
+```
+
+It takes about a minute, and its host, its stand-ins, its folder and its clean-up are those of the run above.
+Nothing in it needs the internet.
+The image also gets the folder `/work/demo`, owned by its user, with a made-up dependency that the repository ignores.
+
+[builder.py](container-agents-demo/builder.py) takes one full card of two deliverables from its start to the red ask that ends what containers can do for it today:
+
+- A visual card is refused, and the full card gets its one clone in its builder's container.
+- A commit and a change made before the plan's approval hold the request to build back until the builder has put its checkout back.
+- `built` with an uncommitted file is sent back, and a clean commit is taken into Mork's own repository, where the script compares it with the container's.
+- A researcher gets a clone of its own, and its commit goes nowhere.
+- A newer base comes in beside the builder's work, and a second card's container comes and goes.
+- The builder's container is removed behind Mork's back, and `resume` makes one with a clone at the last commit taken.
+- After the last deliverable nothing is installed, checked or tested, in the container or on the host, and the card says so.
+- The card is closed with a commit, a loose file and a handoff in the clone, and the script finds them in the project's records.
+
+The clone's own Git hooks and settings, which the builder plants on the way, would leave a file on the host if Mork ever ran them there.
 
 ## The run with the real CLIs
 
@@ -141,7 +167,7 @@ Four earlier runs ended early, and each led to a fix:
 | Read-only mounts, no host files or sockets inside | only what Mork asks Docker for | shown |
 | Requests by root and by the image's user count as the container's seat | one user only | shown |
 | A host process is refused on a seat's socket | shown | shown |
-| A full card, a look-back and a researcher's `spawn` are refused | shown | shown |
+| A full card of Mork's own project, a look-back and a researcher's `spawn` are refused | shown | shown |
 | One request ID in two seats, a lost reply, a changed body | shown | shown |
 | A check outlives its turn and a reload, and wakes its seat once | shown | shown |
 | Two seats writing at the same time, each record once | shown | shown |
@@ -305,4 +331,5 @@ Stop at the first step that goes otherwise, and keep `logs/app.log`: it holds no
 - A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - A Mork that restarts between a refused Codex turn and the next one: it has forgotten the refusal, so that next turn is refused once more before the login is renewed.
-- Full cards, reviews and look-backs, which such a project refuses.
+- A full card's `install`, checks, suite, review and landing, which don't run in containers yet, and reviews and look-backs, which such a project refuses.
+- A real CLI that builds in its container's clone: the builder's run has stand-ins alone.

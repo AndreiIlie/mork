@@ -23,6 +23,8 @@ PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
 SLICE, LIMIT = "agents.slice", "17179869184"
 PATIENCE = 90
 LOGINS = f"{HOME}/logins"
+LOGIN = f"{LOGINS}/claude/main"
+FAR = 4102444800000  # A time in 2100, in milliseconds.
 counts = {"passed": 0, "failed": 0, "skipped": 0}
 main = None
 
@@ -213,7 +215,7 @@ def idle(seat):
 
 
 def quiet():
-    """Both seats are idle, and Mork has already asked the foreman, once, to carry on a card where nothing moves."""
+    """Every seat is idle, and Mork has already asked the card's own, once, to carry on a card where nothing moves."""
     wait("the card to be quiet", lambda: next(c for c in entities("card") if c["id"] == CARD).get("stalled"))
     for seat in PLACES:
         idle(seat)
@@ -264,6 +266,24 @@ def kill_mini(seat):
     wait("another Mini-Mork", lambda: processes("mini").get(at, old) != old)
 
 
+# What the stand-in CLIs left in their homes.
+
+
+def log(seat, event=None, step=None):
+    code, text = inside(seat, "sh", "-c", 'cat "$HOME/demo/log"')
+    lines = [json.loads(line) for line in text.splitlines()] if code == 0 else []
+    return [e for e in lines if event in (None, e["event"]) and step in (None, e.get("step"))]
+
+
+def prompts(seat, since):
+    return [open(f"{folder(j)}/stdin").read() for j in turns(seat)[since:]]
+
+
+def did(seat, step):
+    wait(f"{seat} to do `{step}`", lambda: log(seat, "done", step))
+    idle(seat)
+
+
 # Before the first scene and after the last.
 
 
@@ -277,17 +297,17 @@ def replace(path, value):
     os.replace(f"{path}.new", path)
 
 
-def lay_out(mork, project, other, cards):
+def lay_out(mork, project, other, cards, own='project = "demo"'):
     """Mork's home, its configuration with the settings given, a board with the cards and a repository."""
     for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
               "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     # Mork finds only these programs, so that nothing there can start a CLI the scenario doesn't know of.
-    for tool in ("git", "sh", "true"):
+    for tool in ("git", "sh", "tar", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
     shutil.copy2(os.environ["MORK_BIN"], BIN)
     write(f"{ROOT}/mork.toml", f"""[mork]
-project = "demo"
+{own}
 update_check_url = ""
 {mork}
 [git]
@@ -329,6 +349,21 @@ A disposable card.
     git("init", "-q", "-b", "master", "--object-format=sha1")
     git("add", "-A")
     git("commit", "-qm", "Start")
+
+
+def access(token, expires=FAR):
+    """Puts new access in the pool's login, as a renewal does."""
+    oauth = {"accessToken": token, "refreshToken": "demo-refresh", "expiresAt": expires, "scopes": ["user:inference"]}
+    replace(f"{LOGIN}/.credentials.json", {"claudeAiOauth": oauth, "mcpOAuth": {"other": "demo-refresh"}})
+
+
+def sign_in(token, account="0"):
+    """Signs the pool in, in the order `claude auth login` writes its files."""
+    replace(f"{LOGIN}/.claude.json", {})
+    access(token)
+    replace(f"{LOGIN}/.claude.json", {"oauthAccount": {
+        "accountUuid": f"00000000-0000-4000-8000-00000000000{account}", "emailAddress": "demo@example.invalid",
+        "organizationUuid": "00000000-0000-4000-8000-000000000001"}})
 
 
 def install(subject, protocols=None, beside=()):
@@ -375,12 +410,13 @@ def traces(after, secrets, printed=b""):
           not found and not any(s in text for s in secrets), found)
 
 
-def ending(number):
+def ending(number, *words):
+    """The card ends by command `words`, and nothing of it is left in Docker."""
     scene(f"{number}. The end")
     elsewhere = [j["id"] for j in turns() if not j["spec"].get("container")]
     check(f"all {len(turns())} turns ran in containers, none on the host", not elsewhere, elsewhere)
     ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
-    ok, said = ctl("done", CARD)
+    ok, said = ctl(*words)
     left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
                     [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0],
                     [n for _, n in ours if docker("network", "inspect", n, ok=False).returncode == 0])
@@ -389,7 +425,7 @@ def ending(number):
     except TimeoutError:
         pass
     after = left()
-    check("`done` leaves no container, network, Mini-Mork or folder", ok and not any(after),
+    check(f"`{words[0]}` leaves no container, network, Mini-Mork or folder", ok and not any(after),
           after if any(after) else said)
 
 

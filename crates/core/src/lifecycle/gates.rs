@@ -258,6 +258,7 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     p.put_card(card.clone());
     if moved {
         crate::sandbox::work::taken(p, &card);
+        crate::container::clones::taken(p, &card);
     }
     super::overlaps::compare(p, &id, ctx);
     let card = p.card(&id).unwrap_or(card);
@@ -310,6 +311,9 @@ pub fn checks_stand(p: &Poster<'_>, card: &Card, ctx: Ctx<'_>) -> bool {
 /// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652).
 pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let Some(head) = card.head.clone() else { return };
+    if crate::container::clones::owns(&card) {
+        return unverified(p, card, &head);
+    }
     card.gates.checks_waiting = None;
     if !has_checks(&card, ctx) {
         return passed(p, card, ctx);
@@ -325,6 +329,21 @@ pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
         return;
     }
     crate::queue::leases::start_job(p, Purpose::Check { card: id, head, fork }, ctx);
+}
+
+// A container card stops here: its checks, install and suite run nowhere yet, and never on the host.
+fn unverified(p: &mut Poster<'_>, mut card: Card, head: &mork_types::Sha) {
+    let id = card.id.clone();
+    card.gates.checks_waiting = Some(head.clone());
+    p.put_card(card);
+    asks::close(p, id.as_str(), &[AskKind::Checks]);
+    let text = format!(
+        "{id}'s commit {} is captured, but this build of Mork can't verify a card whose seats run in containers yet: no \
+         install, check or suite of it ran, in its container or on the host. The card waits here; `resume {id}` says \
+         this again.",
+        head.short()
+    );
+    asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));
 }
 
 /// Why a checks run can't be trusted (4.7.5), or its findings' count.

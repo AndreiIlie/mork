@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Sha;
 use crate::container::{Container, Phase};
 use crate::job::Live;
 use crate::ports::Ports;
@@ -12,21 +13,34 @@ use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
 /// delivered message, `claim.json`, `exit.json` and `container-turn.json`; and the login file a turn is handed.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];
 
-/// One turn, as its container's Mini-Mork runs it.
+/// One turn, or one piece of Mork's own work, as its container's Mini-Mork runs it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub container: Recorded,
-    /// The path of the turn's job folder.
+    /// The path of its job folder.
     pub job: String,
     pub argv: Vec<String>,
     /// What its CLI gets beside the container's own environment.
     pub env: BTreeMap<String, String>,
-    pub live: Live,
+    /// How its CLI's input is spoken. None for Mork's own work, which has no input and signs in to nothing.
+    pub live: Option<Live>,
+    /// The folder of the container it starts in, or the image's own.
+    pub cwd: Option<String>,
+}
+
+/// What a container's removal keeps first: its builder's unfinished work, for the project's records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keep {
+    /// The card's project, whose records have it.
+    pub project: crate::ProjectId,
+    pub run: u32,
+    /// The commits the host already has.
+    pub known: Vec<Sha>,
 }
 
 /// What the engine asks.
@@ -38,7 +52,7 @@ pub enum Ask {
     },
     /// Make, check or start the container.
     Ready(Recorded),
-    /// Run the turn of job folder `job` in the container, or go on with it: asked again, it changes nothing.
+    /// Run what job folder `job` holds in the container, or go on with it: asked again, it changes nothing.
     Run(Box<Run>),
     /// Remove the container, then end.
     Retire(Recorded),

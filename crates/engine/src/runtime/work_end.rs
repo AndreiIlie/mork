@@ -41,14 +41,16 @@ impl Engine {
         } else {
             match (exit, exit.and_then(|e| e.code)) {
                 (_, Some(code)) => {
-                    if code == 0 && self.read_candidate(job, &purpose, &dir.io()) {
+                    let ok = code == 0;
+                    if ok && (self.read_candidate(job, &purpose, &dir.io()) || self.read_contained(job, &purpose, &dir))
+                    {
                         return;
                     }
                     self.work_result(job, &purpose, &dir.io(), code, &self.failure_words(&purpose, &dir, code))
                 }
                 // No end at all: its supervisor died, and the job is cut (1.4.6, M3.10).
                 (None, None) => JobEnd::Cut { session: mork_core::decide::SessionSeen::default(), lost: None },
-                (Some(e), None) => failed(e.error.clone().unwrap_or_else(|| self.words(&dir))),
+                (Some(e), None) => failed(e.error.clone().or(e.lost.clone()).unwrap_or_else(|| self.words(&dir))),
             }
         };
         if self.read_review_threads(job, &end) {
@@ -92,6 +94,9 @@ impl Engine {
         let r = match purpose {
             Purpose::Check { card, head, .. } => {
                 return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
+            }
+            Purpose::SeatClone { .. } | Purpose::Opening { .. } => {
+                return failed("a container's work is read on its worker".into());
             }
             Purpose::Snapshot { .. } => return failed("a snapshot fill settles on its worker".into()),
             _ if !ok_exit => return failed(words.to_owned()),

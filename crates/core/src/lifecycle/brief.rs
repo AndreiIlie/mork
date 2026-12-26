@@ -112,10 +112,10 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     p.put_card(c);
     asks::close(p, cid.as_str(), &[AskKind::ApproveBrief]);
     if let Some(c) = p.card(&cid) {
-        if let Some(notes) = c.rebrief.filter(|r| r.continued.is_none()).map(|r| r.notes) {
-            super::reopen::continued(p, c, notes, super::reopen::Back::Brief);
+        if crate::container::clones::owns(&c) {
+            crate::container::clones::open(p, c);
         } else {
-            build(p, c);
+            begin(p, c);
         }
     }
     crate::messages::announce::brief_approved(p, &cid, &draft);
@@ -144,6 +144,15 @@ pub(super) fn hand_over(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) {
             a.held_reports = None;
             p.put_agent(a);
         }
+    }
+}
+
+/// Asks the builder for its approved plan's build, or to go on with the one its card left for a new plan.
+pub(crate) fn begin(p: &mut Poster<'_>, c: Card) {
+    if let Some(notes) = c.rebrief.filter(|r| r.continued.is_none()).map(|r| r.notes) {
+        super::reopen::continued(p, c, notes, super::reopen::Back::Brief);
+    } else {
+        build(p, c);
     }
 }
 

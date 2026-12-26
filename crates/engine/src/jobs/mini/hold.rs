@@ -1,5 +1,5 @@
 //! `mork container-hold <job> <Mork's variables, by comma> <program> <args…>`: in a seat's container, the one process that
-//! starts a turn's CLI, keeps its input open and records what it says and how it ends, whoever listens.
+//! starts a turn's CLI or Mork's own work there, keeps its input open and records what it says and how it ends.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -15,6 +15,7 @@ use mork_types::config::Cli;
 
 use super::login::{Expected, STARTS, Unproved, clean, codex_home};
 use super::record::{Ended, Recorder, STEP, TurnDir};
+use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::procs::libc_sig;
 use crate::{clock, files};
 
@@ -61,14 +62,19 @@ struct Start<'a> {
     // The account Claude must show before it is given anything.
     login: Option<Expected>,
     codex_home: Option<PathBuf>,
+    // Mork's own work: it signs in to nothing, and is asked to end with all it started.
+    work: bool,
 }
 
 fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<Ended> {
+    if argv[0] == BINARY {
+        return Ok(ran(dir, &Start { argv, named, login: None, codex_home: None, work: true })?.0);
+    }
     if argv[0] != Cli::Codex.as_str() {
         return claude(dir, job, named, argv);
     }
-    match codex_home(job) {
-        Ok(home) => Ok(ran(dir, &Start { argv, named, login: None, codex_home: Some(home) })?.0),
+    match super::skills::linked().and_then(|()| codex_home(job)) {
+        Ok(home) => Ok(ran(dir, &Start { argv, named, login: None, codex_home: Some(home), work: false })?.0),
         Err(why) => Ok(refused(why)),
     }
 }
@@ -82,7 +88,7 @@ fn claude(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<
             Ok(login) => login,
             Err(why) => return Ok(refused(why)),
         };
-        let start = Start { argv, named, login: Some(login), codex_home: None };
+        let start = Start { argv, named, login: Some(login), codex_home: None, work: false };
         let (ended, unproved) = ran(dir, &start)?;
         let (Some(why), Some(login)) = (unproved, &start.login) else { return Ok(ended) };
         let untouched = (ended.out, ended.err) == (0, 0) && ended.error.is_none() && !dir.end().exists();
@@ -126,7 +132,11 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
     let argv = start.argv;
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    clean(&mut cmd, if start.codex_home.is_some() { Cli::Codex } else { Cli::Claude }, start.named);
+    if start.work {
+        without_git(&mut cmd);
+    } else {
+        clean(&mut cmd, if start.codex_home.is_some() { Cli::Codex } else { Cli::Claude }, start.named);
+    }
     if let Some(home) = &start.codex_home {
         cmd.env("CODEX_HOME", home);
     }
@@ -164,7 +174,7 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
             }
             None
         });
-        let status = watched(dir, &mut child, &broken);
+        let status = watched(dir, &mut child, &broken, start.work);
         exited.store(true, Ordering::SeqCst);
         let join = |t: std::thread::ScopedJoinHandle<'_, io::Result<u64>>| {
             t.join().unwrap_or_else(|_| Err(io::Error::other("its recorder ended")))
@@ -177,23 +187,33 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
     })
 }
 
+// The image may point Git at another repository or configuration than the clone's.
+fn without_git(cmd: &mut Command) {
+    for (name, _) in std::env::vars_os().filter(|(n, _)| n.to_string_lossy().starts_with("GIT_")) {
+        cmd.env_remove(name);
+    }
+}
+
 // Waits for the CLI, and ends it alone when asked to, when its sign-in isn't proved, or when nothing it says can be kept
 // any more.
-fn watched(dir: &TurnDir, child: &mut Child, broken: &AtomicBool) -> io::Result<ExitStatus> {
+fn watched(dir: &TurnDir, child: &mut Child, broken: &AtomicBool, group: bool) -> io::Result<ExitStatus> {
     let mut asked = None;
+    // It leads a group of its own, which Mork's own work never leaves.
+    let pid = child.id().cast_signed();
+    let whom = if group { -pid } else { pid };
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }
         if broken.load(Ordering::SeqCst) || !dir.lock().exists() {
-            child.kill()?;
+            mork_sys::kill(whom, libc_sig::KILL)?;
         } else if let Some(at) = asked {
             if clock::elapsed(at) >= KILL_AFTER {
-                child.kill()?;
+                mork_sys::kill(whom, libc_sig::KILL)?;
             }
         } else if dir.end().exists() {
             asked = Some(clock::instant());
-            let _ = mork_sys::kill(child.id().cast_signed(), libc_sig::TERM);
+            let _ = mork_sys::kill(whom, libc_sig::TERM);
         }
         clock::sleep(STEP);
     }

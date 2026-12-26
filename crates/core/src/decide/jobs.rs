@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Ctx, Decision, Intent, JobEnd};
 use crate::agents::ends::settle;
+use crate::container::clones;
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::state::State;
@@ -41,6 +42,8 @@ fn what(purpose: &Purpose) -> String {
         }
         Purpose::Build { commit } => format!("the build of {}", commit.short()),
         Purpose::Snapshot { project, .. } => format!("the npm ci snapshot of {project}"),
+        Purpose::SeatClone { agent, .. } => format!("{agent}'s clone"),
+        Purpose::Opening { card } => format!("reading {card}'s checkout"),
         Purpose::Sandbox { card, step: Step::Create } => format!("making {card}'s sandbox"),
         Purpose::Sandbox { card, step: Step::Start } => format!("starting {card}'s sandbox"),
     }
@@ -74,6 +77,16 @@ pub(crate) fn job_ended(state: &State, job: &Job, end: &JobEnd, ctx: Ctx<'_>) ->
     let mut d = Decision { changes: vec![settle(job, how, ctx.now)], ..Decision::default() };
     p.finish(&mut d);
     d
+}
+
+/// Owed work that its container can't do ends unrecorded, as failed with `words`.
+pub(crate) fn unrun(p: &mut Poster<'_>, purpose: &Purpose, words: &str) {
+    p.other.push(crate::state::Change::RemoveOwedWork { key: purpose.key() });
+    // Its seat is held for the same reason, and owed its clone again after `resume`.
+    if !matches!(purpose, Purpose::SeatClone { .. }) {
+        let card = purpose.card().and_then(|c| p.card(c));
+        failed(p, card, purpose, words);
+    }
 }
 
 /// Cancels unrecorded work, preserving a stopped job's retry and releasing its lease.
@@ -177,15 +190,14 @@ fn finished(
         return Settlement::Applied;
     }
     match purpose {
-        Purpose::Clone { at, .. } if card.mode == Mode::Review => {
-            let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_default();
-            let threads = serde_json::from_value(v["threads"].clone()).unwrap_or_default();
-            let rebased = serde_json::from_value(v["rebased"].clone()).ok();
-            let cloned = Cloned { at: at.clone(), resolved, threads, rebased };
-            crate::reviews::gate::ready(p, card, &cloned, false, ctx);
-        }
+        Purpose::Clone { at, .. } if card.mode == Mode::Review => review_cloned(p, card, at, v, ctx),
         Purpose::Clone { at, .. } if card.stage != Stage::Starting => crate::sandbox::work::cloned(p, card, at, ctx),
-        Purpose::Clone { .. } => crate::lifecycle::start::cloned(p, card, v, ctx),
+        Purpose::Clone { at, .. } => {
+            clones::started_at(p, &mut card, at);
+            crate::lifecycle::start::cloned(p, card, v, ctx);
+        }
+        Purpose::SeatClone { agent, at, .. } => clones::made(p, agent, at),
+        Purpose::Opening { .. } => return opening_read(p, card, purpose, v),
         Purpose::Install { cloned: Some(c), .. } => {
             let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_else(|_| c.resolved.clone());
             crate::reviews::gate::ready(p, card, &Cloned { resolved, ..(**c).clone() }, true, ctx);
@@ -222,6 +234,27 @@ fn finished(
         },
         // A build settles as `BuildEnded` (1.8), never here.
         Purpose::Build { .. } | Purpose::Snapshot { .. } => {}
+    }
+    Settlement::Applied
+}
+
+fn review_cloned(p: &mut Poster<'_>, card: Card, at: &mork_types::Sha, v: &Value, ctx: Ctx<'_>) {
+    let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_default();
+    let threads = serde_json::from_value(v["threads"].clone()).unwrap_or_default();
+    let rebased = serde_json::from_value(v["rebased"].clone()).ok();
+    let cloned = Cloned { at: at.clone(), resolved, threads, rebased };
+    crate::reviews::gate::ready(p, card, &cloned, false, ctx);
+}
+
+fn opening_read(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, v: &Value) -> Settlement {
+    let status = match serde_json::from_value::<CloneStatus>(v.clone()) {
+        Ok(s) => s,
+        Err(e) => return invalid(p, card, purpose, format!("its status.json isn't valid: {e}")),
+    };
+    let opened = clones::read(p, &mut card, &status);
+    p.put_card(card.clone());
+    if opened {
+        crate::lifecycle::brief::begin(p, card);
     }
     Settlement::Applied
 }
@@ -302,6 +335,12 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
     if crate::queue::order::is_train(Some(purpose)) {
         return crate::queue::members::job_failed(p, c, purpose, words, false);
     }
+    if let Purpose::SeatClone { agent, .. } = purpose {
+        return clones::unmade(p, agent, words);
+    }
+    if clones::lost(p, &mut c, purpose) {
+        return p.put_card(c);
+    }
     if let Purpose::Check { head, .. } = purpose {
         c.gates.checking = None;
         c.gates.checks_waiting = Some(head.clone());
@@ -328,6 +367,10 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
 // The merge queue's held run stays the card's failed job until `/resume` runs it: another job of
 // the card (a diagnostic turn's bundle) ending, failing, cut or stopped doesn't answer it (fac-10).
 fn keeps_held_run(c: &Card, purpose: &Purpose) -> bool {
+    // Never the card's failed job itself: it is owed again for as long as the seat needs it.
+    if matches!(purpose, Purpose::SeatClone { .. }) {
+        return true;
+    }
     crate::queue::order::is_train(c.failed_job.as_ref()) && !crate::queue::order::is_train(Some(purpose))
 }
 

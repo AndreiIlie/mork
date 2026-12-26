@@ -194,6 +194,9 @@ pub struct Card {
     /// Its seats run in Docker containers, as its project's section said when this run started.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contained: bool,
+    /// The commit its builder's first clone started at, on a full card whose seats run in containers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seeded: Option<crate::ids::Sha>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens
     /// only these. Emptied at approval.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -351,6 +354,10 @@ pub struct Gates {
     pub slot_wait: Option<crate::work::Purpose>,
     /// The clone's tree was clean at its last bundle.
     pub clean: bool,
+    /// The plan is approved, and the builder's checkout in its container isn't opened yet, since it must be as Mork left
+    /// it: what the builder was last told of that, empty before the first read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening: Option<String>,
 }
 
 /// A run's bundle recorded last (fac-97).

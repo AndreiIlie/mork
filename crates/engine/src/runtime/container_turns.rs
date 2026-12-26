@@ -1,10 +1,10 @@
 // A turn whose CLI runs in its seat's Docker container: its job, the asks that have the container's Mini-Mork run and
-// follow it, its stop, and what is said of it once it is lost.
+// follow it or Mork's own work there, its stop, and what is said of it once it is lost.
 
 use std::collections::BTreeMap;
 
 use mork_core::agents::turns::TurnPlan;
-use mork_core::container::of_seat;
+use mork_core::container::{clones, of_seat};
 use mork_core::decide::{Event, JobEnd};
 use mork_types::JobId;
 use mork_types::config::Cli;
@@ -14,6 +14,7 @@ use mork_types::mini::{Ask, Recorded, Run};
 use mork_types::state::Job;
 
 use super::Engine;
+use super::container_files;
 use super::sandbox_turns::BoxedTurn;
 use super::watch::CLAIM_WAIT;
 use crate::cli::claude_settings::LOGIN_DIR;
@@ -21,22 +22,32 @@ use crate::cli::codex::RENEWS_AT;
 use crate::clock;
 use crate::jobs::docker_attach::owned;
 use crate::jobs::folder::JobDir;
-use crate::jobs::mini::handed_login;
+use crate::jobs::mini::{Folder, handed_login, handed_skills};
 
 impl Engine {
     pub(super) fn container_turn(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {
         let a = &plan.agent;
         let c = of_seat(&self.state, a).ok_or("its container is gone")?;
+        let card = self.state.cards.get(&c.card).ok_or("its card is gone")?;
+        let owns = clones::owns(card);
         let login = handed_login().display().to_string();
+        let skills = self.ctx.skills.as_deref().filter(|_| owns).map(|_| handed_skills().display().to_string());
         let turn = BoxedTurn {
             place: "container",
             program: owned::BINARY,
-            skills: None,
+            skills: skills.as_deref(),
             login: Some(&login),
             cwd: "",
             env: BTreeMap::new(),
         };
         let (mut job, session) = self.boxed_turn(plan, turn)?;
+        if owns {
+            let folder = Folder::of(&self.opts.home, &c.name).map_err(|e| e.to_string())?;
+            let inputs = container_files::inputs_of(&self.opts.home, c.card.as_str());
+            let left = container_files::renew(&folder, self.ctx.skills.as_deref(), &inputs)
+                .map_err(|e| format!("its container couldn't be handed its skills and inputs: {e}"))?;
+            job.stdin.push_str(&container_files::left_line(&left));
+        }
         let codex = matches!(job.spec.live, Some(Live::Codex { .. }));
         let cli = if codex { Cli::Codex } else { Cli::Claude };
         let mut env = super::sandbox_turns::boxed_env(a, cli, &c.card, &c.project);
@@ -45,7 +56,11 @@ impl Engine {
         } else {
             env.insert(LOGIN_DIR.into(), login);
         }
-        job.spec.container = Some(InContainer { name: c.name.clone(), env });
+        let cwd = owns.then(|| clones::place(&c.project));
+        if let Some(place) = &cwd {
+            env.insert("MORK_CLONE".into(), place.clone());
+        }
+        job.spec.container = Some(InContainer { name: c.name.clone(), env, cwd });
         Ok((job, session))
     }
 
@@ -59,16 +74,20 @@ impl Engine {
         self.state.containers.get(name).filter(|c| c.phase != Phase::Gone)
     }
 
-    /// Asks the container's Mini-Mork to run the turn or go on with it: asked twice, it runs once.
+    /// Asks the container's Mini-Mork to run the turn or work, or go on with it: asked twice, it runs once.
     pub(super) fn ask_run(&self, id: &JobId) {
         let (Some(c), Some(job)) = (self.container_of(id), self.state.jobs.get(id)) else { return };
-        let (Some(within), Some(live)) = (&job.spec.container, &job.spec.live) else { return };
+        let Some(within) = &job.spec.container else { return };
+        if let Err(e) = self.hand_work(id) {
+            return self.log(&format!("{id}: its container couldn't be handed what it needs: {e}"));
+        }
         let run = Run {
             container: Recorded::of(c),
             job: self.job_dir(id).dir.display().to_string(),
             argv: job.spec.argv.clone(),
             env: within.env.clone(),
-            live: live.clone(),
+            live: job.spec.live.clone(),
+            cwd: within.cwd.clone(),
         };
         self.ask_container(&c.name, Ask::Run(Box::new(run)));
     }

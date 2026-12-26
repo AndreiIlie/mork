@@ -124,6 +124,8 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
+        | Purpose::SeatClone { .. }
+        | Purpose::Opening { .. }
         | Purpose::Check { .. }
         | Purpose::Sandbox { .. }
         | Purpose::Build { .. } => super::leases::start_job(p, purpose.clone(), ctx),

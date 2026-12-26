@@ -1,25 +1,31 @@
-//! The Docker containers of a report card's seats: which cards may start in such a project, which seat waits for its
-//! container, what its Mini-Mork's words change, and its removal once the seat or the run has ended.
+//! The Docker containers of a card's seats: which cards may start in such a project, which seat waits for its container,
+//! and what its Mini-Mork's words change.
 
-use mork_types::action::ActionWhat;
-use mork_types::ask::{AskKind, Color};
 use mork_types::card::Card;
-use mork_types::config::{Cli, Ports};
+use mork_types::config::Cli;
 use mork_types::container::{Container, Phase};
-use mork_types::mini::{Recorded, Said};
-use mork_types::state::{Agent, AgentStatus, Fresh, MessageKind, Sender, Settlement};
-use mork_types::{AgentKey, CardId, Command};
+use mork_types::mini::Said;
+use mork_types::state::{Agent, Fresh, MessageKind, Sender};
+use mork_types::{AgentKey, Command};
 use serde_json::{Value, json};
 
 use crate::agents::turns;
 use crate::decide::{Ctx, Decision};
-use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
 use crate::post::Poster;
 use crate::sandbox::{HostOnly, host_only};
 use crate::state::{Change, State};
 
-/// Whether the project's seats run in containers, which only its report cards can yet.
+pub mod clones;
+mod keep;
+mod words;
+
+pub(crate) use keep::{held, removed, resumed, retire, settled, started};
+use keep::{hold, on_failed};
+pub use words::NO_SLOT;
+pub(crate) use words::section;
+
+/// Whether the project's new cards run their seats in containers.
 pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
     ctx.config.projects.get(project).is_some_and(|p| p.container.is_some())
 }
@@ -30,8 +36,8 @@ pub(crate) fn refusal(project: &str, what: &str, ctx: Ctx<'_>) -> Result<(), Str
         return Ok(());
     }
     Err(format!(
-        "{project} runs its seats in containers ([projects.{project}.container]), where only report cards run yet: {what} \
-         can't start there, and nothing of it runs on the host instead"
+        "{project} runs its seats in containers ([projects.{project}.container]), where only report cards and full cards \
+         run yet: {what} can't start there, and nothing of it runs on the host instead"
     ))
 }
 
@@ -58,9 +64,18 @@ pub fn of_seat<'a>(state: &'a State, a: &Agent) -> Option<&'a Container> {
     state.containers.values().find(|c| c.agent == a.key && c.run == run && c.phase != Phase::Retiring)
 }
 
-/// Whether the seat's turn waits for its container.
+/// Whether the container was checked and may be used.
+pub fn is_up(c: &Container) -> bool {
+    c.phase == Phase::Live && c.up
+}
+
+fn down(state: &State, a: &Agent) -> bool {
+    holds(state, a) && !of_seat(state, a).is_some_and(is_up)
+}
+
+/// Whether the seat's turn waits for its container, for its clone there, or for Mork's own work in it.
 pub(crate) fn unready(state: &State, a: &Agent) -> bool {
-    holds(state, a) && !of_seat(state, a).is_some_and(|c| c.phase == Phase::Live && c.up)
+    down(state, a) || clones::waits(state, a)
 }
 
 /// Whether Docker no longer has the seat's container: only `resume` replaces it, so until then no turn runs.
@@ -94,6 +109,7 @@ pub fn refused_inside(cmd: &Command) -> Option<&'static str> {
 pub(crate) fn turn_line(state: &State, a: &Agent, images: usize) -> Option<String> {
     let c = of_seat(state, a)?;
     let mut out = if c.restarted { crate::sandbox::restarted("container") } else { String::new() };
+    out.push_str(&clones::given_line(state, a, c));
     out.push_str(&crate::sandbox::unshown("container", images));
     Some(out)
 }
@@ -105,50 +121,7 @@ pub(crate) fn launched(p: &mut Poster<'_>, a: &Agent) {
     }
 }
 
-/// How a container seat's place differs from the wall its manual describes.
-pub(crate) fn section(state: &State, a: &Agent) -> String {
-    if !holds(state, a) {
-        return String::new();
-    }
-    let ports: Vec<String> =
-        of_seat(state, a).map(|c| c.host_ports.iter().map(Ports::to_string).collect()).unwrap_or_default();
-    let local = if ports.is_empty() {
-        "The host's loopback ports are closed.\n".to_owned()
-    } else {
-        format!(
-            "These ports of the host's own loopback are on `127.0.0.1` here, at the same numbers: {}. Name \
-             `127.0.0.1`, not `localhost`. A connection closed at once means that nothing answers there, or that the \
-             port was withdrawn or is one of Mork's own. The host's other loopback ports are closed.\n",
-            ports.join(", ")
-        )
-    };
-    format!("{PLACE}{local}{REST}")
-}
-
-const PLACE: &str = "\n## Your place: a Docker container\n\n\
-You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
-The container and its files stay between your turns, `/tmp` included, until your seat ends. It was empty when it was \
-made.\n\
-Nothing of the host is here: not your card's clone or its `.git/mork/handoff/`, the shared `work/` folder, `/data`, \
-your `io/` folder or your skills. Put what others need from you into your reply or a message.\n\
-The container is on a network of its own. Every process in it, a script between your turns included, reaches the \
-internet, the host's private network and the host's address on it, over IPv4 and with no list of allowed sites. \
-Whatever a process here can read, it can send out. No other agent's container can be reached, and nothing outside \
-reaches a server you start here.\n";
-
-const REST: &str = "\
-`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch`, \
-previews and `door file.get` don't: run checks and tests directly.\n\
-A background task of your own ends with your turn. To leave a script running, start it with \
-`setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
-Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
-the login file in `/run/mork/login`.\n\
-You can't be shown images, and your replies and messages can carry none.\n";
-
-/// What `mork test` is told in a container.
-pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks and tests directly in it";
-
-/// What the engine does next for a seat whose turn waits for its container alone.
+/// What the engine does next for a seat whose turn, or whose clone's work, waits for its container alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Want {
     /// It has none: the engine names one.
@@ -166,7 +139,9 @@ pub fn wants(state: &State, ctx: Ctx<'_>) -> Vec<Want> {
         None => Some(Want::Name(a.key.clone())),
         Some(c) => (c.phase != Phase::Gone).then(|| Want::Ready(c.name.clone())),
     };
-    turns::wanted(state, ctx).filter(|a| unready(state, a)).filter_map(next).collect()
+    let mut seats: Vec<&Agent> = turns::wanted(state, ctx).collect();
+    seats.extend(clones::owed_seats(state).filter(|a| !seats.iter().any(|s| s.key == a.key)).collect::<Vec<_>>());
+    seats.into_iter().filter(|a| down(state, a)).filter_map(next).collect()
 }
 
 fn put(p: &mut Poster<'_>, c: Container) {
@@ -210,6 +185,8 @@ pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String
                 since: None,
                 up: false,
                 restarted: false,
+                stands: None,
+                given: None,
             };
             put(&mut p, c);
         }
@@ -270,127 +247,4 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
     }
     p.finish(&mut d);
     d
-}
-
-fn waits(a: &Agent) -> bool {
-    a.owed.is_some() && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
-}
-
-fn lives_for(p: &Poster<'_>, a: &Agent, c: &Container) -> bool {
-    a.retiring.is_none() && p.card(&c.card).is_some_and(|k| k.run == c.run && k.stage.is_live())
-}
-
-fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bool) {
-    let Some(a) = p.agent(&c.agent) else { return };
-    // A turn lost in it raises its own ask, and its end handles a gone container.
-    if waits(&a) {
-        hold(p, a, words);
-    } else if gone && !matches!(a.status, AgentStatus::Working { .. }) && lives_for(p, &a, c) {
-        let mut a = a;
-        a.paused = true;
-        if !matches!(a.status, AgentStatus::Cut) {
-            gone_ask(p, &a, &c.name);
-        }
-        p.put_agent(a);
-    }
-}
-
-fn gone_ask(p: &mut Poster<'_>, a: &Agent, name: &str) {
-    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
-    let text = format!(
-        "{}'s container {name} is gone from Docker. Nothing more runs until `resume --agent {}`, which makes a new \
-         empty container and session.",
-        a.key, a.key
-    );
-    let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
-    r.agent = Some(a.key.clone());
-    asks::raise(p, r);
-}
-
-/// A turn ended: if its container is gone from Docker, keep it paused behind a red ask until `resume`.
-pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent) {
-    let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone) else { return };
-    if !lives_for(p, a, c) {
-        return;
-    }
-    a.paused = true;
-    if !matches!(a.status, AgentStatus::Cut) {
-        gone_ask(p, a, &c.name);
-    }
-}
-
-// The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.
-fn hold(p: &mut Poster<'_>, a: Agent, words: &str) {
-    if a.retiring.is_some() {
-        let how = Settlement::Failed { words: words.to_owned() };
-        return crate::agents::closing::settled(p, a, &how);
-    }
-    let text = format!(
-        "{}'s container can't be used: {words}. Nothing of it runs on the host; `resume --agent {}` tries again.",
-        a.key, a.key
-    );
-    held(p, a, words, text);
-}
-
-/// Pauses a seat with its turn still owed, behind a red ask with `text`.
-pub(crate) fn held(p: &mut Poster<'_>, mut a: Agent, words: &str, text: String) {
-    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
-    let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
-    r.agent = Some(a.key.clone());
-    (a.status, a.paused) = (AgentStatus::Error { words: words.to_owned() }, true);
-    p.put_agent(a);
-    asks::raise(p, r);
-}
-
-/// The engine started: each container is checked again before its seat's next turn.
-pub(crate) fn started(p: &mut Poster<'_>) {
-    let up: Vec<Container> = p.state.containers.values().filter(|c| c.up).cloned().collect();
-    for c in up {
-        put(p, Container { up: false, ..c });
-    }
-}
-
-/// `resume` frees the seat of a container gone from Docker: its asks are answered, and its next turn gets a new one.
-pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent) {
-    let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone && !in_use(p.state, c)).cloned() else {
-        return;
-    };
-    asks::close_of_agent(p, &a.key, &[AskKind::Error, AskKind::Cut]);
-    remove(p, c);
-}
-
-fn in_use(state: &State, c: &Container) -> bool {
-    state.jobs.values().any(|j| j.owner == c.agent && j.settled.is_none())
-}
-
-// Whether its seat may still have a turn in it, or waits for `resume` to replace it.
-fn needed(p: &Poster<'_>, c: &Container) -> bool {
-    if in_use(p.state, c) {
-        return true;
-    }
-    let Some(a) = p.agent(&c.agent) else { return false };
-    p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()))
-}
-
-/// Retires each container whose seat has ended, or whose run has, its closing turn over.
-pub(crate) fn retire(p: &mut Poster<'_>) {
-    let done: Vec<Container> =
-        p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
-    for c in done {
-        remove(p, c);
-    }
-}
-
-fn remove(p: &mut Poster<'_>, c: Container) {
-    let what = ActionWhat::RemoveContainer { card: c.card.clone(), name: c.name.clone(), recorded: Recorded::of(&c) };
-    put(p, Container { phase: Phase::Retiring, up: false, ..c });
-    p.act(what);
-}
-
-/// Its removal ended, by Mork or by the operator's word.
-pub(crate) fn removed(p: &mut Poster<'_>, card: &CardId, name: &str, how: &Value) {
-    if p.state.containers.contains_key(name) {
-        p.journal("container.removed", Some(card.as_str()), json!({"name": name, "result": how}));
-        p.other.push(Change::RemoveContainer { name: name.to_owned() });
-    }
 }

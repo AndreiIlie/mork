@@ -247,7 +247,7 @@ pub(super) fn fetch_in(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {
 const BASE_IN: &str = "refs/mork/base-in";
 
 // origin/<base> moves to the tip brought in, never back from a newer one a refresh brought (fac-333).
-fn fetch_forward(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {
+pub(super) fn fetch_forward(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {
     fetch_in(dir, &BundleIn { into: BASE_IN.into(), ..b.clone() })?;
     if git(dir, &["merge-base", "--is-ancestor", BASE_IN, &b.into]).is_err() {
         git(dir, &["update-ref", &b.into, BASE_IN])?;
@@ -365,7 +365,7 @@ fn status(dir: &Path, io: &Path, base_tip: &str, diff: bool) -> Result<(String, 
 
 // The local base on `origin/<base>`, for `git log <base>..HEAD` to read as the gate does (fac-165):
 // never the branch checked out, never in a clone with no `origin/<base>`.
-fn local_base(dir: &Path, base: Option<&str>, branch: &str) -> Result<(), WorkError> {
+pub(super) fn local_base(dir: &Path, base: Option<&str>, branch: &str) -> Result<(), WorkError> {
     let Some(base) = base.filter(|b| *b != branch) else { return Ok(()) };
     let tracked = format!("refs/remotes/origin/{base}");
     if git(dir, &["rev-parse", "--verify", "-q", &tracked]).is_err() {

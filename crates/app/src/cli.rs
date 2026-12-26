@@ -34,7 +34,7 @@ fn home() -> Result<Home, i32> {
 pub fn run(args: &[String]) -> i32 {
     let rest = args.get(2..).unwrap_or(&[]);
     let sub = args.get(1).map(String::as_str);
-    let own = ["container-idle", "container-hold", "container-link", "claude-agent-hook", "version"];
+    let own = ["container-idle", "container-hold", "container-link", "container-work", "claude-agent-hook", "version"];
     if jobs::mini::inside() && !sub.is_some_and(|s| own.contains(&s)) {
         return crate::relay::from_container(args.get(1..).unwrap_or(&[]));
     }
@@ -54,6 +54,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("container-idle") => jobs::mini::serve::idle(rest),
         Some("container-hold") => jobs::mini::hold::main(rest),
         Some("container-link") => jobs::mini::link::main(rest),
+        Some("container-work") => jobs::container_work::main(rest),
         Some("wall-proxy") => match rest.first() {
             Some(dir) => jobs::wall_proxy::main(Path::new(dir)),
             None => usage("mork wall-proxy <job folder>"),

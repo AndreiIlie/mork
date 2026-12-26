@@ -336,9 +336,10 @@ fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx
     super::train::maintain(p, project, ctx);
 }
 
-/// A landed card's clone goes: its head taken into the mirror first when `keep`, as a PR merged outside Mork's is.
+/// An ended card's clone goes: its head taken into the mirror first when `keep`, as a PR merged outside Mork's is. One in
+/// a container keeps what it holds as the container goes.
 pub(crate) fn clone_goes(p: &mut Poster<'_>, id: &CardId, run: u32, keep: bool) {
-    if keep {
+    if keep && !p.card(id).is_some_and(|c| crate::container::clones::owns(&c)) {
         p.intent(Intent::StartJob {
             purpose: Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None },
         });

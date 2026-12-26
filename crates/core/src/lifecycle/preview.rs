@@ -40,7 +40,7 @@ impl Action {
 pub fn serves<'a>(card: &Card, config: &'a Config) -> Option<(&'a str, u16)> {
     let project = config.projects.get(card.project.as_str())?;
     let command = project.preview.as_deref()?;
-    let live = card.stage.is_live() && card.stage != Stage::Starting;
+    let live = card.stage.is_live() && card.stage != Stage::Starting && !crate::container::clones::owns(card);
     (card.mode == Mode::Full && live).then_some(())?;
     Some((command, card.port?))
 }
@@ -61,6 +61,11 @@ fn servable<'a>(state: &'a State, card: &str, config: &Config, demo: bool) -> Re
     let c = state.cards.get(&CardId::new(card)).ok_or_else(|| format!("no card {card}"))?;
     if config.projects.get(c.project.as_str()).and_then(|p| p.preview.as_ref()).is_none() {
         return Err(format!("{card}'s project `{}` names no `preview` command", c.project));
+    }
+    if crate::container::clones::owns(c) {
+        return Err(format!(
+            "{card}'s seats run in containers, and the host has no clone of it to serve a preview from"
+        ));
     }
     if serves(c, config).is_none() {
         let stage = c.stage.as_str();

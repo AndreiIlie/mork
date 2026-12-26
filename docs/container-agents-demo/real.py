@@ -653,7 +653,7 @@ def run():
         except Exception as e:
             check("the scene goes to its end", False, f"{type(e).__name__}: {e}")
             recover()
-    ending(12)
+    ending(12, "done", CARD)
 
 
 def noted():

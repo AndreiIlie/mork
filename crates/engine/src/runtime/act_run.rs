@@ -12,7 +12,8 @@ use mork_types::work::{ActionFailure, Taken};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
-use crate::git::{self, checkout, mirror};
+use crate::git::{self, checkout, import, mirror};
+use crate::jobs::container_work::OUT_REF;
 use crate::paths::Home;
 use crate::secrets::Secrets;
 
@@ -170,7 +171,9 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             Ok(json!({"removed": current, "unmerged": unmerged, "handoff": handoff, "mock": mock}))
         }
         ActionWhat::RemoveSandbox { .. } => super::sandboxes::remove(c),
-        ActionWhat::RemoveContainer { name, recorded, .. } => super::containers::remove(c, name, recorded),
+        ActionWhat::RemoveContainer { card, name, recorded, keep } => {
+            super::containers::remove(c, card, name, recorded, keep.as_ref())
+        }
         ActionWhat::RemoveTrain { card, clone } => remove_train(&c.home.trains().join(format!("{card}-{clone}"))),
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } => super::act_board::run(c),
         ActionWhat::Push { .. }
@@ -303,7 +306,13 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
     let bundle = c.home.job(job).join("io/out.bundle");
     let r = format!("refs/cards/{card}");
     let before = mirror::rev(&c.home, &m, &r);
-    let got = mirror::bundle_in(&c.home, &m, &bundle, &r).map_err(failed)?;
+    let got = if mork_core::container::clones::owns(k) {
+        let base = k.fork.as_ref().or(k.base_tip.as_ref()).ok_or_else(|| failed("the card has no base"))?;
+        let e = import::Expected { name: OUT_REF, head: head.as_str(), base: base.as_str() };
+        import::checked(&c.home, &m, &bundle, card.as_str(), e).map_err(failed)?
+    } else {
+        mirror::bundle_in(&c.home, &m, &bundle, &r).map_err(failed)?
+    };
     if got != head.0 {
         return Err(failed(format!("the bundle holds {got}, not the head {head} its status named")));
     }

@@ -157,7 +157,13 @@ pub enum ActionWhat {
         save: bool,
     },
     /// Remove a seat's Docker container, once it is proven to be the one Mork made, with its Mini-Mork and its folder.
-    RemoveContainer { card: CardId, name: String, recorded: crate::mini::Recorded },
+    RemoveContainer {
+        card: CardId,
+        name: String,
+        recorded: crate::mini::Recorded,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep: Option<crate::mini::Keep>,
+    },
     /// A door call (fac-1): a read on a target outside every wall, or the misc door's command.
     Door(Box<crate::door_call::DoorCall>),
 }

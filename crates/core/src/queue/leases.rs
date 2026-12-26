@@ -345,6 +345,8 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
+        | Purpose::SeatClone { .. }
+        | Purpose::Opening { .. }
         | Purpose::Candidate { .. }
         | Purpose::Sandbox { .. }
         | Purpose::Build { .. } => return p.intent(Intent::StartJob { purpose }),

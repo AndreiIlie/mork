@@ -136,7 +136,9 @@ fn orphan_clones(home: &Home, state: &State, out: &mut Vec<String>) {
         }
     }
     for c in state.cards.values() {
-        let made = c.stage.is_live() && c.stage != mork_types::card::Stage::Starting;
+        // A full card's clones are in its seats' containers, where they run in any.
+        let here = !mork_core::container::clones::owns(c);
+        let made = here && c.stage.is_live() && c.stage != mork_types::card::Stage::Starting;
         if made && !home.clones().join(c.id.as_str()).is_dir() {
             out.push(format!("card {} is live, and its clone is gone: close it, or start it again", c.id));
         }

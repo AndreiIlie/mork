@@ -1,5 +1,5 @@
-// One turn of the container, followed from the host to its end over as many links as it takes: its CLI is started once,
-// its streams are kept in the job's folder and its input is handed on.
+// One turn of the container, or one piece of Mork's own work there, followed from the host to its end over as many links
+// as it takes: it is started once, its streams are kept in the job's folder and a turn's input is handed on.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
@@ -38,6 +38,8 @@ const NOTICED: Duration = Duration::from_secs(30);
 // How long a link may say nothing: one that lives says so far more often.
 const SILENT: Duration = Duration::from_secs(20);
 const WRITE: Duration = Duration::from_secs(30);
+// The most that Mork's own work may bring out: the largest result and room for its first line.
+const WORK_MOST: u64 = (1 << 30) + (4 << 20);
 // The longest line a link writes: one chunk in base64, with room for its words.
 const LINE: usize = CHUNK * 2;
 
@@ -75,7 +77,10 @@ struct Kept {
     // When a link last brought anything.
     heard: Instant,
     fed: File,
-    feed: Feed<File>,
+    // None for Mork's own work, which is given no input.
+    feed: Option<Feed<File>>,
+    // Its output is more than any result of that work: the rest isn't kept, and it is ended.
+    over: bool,
 }
 
 impl Turn {
@@ -119,8 +124,9 @@ impl Turn {
         };
         match end {
             End::Ended(e) => {
-                let refused = kept.feed.refused().map(str::to_owned);
-                (exit.code, exit.signal, exit.error) = (e.code, e.signal, e.error.or(refused));
+                let refused = kept.feed.as_ref().and_then(|f| f.refused()).map(str::to_owned);
+                let over = kept.over.then(|| "it brought out more than any result may be".to_owned());
+                (exit.code, exit.signal, exit.error) = (e.code, e.signal, over.or(e.error).or(refused));
             }
             End::Lost(what) => exit.lost = Some(what),
             End::Refused(words) => exit.error = Some(words),
@@ -137,16 +143,22 @@ impl Turn {
         let text = std::fs::read(self.dir.fed())?;
         let whole = text.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
         fed.set_len(whole as u64)?;
-        let mut feed = Feed::new(&self.dir, &self.run.live, self.before(&text[..whole])?)?;
-        feed.speak_to(fed.try_clone()?);
-        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed })
+        let feed = match &self.run.live {
+            None => None,
+            Some(live) => {
+                let mut feed = Feed::new(&self.dir, live, self.before(live, &text[..whole])?)?;
+                feed.speak_to(fed.try_clone()?);
+                Some(feed)
+            }
+        };
+        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed, over: false })
     }
 
     // What the input that was handed on already says: each CLI's lines name the message they bring in their own way.
-    fn before(&self, input: &[u8]) -> io::Result<Before> {
+    fn before(&self, live: &Live, input: &[u8]) -> io::Result<Before> {
         let lines: Vec<Value> =
             input.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice(line).ok()).collect();
-        let codex = matches!(self.run.live, Live::Codex { .. });
+        let codex = matches!(live, Live::Codex { .. });
         let at = if codex { "/params/clientUserMessageId" } else { "/uuid" };
         let seq = |line: &Value| seq_of(&self.job, line.pointer(at)?.as_str()?);
         let given = (!input.is_empty()).then(|| lines.iter().filter_map(seq).collect::<BTreeSet<_>>());
@@ -226,7 +238,7 @@ impl Turn {
                 let named = self.run.env.keys().map(String::as_str).collect::<Vec<_>>().join(",");
                 let words = [BINARY, "container-hold", &self.job, &named].map(str::to_owned);
                 let argv: Vec<String> = words.into_iter().chain(self.run.argv.iter().cloned()).collect();
-                let exec = match docker.create_exec(id, &argv, &self.run.env, false) {
+                let exec = match docker.create_exec(id, &argv, &self.run.env, self.run.cwd.as_deref(), false) {
                     Ok(exec) => exec,
                     Err(e) => return Ok(Err(format!("Docker didn't take the turn: {e}"))),
                 };
@@ -247,7 +259,7 @@ impl Turn {
         let id = self.run.container.id.as_deref().unwrap_or_default();
         let words = [BINARY, "container-link", &self.job].map(str::to_owned);
         let argv: Vec<String> = words.into_iter().chain([kept.at.0.to_string(), kept.at.1.to_string()]).collect();
-        let up = docker.create_exec(id, &argv, &BTreeMap::new(), true).and_then(|exec| docker.attach_exec(&exec));
+        let up = docker.create_exec(id, &argv, &BTreeMap::new(), None, true).and_then(|exec| docker.attach_exec(&exec));
         let up = match up {
             Ok(up) => up,
             Err(e) => return Ok(Err(format!("Docker opened no link to the turn: {e}"))),
@@ -295,13 +307,15 @@ impl Turn {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Ok(Err("the link to the turn ended".into())),
             }
-            kept.feed.step(&self.dir);
+            if let Some(feed) = &mut kept.feed {
+                feed.step(&self.dir);
+            }
             let mut asks = kept.input(&mut sent)?;
-            if !closed && asks.is_empty() && kept.feed.is_over() {
+            if !closed && asks.is_empty() && kept.feed.as_ref().is_none_or(Feed::is_over) {
                 closed = true;
                 asks.push(Tell::Close);
             }
-            if !ending && (gap || self.dir.end().exists()) {
+            if !ending && (gap || kept.over || self.dir.end().exists()) {
                 ending = true;
                 asks.push(Tell::End);
             }
@@ -326,8 +340,12 @@ impl Kept {
             Told::Here | Told::Gap | Told::Ended(_) | Told::Lost(_) => return Ok(true),
         };
         let Some(bytes) = encoding::unbase64(data).filter(|_| at == *len) else { return Ok(false) };
-        file.write_all(&bytes)?;
         *len += bytes.len() as u64;
+        if self.feed.is_none() && *len > WORK_MOST {
+            self.over = true;
+            return Ok(true);
+        }
+        file.write_all(&bytes)?;
         Ok(true)
     }
 

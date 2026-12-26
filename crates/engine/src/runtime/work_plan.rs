@@ -30,6 +30,8 @@ pub(super) struct Worktree {
     pub skills: Option<PathBuf>,
     /// The name and address its sandbox's commits carry.
     pub author: (String, String),
+    /// The container that a full card's work is done in.
+    pub contained: Option<super::container_work::Contained>,
 }
 
 impl Engine {
@@ -40,12 +42,19 @@ impl Engine {
         let (home, skills) = (self.opts.home.clone(), self.ctx.skills.clone());
         let (name, email) = crate::seat_homes::git_user(self.ctx.config.git_author(Some(c.project.as_str())));
         let author = (name.to_owned(), email.to_owned());
-        Ok(Worktree { home, card: c, project, argv: self.work_argv(), sandbox, skills, author })
+        let contained = self.contained(purpose);
+        Ok(Worktree { home, card: c, project, argv: self.work_argv(), sandbox, skills, author, contained })
     }
 }
 
 impl Worktree {
     pub(super) fn prepare(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
+        if let Some(within) = &self.contained {
+            return self.plan_contained(within, purpose, exports);
+        }
+        if mork_core::container::clones::owns(&self.card) {
+            return Err("nothing of a container card runs on the host".into());
+        }
         match purpose {
             Purpose::Clone { card, at, branch } => self.plan_clone(card, at.as_str(), branch, exports),
             Purpose::Bundle { refresh: None, .. } if let Some(capture) = self.plan_capture(purpose) => capture,

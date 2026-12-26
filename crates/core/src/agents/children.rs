@@ -368,11 +368,15 @@ pub(crate) fn drop_wake(a: &mut Agent) {
 }
 
 /// What a child's new session is told of its foreman and its folder.
-pub(super) fn line(a: &Agent) -> Option<String> {
+pub(super) fn line(state: &State, a: &Agent) -> Option<String> {
     let parent = a.parent.as_ref().filter(|_| is_child(a))?;
     let card = parent.as_str().split('/').next().unwrap_or_default();
     let room = format!("{card}'s room");
     let (ends, folder) = match a.role {
+        Role::Researcher if crate::container::clones::has(state, a) => (
+            "`reported` or `blocked`",
+            "You work in a clone of the card's of your own; nothing you write there reaches the builder's.".to_owned(),
+        ),
         Role::Researcher => (
             "`reported` or `blocked`",
             "You work in a folder of your own; the card's clone, at `$MORK_CLONE`, is yours to read, never to write."

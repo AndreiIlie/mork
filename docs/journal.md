@@ -58,17 +58,19 @@ A command relayed from the sandbox leaves the same rows as the builder's own `mo
 
 ## Containers
 
-A report card started in a project with `[projects.<name>.container]` has these rows, each naming its container in `name` ([container.rs](../crates/core/src/container.rs)).
+A card started in a project with `[projects.<name>.container]` has these rows, each naming its container in `name` ([container/](../crates/core/src/container/mod.rs)).
 `container.named` comes before Docker is asked for it, with the seat it is for (`agent`), the `run` and the configured `image`.
 `container.created` says Docker has it, not started yet; `adopted` is true when an interrupted creation had already made it.
 `container.live` follows each check that lets its seat use it, before a turn or during one whose container stopped; `started` is true when that check started it.
 `container.stopped` says a container in use stopped by itself or with Docker.
 `container.failed` holds the seat, with why in `words`; `gone` is true when Docker no longer has the container, or has another of that name.
 `container.away` says a running turn can't be followed, with why in `words`: once each time, after Docker brought nothing of it for 30 seconds or more. The turn stays unsettled.
+`container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it.
+`checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, or whose Codex has no ChatGPT sign-in, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with.
 `turn.lost` names a turn in a container that can't be finished, as for a sandbox.
-`container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox.
+`container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox. For a full card's builder, `kept` names the folder of the records that has what its clone still held (`dir`), with its `files` and what was `skipped`.
 A command sent from the container leaves the same rows as its seat's own `mork ctl`; the outcomes saved for its retries are state, not rows, and go with the container's record.
 
 ## Project passes

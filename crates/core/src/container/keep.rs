@@ -1,0 +1,153 @@
+// A container that can't be used, that Docker lost, or whose seat or run has ended: what waits for `resume`, and its
+// removal once its builder's unfinished work is kept.
+
+use mork_types::CardId;
+use mork_types::action::ActionWhat;
+use mork_types::ask::{AskKind, Color};
+use mork_types::container::{Container, Phase};
+use mork_types::mini::Recorded;
+use mork_types::state::{Agent, AgentStatus, Job, Settlement};
+use serde_json::{Value, json};
+
+use super::{clones, of_seat, put};
+use crate::messages::asks::{self, Raise};
+use crate::messages::places::card_of;
+use crate::post::Poster;
+use crate::state::{Change, State};
+
+fn waits(a: &Agent) -> bool {
+    a.owed.is_some() && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
+}
+
+fn lives_for(p: &Poster<'_>, a: &Agent, c: &Container) -> bool {
+    a.retiring.is_none() && p.card(&c.card).is_some_and(|k| k.run == c.run && k.stage.is_live())
+}
+
+pub(super) fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bool) {
+    clones::unrun(p, c, words);
+    let Some(a) = p.agent(&c.agent) else { return };
+    // A turn lost in it raises its own ask, and its end handles a gone container.
+    if waits(&a) && gone && lives_for(p, &a, c) {
+        let text = gone_text(p, &a, &c.name);
+        held(p, a, words, text);
+    } else if waits(&a) {
+        hold(p, a, words);
+    } else if gone && !matches!(a.status, AgentStatus::Working { .. }) && lives_for(p, &a, c) {
+        let mut a = a;
+        a.paused = true;
+        if !matches!(a.status, AgentStatus::Cut) {
+            gone_ask(p, &a, &c.name);
+        }
+        p.put_agent(a);
+    }
+}
+
+fn gone_text(p: &Poster<'_>, a: &Agent, name: &str) -> String {
+    format!(
+        "{}'s container {name} is gone from Docker. Nothing more runs until `resume --agent {}`, which makes a new \
+         {}.",
+        a.key,
+        a.key,
+        clones::replaced_words(p, a)
+    )
+}
+
+fn gone_ask(p: &mut Poster<'_>, a: &Agent, name: &str) {
+    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
+    let mut r = Raise::new(&place, AskKind::Error, Color::Red, gone_text(p, a, name));
+    r.agent = Some(a.key.clone());
+    asks::raise(p, r);
+}
+
+/// A turn ended: if its container is gone from Docker, keep it paused behind a red ask until `resume`.
+pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent) {
+    let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone) else { return };
+    if !lives_for(p, a, c) {
+        return;
+    }
+    a.paused = true;
+    if !matches!(a.status, AgentStatus::Cut) {
+        gone_ask(p, a, &c.name);
+    }
+}
+
+// The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.
+pub(super) fn hold(p: &mut Poster<'_>, a: Agent, words: &str) {
+    if a.retiring.is_some() {
+        let how = Settlement::Failed { words: words.to_owned() };
+        return crate::agents::closing::settled(p, a, &how);
+    }
+    let text = format!(
+        "{}'s container can't be used: {words}. Nothing of it runs on the host; `resume --agent {}` tries again.",
+        a.key, a.key
+    );
+    held(p, a, words, text);
+}
+
+/// Pauses a seat with its turn still owed, behind a red ask with `text`.
+pub(crate) fn held(p: &mut Poster<'_>, mut a: Agent, words: &str, text: String) {
+    let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
+    let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
+    r.agent = Some(a.key.clone());
+    (a.status, a.paused) = (AgentStatus::Error { words: words.to_owned() }, true);
+    p.put_agent(a);
+    asks::raise(p, r);
+}
+
+/// The engine started: each container is checked again before its seat's next turn.
+pub(crate) fn started(p: &mut Poster<'_>) {
+    let up: Vec<Container> = p.state.containers.values().filter(|c| c.up).cloned().collect();
+    for c in up {
+        put(p, Container { up: false, ..c });
+    }
+}
+
+/// `resume` frees the seat of a container gone from Docker: its asks are answered, and its next turn gets a new one.
+pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent) {
+    let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone && !in_use(p.state, c)).cloned() else {
+        return;
+    };
+    asks::close_of_agent(p, &a.key, &[AskKind::Error, AskKind::Cut]);
+    let card = c.card.clone();
+    remove(p, c);
+    clones::replaced(p, a, &card);
+}
+
+fn in_use(state: &State, c: &Container) -> bool {
+    let within = |j: &Job| j.spec.container.as_ref().is_some_and(|x| x.name == c.name);
+    state.jobs.values().any(|j| j.settled.is_none() && (j.owner == c.agent || within(j)))
+}
+
+// Whether its seat may still have a turn in it, or waits for `resume` to replace it.
+fn needed(p: &Poster<'_>, c: &Container) -> bool {
+    if in_use(p.state, c) || clones::working(p.state, &c.agent) {
+        return true;
+    }
+    let Some(a) = p.agent(&c.agent) else { return false };
+    p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()))
+}
+
+/// Retires each container whose seat has ended, or whose run has, its closing turn over.
+pub(crate) fn retire(p: &mut Poster<'_>) {
+    let done: Vec<Container> =
+        p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
+    for c in done {
+        remove(p, c);
+    }
+}
+
+fn remove(p: &mut Poster<'_>, c: Container) {
+    let keep = clones::kept(p, &c);
+    let (card, name, recorded) = (c.card.clone(), c.name.clone(), Recorded::of(&c));
+    let what = ActionWhat::RemoveContainer { card, name, recorded, keep };
+    put(p, Container { phase: Phase::Retiring, up: false, ..c });
+    p.act(what);
+}
+
+/// Its removal ended, by Mork or by the operator's word.
+pub(crate) fn removed(p: &mut Poster<'_>, card: &CardId, name: &str, how: &Value) {
+    if p.state.containers.contains_key(name) {
+        p.journal("container.removed", Some(card.as_str()), json!({"name": name, "result": how}));
+        p.other.push(Change::RemoveContainer { name: name.to_owned() });
+    }
+}

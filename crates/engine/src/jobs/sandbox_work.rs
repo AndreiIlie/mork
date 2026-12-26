@@ -25,11 +25,13 @@ if [ -n "$h" ] && [ "$h" != "$2" ]; then n=$(git rev-list --count "$2..$h") || e
 printf '%s\0%s\0%s\0' "$(git symbolic-ref -q --short HEAD)" "$h" "$n"
 cat "$s""#;
 const BUNDLE: &str = r#"cd "$1" && git update-ref refs/mork/out "$2" && git bundle create -q - refs/mork/out "^$3""#;
-// `$1` is the clone, and the rest commits the host already has.
-const KEEP: &str = r#"umask 077
+/// The variable that names the folder `KEEP` packs a clone's commits and changes in: `sandbox` without it.
+pub(super) const KEEP_AS: &str = "MORK_KEEP_AS";
+/// Packs what a clone still holds: `$1` is the clone, and the rest commits the host already has.
+pub(super) const KEEP: &str = r#"umask 077
 d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && cd "$1" && shift && mkdir "$d/all" || exit 1
 if [ -d .git/mork/handoff ]; then cp -RP .git/mork/handoff/. "$d/all/" || exit 1; fi
-o=sandbox; if [ -e "$d/all/$o" ]; then o=sandbox.mork; fi
+o=${MORK_KEEP_AS:-sandbox}; if [ -e "$d/all/$o" ]; then o=$o.mork; fi
 mkdir "$d/all/$o" || exit 1
 not=
 for c in "$@"; do if git cat-file -e "$c^{commit}" 2>/dev/null; then not="$not ^$c"; fi; done
@@ -83,28 +85,9 @@ impl Sbx<'_> {
         let packed = into.with_extension("tar");
         let mut args = vec!["exec", own.name, "sh", "-c", KEEP, "sh", own.source];
         args.extend(known);
-        let read = self.to_file(&args, &packed).and_then(|()| self.unpack(&packed, into));
+        let read = self.to_file(&args, &packed).and_then(|()| unpack(self.home, &packed, into));
         let _ = std::fs::remove_file(&packed);
         read.map(|()| true)
-    }
-
-    // GNU tar leaves neither the folder it unpacks into nor follows a link it made there.
-    fn unpack(&self, packed: &Path, into: &Path) -> Result<(), String> {
-        let words = |e: io::Error| format!("{}: {e}", into.display());
-        std::fs::create_dir_all(into).map_err(words)?;
-        let (from, to) = (packed.display().to_string(), into.display().to_string());
-        self.tar(&["--no-same-owner", "--no-same-permissions", "-xf", &from, "-C", &to]).map(|_| ())
-    }
-
-    fn tar(&self, args: &[&str]) -> Result<Vec<u8>, String> {
-        let argv: Vec<&str> = std::iter::once("tar").chain(args.iter().copied()).collect();
-        let env: Vec<(String, String)> = host_env().into_iter().collect();
-        let out = launch::short_clean(self.home, &argv, Path::new("/"), COPY, &env, Stdio::null(), Stdio::piped())
-            .map_err(|e| format!("tar couldn't run: {e}"))?;
-        if out.status.success() {
-            return Ok(out.stdout);
-        }
-        Err(format!("tar failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
     }
 
     fn to_file(&self, args: &[&str], file: &Path) -> Result<(), String> {
@@ -127,7 +110,7 @@ impl Sbx<'_> {
                 std::fs::rename(&left, &taken).map_err(words)?;
             }
             if taken.join(".git/mork").is_dir() {
-                let packed = self.tar(&["-cf", "-", "-C", &taken.display().to_string(), ".git/mork"])?;
+                let packed = tar(self.home, &["-cf", "-", "-C", &taken.display().to_string(), ".git/mork"])?;
                 let args = ["exec", "-i", own.name, "sh", "-c", UNPACK, "sh", own.source];
                 self.fed(&args, COPY, super::sandbox::piped(packed)?)?;
             }
@@ -135,4 +118,24 @@ impl Sbx<'_> {
         }
         Ok(())
     }
+}
+
+/// Unpacks a pack that came from a seat's clone into the new folder `into`. GNU tar neither leaves the folder it unpacks
+/// into nor follows a link it made there.
+pub fn unpack(home: &Path, packed: &Path, into: &Path) -> Result<(), String> {
+    let words = |e: io::Error| format!("{}: {e}", into.display());
+    std::fs::create_dir_all(into).map_err(words)?;
+    let (from, to) = (packed.display().to_string(), into.display().to_string());
+    tar(home, &["--no-same-owner", "--no-same-permissions", "-xf", &from, "-C", &to]).map(|_| ())
+}
+
+fn tar(home: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let argv: Vec<&str> = std::iter::once("tar").chain(args.iter().copied()).collect();
+    let env: Vec<(String, String)> = host_env().into_iter().collect();
+    let out = launch::short_clean(home, &argv, Path::new("/"), COPY, &env, Stdio::null(), Stdio::piped())
+        .map_err(|e| format!("tar couldn't run: {e}"))?;
+    if out.status.success() {
+        return Ok(out.stdout);
+    }
+    Err(format!("tar failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
 }

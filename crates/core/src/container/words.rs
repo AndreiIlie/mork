@@ -1,0 +1,101 @@
+// What a container's seat is told of its place, in the prompt and when it asks for what a container hasn't.
+
+use mork_types::card::Card;
+use mork_types::config::{Ports, ProjectConfig};
+use mork_types::state::Agent;
+
+use super::{clones, holds, of_seat};
+use crate::decide::Ctx;
+use crate::messages::places::card_of;
+use crate::state::State;
+
+/// How a container seat's place differs from the wall its manual describes.
+pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
+    if !holds(state, a) {
+        return String::new();
+    }
+    let ports: Vec<String> =
+        of_seat(state, a).map(|c| c.host_ports.iter().map(Ports::to_string).collect()).unwrap_or_default();
+    let local = if ports.is_empty() {
+        "The host's loopback ports are closed.\n".to_owned()
+    } else {
+        format!(
+            "These ports of the host's own loopback are on `127.0.0.1` here, at the same numbers: {}. Name \
+             `127.0.0.1`, not `localhost`. A connection closed at once means that nothing answers there, or that the \
+             port was withdrawn or is one of Mork's own. The host's other loopback ports are closed.\n",
+            ports.join(", ")
+        )
+    };
+    let own = card_of(state, &a.place).and_then(|c| state.cards.get(&c)).filter(|c| clones::owns(c));
+    match own {
+        Some(c) => format!("{INTRO}{}{NETWORK}{local}{REST}", clone_words(a, c, ctx)),
+        None => format!("{INTRO}{NOTHING}{NETWORK}{local}{REST}"),
+    }
+}
+
+// What a full card's seat finds in its container: its clone, whether it may write there, and what Mork put beside it.
+fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
+    let place = clones::place(&c.project);
+    let builds = a.key == clones::builder(&c.id);
+    let mut out = format!(
+        "Your card's clone is your own, at `{place}`, and your turns start there. Its `.git/mork/handoff/` is there too. \
+         No other seat sees it, and none of the host's own checkouts is here. It has no remote: Mork brings commits in \
+         as `origin/...`.\n"
+    );
+    out.push_str(if builds {
+        "Until your plan is approved, change nothing in it: Mork then opens the checkout only where it left it, with a \
+         clean tree. From then on it is yours to write. After each turn Mork reads its status and takes your new \
+         commits; a commit made anywhere else is never taken.\n"
+    } else {
+        "What you write there is scratch: Mork takes no commit from it. The builder's last captured commit comes in as \
+         `origin/<branch>`, and your own files stay as they are.\n"
+    });
+    out.push_str(
+        "`/run/mork/inputs/` holds a copy of what the project's orchestrator put in the card's `work/` folder, and \
+         `/run/mork/skills/` your skills. Both are read-only and renewed before each turn. The shared `work/` folder \
+         itself, `/data` and your `io/` folder aren't here: put what others need from you into your reply or a \
+         message.\n",
+    );
+    out.push_str(&commands(ctx.config.projects.get(&c.project)));
+    out
+}
+
+fn commands(project: Option<&ProjectConfig>) -> String {
+    let Some(p) = project else { return String::new() };
+    let checks = p.checks.as_ref().map(|c| c.command.as_str());
+    let test = Some(p.test.as_str()).filter(|t| !t.is_empty());
+    let named: Vec<String> = [("install", p.install.as_deref()), ("checks", checks), ("test", test)]
+        .into_iter()
+        .filter_map(|(what, command)| command.map(|c| format!("{what} `{c}`")))
+        .collect();
+    if named.is_empty() {
+        return String::new();
+    }
+    format!("The project's commands, for you to run directly in the clone when you need them: {}.\n", named.join(", "))
+}
+
+const INTRO: &str = "\n## Your place: a Docker container\n\n\
+You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
+The container and its files stay between your turns, `/tmp` included, until your seat ends.\n";
+
+const NOTHING: &str = "\
+It was empty when it was made. Nothing of the host is here: not your card's clone or its `.git/mork/handoff/`, the shared `work/` folder, `/data`, \
+your `io/` folder or your skills. Put what others need from you into your reply or a message.\n";
+
+const NETWORK: &str = "\
+The container is on a network of its own. Every process in it, a script between your turns included, reaches the \
+internet, the host's private network and the host's address on it, over IPv4 and with no list of allowed sites. \
+Whatever a process here can read, it can send out. No other agent's container can be reached, and nothing outside \
+reaches a server you start here.\n";
+
+const REST: &str = "\
+`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch`, \
+previews and `door file.get` don't: run checks and tests directly.\n\
+A background task of your own ends with your turn. To leave a script running, start it with \
+`setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
+Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
+the login file in `/run/mork/login`.\n\
+You can't be shown images, and your replies and messages can carry none.\n";
+
+/// What `mork test` is told in a container.
+pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks and tests directly in it";

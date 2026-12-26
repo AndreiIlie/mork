@@ -57,6 +57,7 @@ pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     timed_fetches(&mut p, ctx);
     crate::sandbox::retire(&mut p);
     crate::container::retire(&mut p);
+    crate::container::clones::owe(&mut p, ctx);
     crate::sandbox::check(&mut p, ctx);
     crate::agents::resets::expire(&mut p);
     let mut d = Decision::default();

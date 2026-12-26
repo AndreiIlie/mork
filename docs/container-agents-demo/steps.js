@@ -1,6 +1,6 @@
 // What both stand-in CLIs of the container demo share: no model and no provider.
-// Their input holds lines `@demo <seat> <step> {"run", "records", "gap", "until", "hold", "fail", "message", "outcome"}`,
-// each done once.
+// Their input holds lines `@demo <seat> <step> {"run", "records", "gap", "until", "hold", "fail", "message", "outcome",
+// "reply", "hand"}`, each done once.
 'use strict'
 const fs = require('fs')
 const path = require('path')
@@ -61,6 +61,8 @@ function reply(schema, last) {
   const outcomes = schema.properties.outcome.enum
   said.outcome = last.outcome ?? (outcomes.includes('reported') ? 'reported' : outcomes[0])
   Object.assign(said.hand, { color: 'green', headline: 'Stand-in turn', message: last.message ?? 'Nothing more to do.' })
+  Object.assign(said, last.reply)
+  Object.assign(said.hand, last.hand)
   return said
 }
 

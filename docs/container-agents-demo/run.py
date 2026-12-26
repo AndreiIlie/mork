@@ -18,15 +18,15 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, DOCKER, FOREMAN, HOME, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, agent, background, check,
-    container, ctl, docker, ending, entities, environment, folder, held_with, idle, inside, inspect, install,
-    kill_main, kill_mini, lay_out, line, messages, no_login, pick, play, processes, quiet, ready, replace, resume,
-    rows, run_inside, scene, skip, start, tell, traces, turns, wait, within, write,
+    BIN, CARD, DOCKER, FAR, FOREMAN, HOME, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, access, agent, asks,
+    background, check, container, ctl, did, docker, ending, entities, environment, folder, held_with, idle, inside,
+    inspect, install, kill_main, kill_mini, lay_out, line, log, messages, no_login, pick, play, processes, prompts,
+    quiet, ready, replace, resume, rows, run_inside, scene, sign_in, skip, start, tell, traces, turns, wait, within,
+    write,
 )
 
 SLICE, LIMIT = "agents.slice", "17179869184"
-LOGIN, CODEX_LOGIN = f"{LOGINS}/claude/main", f"{LOGINS}/codex/auth.json"
-FAR = 4102444800000  # A time in 2100, in milliseconds.
+CODEX_LOGIN = f"{LOGINS}/codex/auth.json"
 MADE_UP = [b"demo-access-", b"demo-renewed-", b"demo-refresh", b"demo-identity", b"demo-key"]
 listeners = {}  # The host's dummy listeners: their port by name.
 
@@ -82,21 +82,6 @@ def lan():
 
 
 # The seats' side.
-
-
-def log(seat, event=None, step=None):
-    code, text = inside(seat, "sh", "-c", 'cat "$HOME/demo/log"')
-    lines = [json.loads(line) for line in text.splitlines()] if code == 0 else []
-    return [e for e in lines if event in (None, e["event"]) and step in (None, e.get("step"))]
-
-
-def prompts(seat, since):
-    return [open(f"{folder(j)}/stdin").read() for j in turns(seat)[since:]]
-
-
-def did(seat, step):
-    wait(f"{seat} to do `{step}`", lambda: log(seat, "done", step))
-    idle(seat)
 
 
 def records(seat, step):
@@ -259,21 +244,6 @@ url = "http://demo.invalid"
         write(path, program)
         os.chmod(path, 0o755)
     return install("The other build", beside=renewers), install("A build with another protocol", [1000], renewers)
-
-
-def access(token, expires=FAR):
-    """Puts new access in the pool's login, as a renewal does."""
-    oauth = {"accessToken": token, "refreshToken": "demo-refresh", "expiresAt": expires, "scopes": ["user:inference"]}
-    replace(f"{LOGIN}/.credentials.json", {"claudeAiOauth": oauth, "mcpOAuth": {"other": "demo-refresh"}})
-
-
-def sign_in(token, account="0"):
-    """Signs the pool in, in the order `claude auth login` writes its files."""
-    replace(f"{LOGIN}/.claude.json", {})
-    access(token)
-    replace(f"{LOGIN}/.claude.json", {"oauthAccount": {
-        "accountUuid": f"00000000-0000-4000-8000-00000000000{account}", "emailAddress": "demo@example.invalid",
-        "organizationUuid": "00000000-0000-4000-8000-000000000001"}})
 
 
 # Claude on the host, where Mork runs it only to renew a login: asked as Mork asks, it puts new access there. Mork
@@ -1006,7 +976,7 @@ def run():
     losses()
     losing()
     codex()
-    ending(13)
+    ending(13, "done", CARD)
 
 
 play(run)

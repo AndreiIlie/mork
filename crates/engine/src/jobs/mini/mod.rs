@@ -25,6 +25,7 @@ mod login;
 mod ports;
 mod record;
 pub mod serve;
+mod skills;
 mod turn;
 
 // The longest line the engine takes from a Mini-Mork: a request's own limit is half of it.
@@ -35,6 +36,9 @@ const OPENS: Duration = Duration::from_secs(5);
 const CALLS: &str = "mork.sock";
 const MARK: &str = "container";
 const LOGIN: &str = "login";
+const WORK: &str = "work";
+const SKILLS: &str = "skills";
+const INPUTS: &str = "inputs";
 
 /// Whether this process runs in a seat's container.
 pub fn inside() -> bool {
@@ -44,6 +48,16 @@ pub fn inside() -> bool {
 /// Where a process in a container finds the login its turn was handed.
 pub fn handed_login() -> PathBuf {
     Path::new(SOCKET_DIR).join(LOGIN)
+}
+
+/// Where Mork's own work in a container finds what job `job` was handed.
+pub fn handed_work(job: &str) -> PathBuf {
+    Path::new(SOCKET_DIR).join(WORK).join(job)
+}
+
+/// Where a full card's seat finds its skills.
+pub fn handed_skills() -> PathBuf {
+    Path::new(SOCKET_DIR).join(SKILLS)
 }
 
 /// Where a process in a container reaches its Mini-Mork.
@@ -92,6 +106,22 @@ impl Folder {
     /// Where its running turn's login is: `/run/mork/login` in the container.
     pub fn login(&self) -> PathBuf {
         self.agent().join(LOGIN)
+    }
+    /// What each piece of Mork's own work is handed: `/run/mork/work` in the container.
+    pub fn work(&self) -> PathBuf {
+        self.agent().join(WORK)
+    }
+    /// The link to the skills its seat has now.
+    pub fn skills(&self) -> PathBuf {
+        self.agent().join(SKILLS)
+    }
+    /// The copy of its card's `work/` folder.
+    pub fn inputs(&self) -> PathBuf {
+        self.agent().join(INPUTS)
+    }
+    /// Where the host keeps the job of saving what the container still holds, before its removal.
+    pub fn keeping(&self) -> PathBuf {
+        self.dir.join("host/keep")
     }
     fn calls(&self) -> PathBuf {
         self.agent().join(CALLS)

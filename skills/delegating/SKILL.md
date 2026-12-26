@@ -43,6 +43,7 @@ Use the least work that answers the task.
 - **One writer at a time.**
   A full card's builder alone writes its clone, in its writable turns after approval, and merges the base before submission and on joins.
   Researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
+  On a full card whose seats run in containers, each has a clone of its own at the last commit Mork took from you.
   A visual card's builder alone writes its mock, in `.git/mork-mock/`, while the mock is open.
 - **End your turn when only the child's work remains.**
   As the card's builder or foreman, after you send a task in your reply, with `say` or `spawn`, end `working` as soon as your independent work is done and the child's report is still outstanding.

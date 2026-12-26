@@ -8,7 +8,7 @@ use mork_types::review::Contents;
 use super::{GitError, git, git_env};
 use crate::paths::Home;
 
-const FETCH: Duration = Duration::from_secs(300);
+pub(super) const FETCH: Duration = Duration::from_secs(300);
 
 /// A mirror's folder, made bare the first time.
 pub fn ensure(home: &Home, project: &str) -> Result<std::path::PathBuf, GitError> {

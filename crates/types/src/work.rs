@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{CardId, JobId, Sha};
+use crate::ids::{AgentKey, CardId, JobId, Sha};
 
 /// Why a job of no agent's turn runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +30,10 @@ pub enum Purpose {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         writer: Option<JobId>,
     },
+    /// A container seat's own clone, made at `at`; once it has one, `at` brought into it beside its files.
+    SeatClone { card: CardId, agent: AgentKey, at: Sha },
+    /// The checkout of a container card's builder read when an approved plan opens it: unchanged, or put back first.
+    Opening { card: CardId },
     /// The checks gate on a head (4.7).
     Check { card: CardId, head: Sha, fork: Sha },
     /// An older build's join of the base's tip into a head, tested in a scratch clone (4.11.2.3):
@@ -82,6 +86,8 @@ impl Purpose {
             Self::Clone { card, .. }
             | Self::Install { card, .. }
             | Self::Bundle { card, .. }
+            | Self::SeatClone { card, .. }
+            | Self::Opening { card }
             | Self::Check { card, .. }
             | Self::JoinTest { card, .. }
             | Self::Incorporate { card, .. }
@@ -91,6 +97,18 @@ impl Purpose {
             | Self::Suite { card, .. }
             | Self::Sandbox { card, .. } => Some(card),
             Self::Build { .. } | Self::Snapshot { .. } => None,
+        }
+    }
+
+    /// The seat whose container does it for a container card: its builder's, or the seat a clone is for. None for what
+    /// no container does.
+    pub fn contained_seat(&self) -> Option<AgentKey> {
+        match self {
+            Self::Clone { card, .. } | Self::Bundle { card, .. } | Self::Opening { card } => {
+                Some(AgentKey::new(format!("{card}/builder")))
+            }
+            Self::SeatClone { agent, .. } => Some(agent.clone()),
+            _ => None,
         }
     }
 }

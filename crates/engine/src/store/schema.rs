@@ -5,8 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 84 may hold seats' containers and cards bound to them, whose seats an older build would run on the host.
-pub const NEWEST: u32 = 84;
+/// Version 85 may hold full cards whose only clones are in their seats' containers, which an older build would look for on
+/// the host, and work of its own that it doesn't know. A version 84 has none of them, so nothing of it is rewritten.
+pub const NEWEST: u32 = 85;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

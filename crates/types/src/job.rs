@@ -150,13 +150,16 @@ pub struct InSandbox {
     pub env: BTreeMap<String, String>,
 }
 
-/// The container a turn runs in.
+/// The container a turn, or Mork's own work, runs in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InContainer {
     pub name: String,
     /// The variables its CLI gets beside the container's own.
     pub env: BTreeMap<String, String>,
+    /// The folder it starts in, or the image's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 /// How a live turn's stdin is spoken (fac-389): the prompt first, each message delivered after it.

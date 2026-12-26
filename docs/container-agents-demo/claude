@@ -52,7 +52,7 @@ require('readline')
   .on('close', () => ended())
 
 async function main() {
-  log('launch', { parent: process.ppid, resumed: args.includes('--resume') })
+  log('launch', { parent: process.ppid, cwd: process.cwd(), skills: option('--plugin-dir'), resumed: args.includes('--resume') })
   process.on('SIGTERM', () => {
     log('term')
     process.exit(143)

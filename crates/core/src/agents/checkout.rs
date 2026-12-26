@@ -8,6 +8,7 @@ use mork_types::reply::Role;
 use mork_types::state::{Agent, Job};
 use mork_types::work::Purpose;
 
+use crate::container::clones;
 use crate::decide::Intent;
 use crate::post::Poster;
 use crate::state::State;
@@ -51,12 +52,18 @@ pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
 /// Whether this full-card turn receives the writable checkout mount.
 pub fn writes(state: &State, a: &Agent) -> bool {
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return false };
-    building(c, a) && !crate::lifecycle::mock::open(c) && a.retiring.is_none() && !capture_pending(state, &c.id)
+    building(c, a)
+        && c.gates.opening.is_none()
+        && !crate::lifecycle::mock::open(c)
+        && a.retiring.is_none()
+        && !capture_pending(state, &c.id)
 }
 
 /// A writable turn's end captures the checkout's head.
 pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
-    if !job.checkout_writer {
+    clones::turn_ended(p, job);
+    // With its container gone, what it wrote since the last capture is gone too.
+    if !job.checkout_writer || clones::is_gone(p.state, &job.owner) {
         return;
     }
     let Some(c) = crate::memory::seat_card(p.state, &job.owner).and_then(|c| p.card(&c.id)) else { return };

@@ -38,6 +38,8 @@ pub(super) struct Plan {
     pub home: Option<PathBuf>,
     /// It works in a sandbox: run on the host, with the operator's Docker.
     pub docker: bool,
+    /// It works in the container of this name.
+    pub container: Option<String>,
 }
 
 impl Engine {
@@ -66,6 +68,8 @@ impl Engine {
             Purpose::Clone { .. }
             | Purpose::Install { .. }
             | Purpose::Bundle { .. }
+            | Purpose::SeatClone { .. }
+            | Purpose::Opening { .. }
             | Purpose::JoinTest { .. }
             | Purpose::Incorporate { .. }
             | Purpose::Final { .. }
@@ -103,6 +107,10 @@ impl Engine {
         if self.wait_for_work(purpose) || self.pipe.snapshots.is_waiting(&purpose.key()) {
             return;
         }
+        // Before anything of the host's is read or run for it.
+        if self.contained_work(purpose) {
+            return;
+        }
         let now = clock::now_ms();
         if let Purpose::Build { commit } = purpose {
             if let Err(e) = self.start_build(commit.as_str(), Some(purpose)) {
@@ -136,7 +144,7 @@ impl Engine {
         let io = self.opts.home.job(id.as_str()).join("io");
         let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
         let card_home = plan.home.clone().or(card_home);
-        let docker = plan.docker;
+        let (docker, container) = (plan.docker, plan.container.clone());
         let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
             Err(e) => {
@@ -147,6 +155,9 @@ impl Engine {
         job.purpose = Some(purpose.clone());
         if docker {
             super::sandboxes::on_host(&mut job);
+        }
+        if let Some(name) = container {
+            super::container_work::in_container(&mut job, name);
         }
         // The checks folder's commit as the run starts: the run counts for it alone (4.7.7, M3.12).
         if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
@@ -212,6 +223,7 @@ impl Engine {
                 pl.files.insert("work.json".into(), order);
                 Ok(pl.ro_try(entry).in_clone(dir))
             }
+            Purpose::SeatClone { .. } | Purpose::Opening { .. } => Err("it is a container's work".into()),
             Purpose::Snapshot { .. } => Err("a snapshot's fill is started by the install that misses it".into()),
             Purpose::Check { card, fork, .. } => self.plan_check(card, fork.as_str()),
             Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
@@ -259,6 +271,8 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Clone { card, .. } => (card.as_str().to_owned(), "clone"),
         Purpose::Install { card, .. } => (card.as_str().to_owned(), "install"),
         Purpose::Bundle { card, .. } => (card.as_str().to_owned(), "bundle"),
+        Purpose::SeatClone { agent, .. } => (agent.as_str().to_owned(), "clone"),
+        Purpose::Opening { card } => (card.as_str().to_owned(), "opening"),
         Purpose::Check { card, .. } => (card.as_str().to_owned(), "check"),
         Purpose::JoinTest { card, .. } => (card.as_str().to_owned(), "join"),
         Purpose::Incorporate { card, .. } => (card.as_str().to_owned(), "incorporate"),
@@ -345,6 +359,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         clone: None,
         home: None,
         docker: false,
+        container: None,
     }
 }
 

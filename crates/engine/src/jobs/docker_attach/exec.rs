@@ -28,17 +28,21 @@ struct Created {
 
 impl DockerClient {
     /// Makes the process `argv` ready in container `container`, as the image's own user, and returns its ID.
-    /// `attached` gives it the three streams of whoever starts it.
+    /// It starts in folder `cwd`, or the image's own. `attached` gives it the three streams of whoever starts it.
     pub fn create_exec(
         &self,
         container: &str,
         argv: &[String],
         env: &BTreeMap<String, String>,
+        cwd: Option<&str>,
         attached: bool,
     ) -> Result<String, AttachError> {
         let env: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        let body = json!({"Cmd": argv, "Env": env, "Tty": false, "AttachStdin": attached, "AttachStdout": attached,
-            "AttachStderr": attached});
+        let mut body = json!({"Cmd": argv, "Env": env, "Tty": false, "AttachStdin": attached,
+            "AttachStdout": attached, "AttachStderr": attached});
+        if let Some(cwd) = cwd {
+            body["WorkingDir"] = json!(cwd);
+        }
         let r = self.call("POST", &format!("/containers/{}/exec", validate_container_id(container)?), Some(&body))?;
         if r.status != 201 {
             return Err(docker_http_error(r.status, &r.body));

@@ -2,6 +2,7 @@
 //! on an agent's clone (1.2.4), each command a short one through `jobs`.
 
 pub mod checkout;
+pub mod import;
 pub mod mirror;
 
 use std::path::Path;

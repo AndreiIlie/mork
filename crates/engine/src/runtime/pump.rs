@@ -390,7 +390,11 @@ impl Engine {
                 self.log(&format!("{id}: {e}"));
             }
         } else if !self.job_dir(id).lock_held() {
-            if let Err(words) = self.hand_login(id) {
+            if let Err(e) = self.hand_work(id) {
+                return self.unhanded(id, &e);
+            }
+            let works = self.state.jobs.get(id).is_some_and(|j| j.purpose.is_some());
+            if let Err(words) = if works { Ok(()) } else { self.hand_login(id) } {
                 self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Failed { words } });
                 return;
             }
@@ -426,7 +430,9 @@ impl Engine {
     /// A stream's reader, with the folder its paths are shortened against.
     pub(super) fn stream_for(&self, id: &JobId) -> cli::StreamState {
         let (cwd, home) = match self.state.jobs.get(id) {
-            Some(j) if j.spec.container.is_some() => (String::new(), String::new()),
+            Some(j) if j.spec.container.is_some() => {
+                (j.spec.container.as_ref().and_then(|c| c.cwd.clone()).unwrap_or_default(), String::new())
+            }
             Some(j) if j.spec.sandbox.is_some() => (j.spec.cwd.clone(), "/home/agent".to_owned()),
             Some(j) => (j.spec.cwd.clone(), j.spec.env.get("HOME").cloned().unwrap_or_default()),
             None => (String::new(), String::new()),

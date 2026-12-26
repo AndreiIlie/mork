@@ -11,8 +11,9 @@ use std::time::Duration;
 use mork_core::container::Want;
 use mork_core::decide::Event;
 use mork_core::state::Change;
+use mork_types::CardId;
 use mork_types::container::Phase;
-use mork_types::mini::{Ask, Recorded, Said};
+use mork_types::mini::{Ask, Keep, Recorded, Said};
 use mork_types::relay::Request;
 use mork_types::work::ActionFailure;
 use serde_json::{Value, json};
@@ -261,11 +262,20 @@ impl Engine {
     }
 }
 
-/// `RemoveContainer`: the container goes once its Mini-Mork proved it Mork's, then the Mini-Mork and the folder.
-pub(super) fn remove(c: &Call, name: &str, recorded: &Recorded) -> Result<Value, ActionFailure> {
+/// `RemoveContainer`: what it is to `keep` is saved first. It goes once its Mini-Mork proved it Mork's, then the Mini-Mork
+/// and the folder.
+pub(super) fn remove(
+    c: &Call,
+    card: &CardId,
+    name: &str,
+    recorded: &Recorded,
+    keep: Option<&Keep>,
+) -> Result<Value, ActionFailure> {
     let words = |e: std::io::Error| failed(format!("{name}: {e}"));
     let folder = Folder::of(&c.home, name).map_err(words)?;
     let (mut line, _) = folder.open(&c.home, &c.bin).map_err(words)?;
+    let packing = super::container_keep::Packing { c, card, folder: &folder, recorded };
+    let kept = keep.map(|k| packing.save(&mut line, k)).transpose()?.flatten();
     line.ask(&Ask::Retire(recorded.clone())).map_err(words)?;
     let found = loop {
         match line.said().map_err(words)? {
@@ -276,5 +286,8 @@ pub(super) fn remove(c: &Call, name: &str, recorded: &Recorded) -> Result<Value,
         }
     };
     std::fs::remove_dir_all(folder.dir()).map_err(words)?;
-    Ok(json!({"found": found}))
+    Ok(match kept {
+        Some(kept) => json!({"found": found, "kept": kept}),
+        None => json!({"found": found}),
+    })
 }
