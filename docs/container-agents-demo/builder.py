@@ -55,6 +55,12 @@ def mirrored(ref):
     return r.stdout.strip() or None
 
 
+def begun(seat):
+    """Waits until the seat's first turn has ended: before it come its container, its clone and the builder's install."""
+    wait(f"{seat}'s first turn", lambda: turns(seat))
+    idle(seat)
+
+
 def ends(step, outcome, run=(), seat=BUILDER, **reply):
     """Has the seat take one step and end its turn with that outcome, once Mork has nothing more to say by itself."""
     quiet()
@@ -125,8 +131,7 @@ def cloning():
     ok, said = ctl("start", CARD, "--mode", "full", "--difficulty", "2.0")
     if not ok:
         raise RuntimeError(f"start: {said}")
-    wait("the builder's clone", lambda: container(BUILDER).get("stands"))
-    idle(BUILDER)
+    begun(BUILDER)
     base, branch = git("rev-parse", "HEAD"), card()["branch"]
     check("it stands on the card's branch at the base's commit",
           (there("rev-parse", "HEAD"), there("branch", "--show-current")) == (base, branch), there("status", "-sb"))
@@ -206,8 +211,7 @@ def building():
 def helping(head):
     scene("5. A researcher has a clone of its own, and nothing it writes there is the card's")
     ends("ask", "working", [f"mork ctl spawn {CARD} researcher 'Look around.' --difficulty code=2.0"])
-    wait("the researcher's clone", lambda: container(RESEARCHER).get("stands"))
-    idle(RESEARCHER)
+    begun(RESEARCHER)
     check("it is made at the last commit taken, on no branch",
           (there("rev-parse", "HEAD", seat=RESEARCHER), there("branch", "--show-current", seat=RESEARCHER)) == (head, ""),
           there("status", "-sb", seat=RESEARCHER))
@@ -238,15 +242,15 @@ def basing():
     wait("the new base in the clone", lambda: there("rev-parse", "refs/remotes/origin/master") == tip)
     check("the clone has the new base beside its own branch",
           ok and there("rev-parse", "HEAD") == before and there("status", "--porcelain") == "", said)
-    wait("the other card's clone", lambda: container("demo-2/builder").get("stands") == tip)
-    idle("demo-2/builder")
+    begun("demo-2/builder")
     other = container("demo-2/builder")
+    stood = other["stands"] == tip
     ok, said = ctl("close", "demo-2", "only its start was wanted")
     if not ok:
         raise RuntimeError(f"close: {said}")
     wait("its container to go", lambda: all(c["name"] != other["name"] for c in entities("container")))
     check("the other card's clone starts at the new base, and leaves nothing when that card ends",
-          docker("container", "inspect", other["id"], ok=False).returncode != 0
+          stood and docker("container", "inspect", other["id"], ok=False).returncode != 0
           and not os.path.exists(f"{HOME}/containers/{other['name']}"))
     return tip
 
@@ -336,6 +340,8 @@ def passing(tip):
 
 def unfinished():
     scene("11. What the clone still held is kept when the card ends")
+    # Mork's look at the clone after the last turn has Git lock the files that this commit needs.
+    wait("Mork's own work to end", lambda: all(j.get("settled") for _, j in work()))
     inside(BUILDER, "sh", "-c", f"cd {CLONE} && echo late > late.txt && git add late.txt && git commit -qm Late"
                                 " && echo loose > loose.txt && echo note > .git/mork/handoff/note.md")
     late = there("rev-parse", "HEAD")
