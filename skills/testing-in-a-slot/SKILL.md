@@ -7,7 +7,7 @@ description: "Use before running a project's checks, its linter or its tests fro
 
 Tests and checks run in a slot the engine hands out, so that cards don't starve each other's machine.
 A researcher's run takes a project slot and a machine test run, but not its card's slot.
-In a Docker container none of these forms works: run the project's checks and tests directly there, as your prompt says.
+In a Docker container none of these forms works: run the project's checks and tests directly there, as your prompt says, and a review finding's script too (`sh .git/mork/findings/existing/<n>/index.sh`, from the clone's root).
 Mork runs the checks and the whole suite itself in the builder's clone after the last `built`, and they count only while Git finds nothing changed or new there.
 
 - **The project's tests of what you touched:** `mork test --run <program> [arguments…]`, the exact command you want as separate words, never one quoted string, for a narrow crate, test or filter (`mork test --run cargo test -p my-crate --test my_test`).

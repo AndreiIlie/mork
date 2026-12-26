@@ -7,6 +7,7 @@ pub mod findings;
 pub mod gate;
 pub(crate) mod history;
 pub(crate) mod picks;
+pub mod registry;
 pub(crate) mod responses;
 pub mod results;
 pub(crate) mod retire;

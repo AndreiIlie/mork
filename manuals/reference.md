@@ -316,9 +316,26 @@ The foreman's is made when a round opens, and the round is asked once it is ther
 A reviewer's is made when its next turn is due.
 A later round makes the same clone again in place: `.git/mork/` and the files that Git ignores stay, and every other file, commit, branch, hook and setting of the seat's goes.
 When files can't be cleaned away, or a script writes new ones meanwhile, a red ask names them and holds the seat until `resume`.
-Mork takes nothing from such a clone: no commit, no proof file, and nothing when its container goes.
-A finding's proof goes to the builder as its text, with the script and its output in it.
-Mork installs nothing there either: the seat's prompt names the project's install, checks and test commands.
+Mork takes the findings that its seat wrote from such a clone and nothing else: no commit, no other file, and nothing when its container goes.
+It installs nothing there: the seat's prompt names the project's install, checks and test commands.
+
+**Its review's findings.**
+Each finding is a folder that its author writes in its own clone, `.git/mork/findings/new/<name>/`, any short name.
+Its `finding.md`, UTF-8 text of at most 64 KiB, has the lines `file: <path>`, `line: <a whole number from 1>` and `summary: <the problem>`, and then its proof.
+A script that shows the finding is its `index.sh`, with whatever it needs beside it.
+When a reviewer's or the foreman's turn ends in a verdict on the round under way, its folders go out with the reply: Mork numbers the new ones in the order of their names, and a changed one is a new version under its number.
+They are plain files and folders with plain names, no links, and all that one turn brings out is at most 64 MiB in 1000 files and folders, 8 levels deep.
+A folder that isn't so, whose `finding.md` lacks something, or that holds a secret Mork knows goes back to its author with the reply, for the turn's one correction, and nothing of either is recorded.
+When the host can't take or keep them, the turn fails behind a red ask, and they stay in the clone.
+
+From the next turns on a finding is `.git/mork/findings/existing/<n>/`, <n> its number, in its author's clone and in the foreman's, which has every one.
+Only its author changes it, under the same number: Mork puts the other seats' copies back as they were before each of their turns.
+The foreman's `review-fail` names those it accepts in `accepted`: `3` or `#3` for a number, `new/<name>` for a folder of its own in that same turn.
+It goes back for correction when one of them doesn't exist, is settled, was changed in the foreman's clone, or was raised or revised by its author after the foreman's turn began.
+The request to fix puts every accepted finding still open into the builder's clone, at the accepted version, and in the next round its author has that version too.
+Either runs its script from the clone's root, `sh .git/mork/findings/existing/<n>/index.sh`: Mork never does.
+One that the verdict doesn't name stays with its author and the foreman, and can be accepted later; a settled one leaves every clone.
+On the host each version is a folder in `findings/<review card>/` under Mork home, named by its content's hash, until the first daily clean-up after the review ended.
 
 Mork's own work on a clone runs in its container, never on the host: `mork container-work`, started like a turn, with no login and no input.
 Such work and the seat's turns take turns, one at a time in each container.
@@ -773,6 +790,7 @@ Schema 10 makes `review` a full card's builder's and adds its `next_difficulty` 
 Schema 11 keeps a seat's schema the same for its whole session: it offers every outcome of its role, the engine refusing one its turn couldn't end with at launch (a closing turn's outcome is ignored), and adds `feedback` and, when `[mork] project` is configured, `mork_feedback`, a closing turn's answers read from the seat's usual reply and `null` on every other turn.
 Schema 12 adds a review card's foreman's `fix_difficulty`, its rating of the builder's fix per builder topic (`backend=3.5`, never one bare number), set on a `review-fail` that returns its round to a full card's builder and `null` otherwise; missing, malformed or misplaced, it is refused for one correction.
 Schema 13 removes `next_difficulty` from a builder's reply, since `deliverables` carries each deliverable's rating; `handoff` remains set on the outline recap's `brief-ready` and on a `built` that finishes a deliverable another follows, and `null` otherwise.
+Schema 14 adds `accepted` to the reply of the foreman of a container card's review alone: the findings its `review-fail` accepts, each by its number or as `new/<name>`, and an empty list on every other reply.
 A message carrying an open ask names its ID in `open_ask`.
 Each open hand links back through `seq` and `message_place` and carries the message's headline.
 A `screen` event's `hands` carry `cold_at_ms` while their waiting seat's prompt cache is idle, `projects` carries each project's look-back state, and `top.resources` carries the machine's sampled CPU and RAM.
@@ -1411,6 +1429,7 @@ Review the new question before editing the draft to answer it.
 Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
 Claude stages the message for its next model call and walled Codex steers the turn with it.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
+A reviewer that has a container of its own is the exception: its passed or failed topic waits for its foreman's next turn, which starts with its findings' folders.
 Messages a child writes to its parent in a reply or with `say` stay queued for the parent's next turn.
 The turn's stream says whether the model read it: read by a turn whose reply applied, it is settled; otherwise (the turn ended first, or failed, was cut, or its reply was refused) the agent is woken, its next turn's news giving the message again, marked as perhaps already in its session; one held by a `cut` ask is woken only after its `resume`.
 Messages to an agent with no turn running, a paused or retiring agent, an unwalled Codex turn or an agy turn wait for the agent's next turn, as `queued` does.
@@ -1929,6 +1948,7 @@ Example: `mork ctl post pr-web-42`
 ### findings
 
 A review card's findings, named by the review card or by the card it reviews: every finding its rounds raised, oldest first.
+A container card's review lists those that its verdicts accepted: one that none accepted yet has a number, and isn't listed.
 Each has its number `n`, as `resolve` takes it, its `round`, who raised it (`by`), its `file`, `line` and `summary`, and its `state`: `dropped`, `declined`, `resolved` or `open`, the first that holds in that order.
 Answers `{"findings": {"card", "of", "findings": [{"n", "round", "by", "file", "line", "summary", "state"}]}}`, `card` the review card and `of` the card it reviews, `null` for a PR's or a branch's own.
 With `--full` (JSON: `"full": true`) each finding also carries its `proof`.

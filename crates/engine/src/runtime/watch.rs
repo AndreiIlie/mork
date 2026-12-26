@@ -6,16 +6,18 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 use std::time::Duration;
 
+use mork_core::agents::recovery;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_core::state::Change;
 use mork_types::config::Cli;
-use mork_types::job::{JobKind, WallMode};
+use mork_types::job::{ExitRecord, JobKind, WallMode};
 use mork_types::seen::{StepList, TurnView};
-use mork_types::state::JobStatus;
+use mork_types::state::{Job, JobStatus};
 use mork_types::{AgentKey, JobId};
+use serde_json::Value;
 
 use super::{Engine, Live};
-use crate::jobs::folder::JobDir;
+use crate::jobs::folder::{JobDir, REPORTED};
 use crate::jobs::stamps::Stamps;
 use crate::jobs::{procs, published};
 use crate::secrets::Secrets;
@@ -129,7 +131,7 @@ impl Engine {
         }
         if contained {
             live.ended = true;
-            return self.ask_end(id, dir);
+            return self.ask_end(id, dir, REPORTED);
         }
         let Ok(Some(run)) = dir.run() else { return };
         live.ended = true;
@@ -273,7 +275,7 @@ impl Engine {
     pub(super) fn settle(&mut self, id: &JobId) {
         let Some(job) = self.state.jobs.get(id).cloned() else { return };
         let dir = self.job_dir(id);
-        if self.refusal_waits(id, &dir) {
+        if self.refusal_waits(id, &dir) || self.findings_wait(id, &dir) {
             return;
         }
         let exit = dir.exit().ok().flatten();
@@ -301,13 +303,7 @@ impl Engine {
         if cli_of(&self.state, id) == Some(Cli::Vibe) {
             self.settle_vibe_flags(&stream);
         }
-        self.keep_masks(id);
-        let masks = self.live_of(id).stream.masks.clone();
-        let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.as_deref().map(|words| masks.mask(words))));
-        let lost = self.lost_of(&job, &dir, exit.as_ref());
-        let words = || cli_words(&dir, &masks);
-        let result = stream.result.clone();
-        let mut end = mork_core::agents::recovery::end_of(job.stop_requested, exit_facts, result, lost, session, words);
+        let mut end = self.end_of(&job, &dir, exit.as_ref(), (stream.result, session));
         // The reply's images become copies read beneath this job's `$MORK_IO`, before anything reads them (fac-278).
         let copies = if let JobEnd::Finished { reply: Ok(reply), .. } = &mut end {
             published::publish(&self.opts.home.jobs(), id.as_str(), &dir.mork_io(&job.spec), reply)
@@ -330,6 +326,25 @@ impl Engine {
         }
         self.close_turn(id);
         self.live.remove(id);
+        // Applied: what it brought out is kept elsewhere, or was refused.
+        let _ = std::fs::remove_file(dir.findings());
+    }
+
+    // How a turn ended, by what its stream and its supervisor's records say.
+    fn end_of(
+        &mut self,
+        job: &Job,
+        dir: &JobDir,
+        exit: Option<&ExitRecord>,
+        (result, session): (Option<Result<Value, String>>, SessionSeen),
+    ) -> JobEnd {
+        self.keep_masks(&job.id);
+        let masks = self.live_of(&job.id).stream.masks.clone();
+        let facts = exit.map(|e| (e.stopped, e.error.as_deref().map(|words| masks.mask(words))));
+        let (lost, error) = (self.lost_of(job, dir, exit), facts.clone().and_then(|(_, error)| error));
+        let words = || cli_words(dir, &masks);
+        let end = recovery::end_of(job.stop_requested, facts, result, lost.clone(), session, words);
+        self.with_findings(job, lost, error, end)
     }
 
     fn settle_vibe_flags(&mut self, stream: &cli::StreamState) {

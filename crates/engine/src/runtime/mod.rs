@@ -13,6 +13,7 @@ mod chat;
 mod codex_resets;
 mod commands;
 mod container_files;
+mod container_findings;
 mod container_keep;
 mod container_turns;
 mod container_work;

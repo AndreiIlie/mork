@@ -29,7 +29,7 @@ pub(super) fn settle_read(p: &mut Poster<'_>, a: &Agent, mut job: Job, how: Sett
 // The messages delivered into a turn that its finished reply read (fac-389): known before the reply applies, so
 // what it decides counts them as read.
 pub(super) fn took(a: &mut Agent, job: &Job, end: &JobEnd) {
-    let JobEnd::Finished { reply: Ok(_), session } = end else { return };
+    let JobEnd::Finished { reply: Ok(_), session, .. } = end else { return };
     a.taken.extend(job.delivered.iter().filter(|s| session.taken.contains(s)));
 }
 

@@ -80,10 +80,20 @@ Nothing reviews a review card in turn.
    For your verdict, put each kept finding's proofs in `.git/mork/proofs/round-<n>/`, <n> this round's number, named by the finding's number in that verdict (`1-overflow.sh` proves finding 1); a finding raised again gets its proof there too, copied from the earlier round's folder under its new number.
    A performance finding's proof there keeps the command that makes its data and the command that measures it, as step 5 of the `reviewing-a-topic` skill says.
    A failed round's own folder alone is copied into our card's clone for its fix, as the `joins-and-the-train` skill says.
-   From a container no proof is copied: put the whole script, the command that runs it and what it printed into the finding's `proof`, as its reviewer gave them to you.
    The review clone's whole `.git/mork/` is kept through the later rounds by each replacement clone: your working files there, and each earlier round's proofs folder for rechecks.
    For your own proofs that need a browser, follow the Chromium sentence in step 7 of the `reviewing-a-topic` skill.
    The engine runs none of them itself.
+
+   **When your review's seats run in containers, each finding is a folder instead,** and the rules above on `findings`, names in summaries and proof files don't apply.
+   Its author writes it as step 7 of the `reviewing-a-topic` skill says, and Mork numbers it with its author's verdict and puts it in your clone, `.git/mork/findings/existing/<n>/`, <n> its number, as your next turn starts.
+   Run its script there and judge its proof as it stands: the builder that fixes it and the reviewer that checks the fix get that same folder.
+   A finding that reading settles needs no script, but its proof must end with the observable correct behaviour or fact that a fix has to establish: ask its author to complete one that lacks it.
+   Only its author changes a finding, and keeps its number: ask that reviewer to correct or complete it, and never edit your copy, which Mork puts back before your next turn.
+   Your own findings you write yourself, under `.git/mork/findings/new/<name>/`.
+   Your `review-fail` leaves `findings` empty and names each finding you keep in `accepted`: by its number (`3`), or as `new/<name>` for a folder of your own that has none yet.
+   A verdict that names a number nobody has, a settled finding, one you changed in your clone or one its author revised since your turn began comes back once with the reasons.
+   One you don't name stays with its author and you: a later verdict can still accept it, and one accepted before stays open as it was accepted.
+   A settled finding that came back is a new folder.
 5. **Give the verdict for the round alone.**
    Before giving a verdict on earlier findings, run `mork ctl findings <card>` on the review card.
    Check each finding's number and recorded state against the reviewer's report.

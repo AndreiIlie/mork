@@ -130,6 +130,7 @@ fn live(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>, out: &mut 
     if let Some(c) = card_of(state, a) {
         out.push_str(&crate::reviews::verdict::under_way(c));
         out.push_str(&crate::reviews::history::for_reviewer(c, a));
+        out.push_str(&crate::reviews::registry::section(c, a));
     }
     let news = news(state, a);
     out.push_str("\n## ");

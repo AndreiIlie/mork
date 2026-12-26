@@ -75,20 +75,21 @@ pub fn end_of(
     cli_words: impl FnOnce() -> String,
 ) -> crate::decide::JobEnd {
     use crate::decide::JobEnd;
+    let finished = |reply, session| JobEnd::Finished { reply, session, folders: Vec::new() };
     let exit_stopped = exit.as_ref().is_some_and(|(stopped, _)| *stopped);
     if stop_recorded || exit_stopped {
         return JobEnd::Stopped;
     }
     match (result, exit) {
-        (Some(reply), _) => JobEnd::Finished { reply, session },
+        (Some(reply), _) => finished(reply, session),
         (_, exit) if session.credit_rejected.is_some() => {
             let words = exit.and_then(|(_, error)| error).unwrap_or_else(cli_words);
-            JobEnd::Finished { reply: Err(words), session }
+            finished(Err(words), session)
         }
         // A stream that showed a reached limit, a refused sign-in or a policy refusal ends as a failed turn with its
         // session, so the reset rule (1.4.10.2, M2.3), the pool's sign-in wait or a child's refusal report sees it.
         (None, Some((_, error))) if session.limit_reached || session.auth_expired || session.policy_refused => {
-            JobEnd::Finished { reply: Err(error.unwrap_or_else(cli_words)), session }
+            finished(Err(error.unwrap_or_else(cli_words)), session)
         }
         (None, _) if lost.is_some() => JobEnd::Cut { session, lost },
         (None, Some((_, error))) => JobEnd::Failed { words: error.unwrap_or_else(cli_words) },

@@ -294,6 +294,7 @@ Each of your reply's `messages` is posted and ordinarily wakes the agent it reac
 A parent's message can reach its child's running turn between tool calls, as the operator's and an orchestrator's words do.
 Messages sent during an agy turn wait for its next turn.
 The engine's report of a child's ended turn (finished its task, passed or failed its piece, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
+A reviewer that has a container of its own is the exception: its passed or failed piece waits for its foreman's next turn, which starts with its findings.
 Messages a child writes to its parent, in a reply or with `say`, wait for the parent's next turn.
 A message reaching you so ("A new message arrived while you work") is for the turn you are in: take it into account there.
 Your next turn's news gives a missed delivery again and says your turn ended before reading it.
@@ -422,7 +423,7 @@ Raise one question at a time in your flagged hand message.
 A builder or foreman raising an `answer` ask ends `working`.
 When blocked, state what you need in `message`, set `ask` to true and end `blocked`.
 One correction is allowed; a second refusal is the turn's error.
-A topic reviewer's first valid `review-fail` with empty `findings` gets one confirmation prompt, including when it follows a malformed reply.
+A topic reviewer's first valid `review-fail` without a finding gets one confirmation prompt, including when it follows a malformed reply.
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
 A second cut in a row, or a turn lost in a sandbox or container, raises a red `cut` ask, and the seat runs nothing until it or its card is resumed.

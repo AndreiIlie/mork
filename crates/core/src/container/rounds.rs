@@ -1,5 +1,5 @@
 //! The review of a container card: which round each of its seats' clones belongs to, which foreman a round waits for,
-//! and what follows once a clone stands at its round's commit. Nothing is ever read back from such a clone.
+//! and what follows once a clone stands at its round's commit. Only findings' folders are ever read back from one.
 
 use mork_types::card::{Card, Mode};
 use mork_types::container::Container;

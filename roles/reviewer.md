@@ -28,7 +28,8 @@ A finding can be on an unlisted file.
 ## What you hand on
 
 `review-pass`, or `review-fail` with its findings: the engine reports your verdict and findings to the foreman.
-An empty `review-fail` prompts one correction before it reaches the foreman.
+In a container each finding is a folder in your clone, as step 7 of the `reviewing-a-topic` skill says, and your reply's `findings` stays empty.
+A `review-fail` without a finding prompts one correction before it reaches the foreman.
 Add the findings or repeat the empty failure to confirm it.
 Its review decides what follows; you move nothing.
 Say in your message what you could not verify when it matters.

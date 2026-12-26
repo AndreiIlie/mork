@@ -1,13 +1,17 @@
 //! Review state binds rounds and findings to file content, retaining approvals for unchanged files.
 //! Changed content needs another round (fac-95, fac-111).
 
+pub mod registry;
 pub mod test_changes;
+mod view;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{ActionId, CardId, Sha};
+use registry::Registry;
+pub use view::{FindingState, FindingView, FoldedReview, ReviewerCounts, RoundView, TriageFindingView, TriageView};
 
 /// What a change makes of each file it touches, by path: the file's mode and blob after it
 /// (`100644 <blob>`), a deleted file's zeros. A rename is a deletion and an addition.
@@ -62,6 +66,9 @@ pub struct Review {
     /// The findings its rounds raised, each with its raiser and its comment (fac-111).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Raised>,
+    /// A container card's review alone: every finding its seats wrote as a folder, `raised` holding the accepted ones.
+    #[serde(default, skip_serializing_if = "Registry::is_empty")]
+    pub registry: Registry,
     /// A PR entry's latest train run, ended: what an approval of its head merges on (fac-111).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished: Option<Finished>,
@@ -374,30 +381,6 @@ impl Review {
     }
 }
 
-/// Where a raised review finding stands: a drop outranks a decline, which outranks a plain resolve.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FindingState {
-    Open,
-    Resolved,
-    Declined,
-    Dropped,
-}
-
-/// One raised review finding as an overview round carries it, with its proof (fac-674, fac-698).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FindingView {
-    pub n: u32,
-    pub round: u32,
-    pub by: String,
-    pub file: String,
-    pub line: i64,
-    pub summary: String,
-    pub state: FindingState,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub proof: String,
-}
-
 /// One finding in a pending triage: its 1-based position in the round (`<i>-` proofs) and its number (`#n`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TriageItem {
@@ -439,62 +422,4 @@ impl PendingTriage {
     pub fn label(&self) -> Option<&'static str> {
         if self.stalemate { Some("stalemate") } else { self.not_converging.then_some("not converging") }
     }
-}
-
-/// A folded internal review card's seats and current round for its parent card's room (fac-680).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FoldedReview {
-    pub card: CardId,
-    pub round: u32,
-    /// Its foreman, the parent of its reviewers, with its own state (fac-696).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub foreman: Option<crate::view::AgentRow>,
-    /// Its reviewers, as spawned.
-    pub reviewers: Vec<crate::view::AgentRow>,
-    /// Its other seats, its foreman's DM among them: no reviewer, nor its foreman (fac-696).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub others: Vec<crate::view::AgentRow>,
-}
-
-/// One review round under the current plan, with the findings its verdict named (fac-680).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RoundView {
-    pub n: u32,
-    pub commit: String,
-    pub verdict: String,
-    #[serde(default)]
-    pub findings: Vec<FindingView>,
-    /// Counts for seats with a recorded reviewer verdict in this round.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub reviewers: BTreeMap<String, ReviewerCounts>,
-}
-
-/// One reviewer's reported findings and those credited to it by the round's verdict.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReviewerCounts {
-    pub reported: usize,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kept: Option<usize>,
-}
-
-/// One finding in an open triage ask inside the Card Room, with its proof (fac-680).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TriageFindingView {
-    pub n: u32,
-    pub by: String,
-    pub file: String,
-    pub line: i64,
-    pub summary: String,
-    pub proof: String,
-}
-
-/// Open failed-round triage data attached to the card's room view (fac-680, fac-694).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TriageView {
-    pub ask: crate::AskId,
-    pub review: CardId,
-    pub round: u32,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stalemate: bool,
-    pub findings: Vec<TriageFindingView>,
 }

@@ -2,7 +2,7 @@
 
 use mork_types::card::{Mode, Stage};
 use mork_types::config::Cli;
-use mork_types::reply::{Outcome, Reply, Role};
+use mork_types::reply::{Offered, Outcome, Reply, Role};
 use mork_types::state::{Agent, Job};
 use serde_json::Value;
 
@@ -11,17 +11,22 @@ use crate::state::State;
 // A refusal quotes no more of the CLI's words than this, in characters: they can be a whole answer.
 const QUOTED: usize = 300;
 
-/// Parses a role's reply and checks its rules, its outcome among those its turn had at launch; then scrubs it.
-pub(super) fn check(role: Role, value: &Value, job: &Job) -> Result<Reply, String> {
+/// Parses a reply and scrubs it.
+pub(crate) fn read(value: &Value) -> Result<Reply, String> {
     let mut r = parse(value)?;
     clean(&mut r);
-    rules(role, allowed(role, job), &r)?;
     Ok(r)
 }
 
+/// Checks a role's reply by its rules, its outcome among those its turn had at launch.
+pub(super) fn check(role: Role, r: &Reply, job: &Job) -> Result<(), String> {
+    rules(role, allowed(role, job), r)
+}
+
 /// A seat's reply schema, the same at every turn of its session, its closing turn included (fac-872).
-pub fn schema_of(a: &Agent, cli: Cli, with_mork: bool) -> Value {
-    mork_types::reply::schema_for(a.role, super::children::is_child(a), cli, with_mork)
+pub fn schema_of(state: &State, a: &Agent, cli: Cli, with_mork: bool) -> Value {
+    let (child, accepts) = (super::children::is_child(a), crate::reviews::registry::accepts(state, a));
+    mork_types::reply::schema_for(a.role, Offered { child, cli, with_mork, accepts })
 }
 
 /// The outcomes an agent's turn may end with now: its role's, a builder's `built` only in a writing turn, and its
@@ -86,7 +91,7 @@ fn rules(role: Role, outcomes: &[Outcome], r: &Reply) -> Result<(), String> {
 }
 
 // Removes terminal control characters and bidirectional overrides, and trims (3.5.3).
-fn scrub(s: &str) -> String {
+pub(crate) fn scrub(s: &str) -> String {
     let kept: String = s
         .chars()
         .filter(|c| !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'))
@@ -103,7 +108,7 @@ fn clean(r: &mut Reply) {
     for s in h.options.iter_mut().chain(&mut h.changes).chain(&mut h.code_shape) {
         *s = scrub(s);
     }
-    for s in r.handoff.iter_mut().chain(&mut r.fix_difficulty) {
+    for s in r.handoff.iter_mut().chain(&mut r.fix_difficulty).chain(&mut r.accepted) {
         *s = scrub(s);
     }
     // Only a closing turn's feedback is read, from its raw reply: an ordinary turn's is dropped, never stored.

@@ -6,6 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use mork_core::reviews::registry::{EXISTING, FOLDER};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -13,6 +14,7 @@ use super::container_work::{UNUSED, refused};
 use super::work::{
     BundleIn, RebasePrevious, WorkError, dirty_paths, fetch_in, git, git_no_hooks, io_err, local_base, project_previous,
 };
+use crate::snapshots::tree;
 
 // In a clone's `.git`: Mork made it. One is made only while its seat never used it, or is told to be made again.
 const MADE: &str = "mork/clone";
@@ -112,6 +114,9 @@ fn started_over(dir: &Path, scratch: &Path) -> Result<(), WorkError> {
     let (index, old) = (git_dir.join("index"), scratch.join("old-index"));
     let indexed = std::fs::copy(&index, &old).is_ok();
     emptied(&git_dir).map_err(io_err(git_dir.display().to_string()))?;
+    // The seat's next turn is handed the numbered findings as they are then: only what it wrote under `new/` stays.
+    let numbered = dir.join(FOLDER).join(EXISTING);
+    tree::remove(&numbered).map_err(io_err(numbered.display().to_string()))?;
     init(dir)?;
     // An index that the seat broke names nothing: the cleaning after the checkout finds what is left then.
     if indexed && std::fs::copy(&old, &index).is_ok() {

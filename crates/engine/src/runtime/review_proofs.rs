@@ -7,6 +7,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use mork_core::decide::Event;
+// What a review clone's proofs can make the engine read, as a turn's findings can.
+use mork_core::reviews::registry::{BYTES, ENTRIES, LEVELS as DEPTH};
 use mork_core::reviews::verdict::{proofs_copy, proofs_round};
 use mork_types::CardId;
 
@@ -15,11 +17,6 @@ use super::work::fresh_dir;
 
 // What a review clone keeps through its rounds, its proofs among it.
 const KEPT: &str = ".git/mork";
-
-// What a review clone's proofs can make the engine read: folders deep, entries, and bytes in all.
-const DEPTH: usize = 8;
-const ENTRIES: usize = 1000;
-const BYTES: u64 = 64 << 20;
 
 impl Engine {
     /// Copies the round's own proofs folder to its fixer's clone, and decides what came of it (fac-377).

@@ -1,0 +1,138 @@
+//! A container card's review keeps each finding as the folder its author wrote in its own clone (fac-1028). It is
+//! numbered with the author's verdict, given to the foreman, and once accepted to the builder that fixes it.
+
+mod brought;
+mod text;
+
+use mork_types::card::Card;
+use mork_types::reply::{Finding, Role};
+use mork_types::review::Review;
+use mork_types::review::registry::{Entry, Given, Handed, HandedFolder, Numbered};
+use mork_types::state::Agent;
+use mork_types::{AgentKey, CardId};
+use serde_json::Value;
+
+pub use brought::{Folder, Found, Place};
+pub(crate) use brought::{checked, together};
+pub(crate) use text::section;
+pub use text::{ACCEPT, TO_FIX, WRITE, finding};
+
+use crate::container::{clones, rounds};
+use crate::messages::places::card_of;
+use crate::post::Poster;
+use crate::state::State;
+
+/// Where a clone holds findings.
+pub const FOLDER: &str = ".git/mork/findings";
+/// In `FOLDER`: what the seat itself writes, a folder of any name for each finding.
+pub const NEW: &str = "new";
+/// In `FOLDER`: the numbered ones that Mork put there.
+pub const EXISTING: &str = "existing";
+/// What each folder holds: where the problem is, the problem and its proof.
+pub const FINDING: &str = "finding.md";
+
+/// What the folders that one turn brings out may come to, as `WRITE` tells their authors: each at most this many levels
+/// deep, itself one, and all of them together this many files and folders, themselves too, and this many bytes.
+pub const LEVELS: usize = 8;
+pub const ENTRIES: usize = 1000;
+pub const BYTES: u64 = 64 << 20;
+/// The largest `finding.md`: its text goes into prompts.
+pub const FINDING_MOST: usize = 64 << 10;
+
+const FOREMAN: &str = "foreman";
+
+// The review whose findings a seat writes, and the name it writes them under: its room foreman, or one of its reviewers.
+fn writer<'a>(card: Option<&'a Card>, key: &'a AgentKey) -> Option<(&'a Card, &'a str)> {
+    let rc = card.filter(|c| rounds::reviews(c))?;
+    let name = key.as_str().strip_prefix(rc.id.as_str())?.strip_prefix('/')?;
+    let reviewer = || crate::agents::children::role_of(name) == Some(Role::Reviewer);
+    (name == FOREMAN || reviewer()).then_some((rc, name))
+}
+
+fn card<'a>(state: &'a State, a: &Agent) -> Option<&'a Card> {
+    card_of(state, &a.place).and_then(|c| state.cards.get(&c))
+}
+
+/// Whether the turn's folders count with this reply: a verdict, or one that can't be read, whose faults go back with theirs.
+pub fn brings(reply: &Value) -> bool {
+    crate::agents::reply::read(reply).map_or(true, |r| brought::is_verdict(&r))
+}
+
+/// Whether the seat's `review-fail` names the findings it accepts.
+pub(crate) fn accepts(state: &State, a: &Agent) -> bool {
+    writer(card(state, a), &a.key).is_some_and(|(_, name)| name == FOREMAN)
+}
+
+// Verified fixed, declined, dropped or withdrawn: it changes no more, and one that came back is a new finding.
+fn settled(review: &Review, n: u32) -> bool {
+    review.raised.iter().any(|x| x.n == n && x.resolved)
+}
+
+/// What the seat's next turn finds in its clone; none for a seat whose clone holds no findings.
+pub fn handed(state: &State, a: &Agent) -> Option<Handed> {
+    let card = card(state, a)?;
+    let clone = clones::place(&card.project);
+    if let Some((rc, name)) = writer(Some(card), &a.key) {
+        let review = rc.review.as_deref()?;
+        let folder = |e: &Entry| HandedFolder { n: e.n, hash: e.current.clone(), own: e.by == name };
+        let shown = review.registry.entries.iter().filter(|e| shows(review, name, e));
+        let own = review.registry.entries.iter().filter(|e| e.by == name);
+        let numbered = own.filter_map(|e| {
+            e.versions.first().map(|v| Numbered { n: e.n, name: e.name.clone(), hash: v.hash.clone() })
+        });
+        let (folders, numbered) = (shown.map(folder).collect(), numbered.collect());
+        return Some(Handed { review: rc.id.clone(), clone, writes: true, folders, numbered });
+    }
+    if !clones::owns(card) || a.key != clones::builder(&card.id) {
+        return None;
+    }
+    let rc = state.cards.get(&super::gate::id_of(card)).filter(|rc| rounds::reviews(rc))?;
+    let review = rc.review.as_deref()?;
+    let given = Some(&review.registry.given).filter(|g| !g.is_empty())?;
+    // The host keeps no folder of a review that ended.
+    let open = given.iter().filter(|g| rc.stage.is_live() && !settled(review, g.n));
+    let folders = open.map(|g| HandedFolder { n: g.n, hash: g.hash.clone(), own: false }).collect();
+    Some(Handed { review: rc.id.clone(), clone, writes: false, folders, numbered: Vec::new() })
+}
+
+// The foreman has every finding, a reviewer its own alone.
+fn shows(review: &Review, name: &str, e: &Entry) -> bool {
+    (name == FOREMAN || e.by == name) && !settled(review, e.n)
+}
+
+/// A failed verdict of round `round` accepts these findings, by number, at the version their authors have now. Returns
+/// each one's text with the numbers.
+pub(super) fn accept(rc: &mut Card, round: u32, accepted: &[String]) -> (Vec<Finding>, Vec<u32>) {
+    let (mut findings, mut numbers) = (Vec::new(), Vec::new());
+    let Some(review) = rc.review.as_deref_mut() else { return (findings, numbers) };
+    for n in accepted.iter().filter_map(|n| n.parse::<u32>().ok()) {
+        let Some(e) = review.registry.entries.iter_mut().find(|e| e.n == n) else { continue };
+        let Some(f) = e.finding().cloned() else { continue };
+        e.accepted = Some(e.current.clone());
+        match review.raised.iter_mut().find(|x| x.n == n) {
+            Some(x) => super::verdict::reworded(x, &f),
+            None => {
+                let at = review.raised.partition_point(|x| x.n < n);
+                review.raised.insert(at, super::verdict::new_raised(n, round, &e.by, &f));
+            }
+        }
+        findings.push(f);
+        numbers.push(n);
+    }
+    // A later version that the verdict left out isn't the finding: its author goes on from what its fixer has.
+    for e in &mut review.registry.entries {
+        if let Some(hash) = &e.accepted {
+            e.current.clone_from(hash);
+        }
+    }
+    (findings, numbers)
+}
+
+/// The reviewed card's builder is asked for fixes: from its next turn on, it has every accepted finding still open.
+pub(super) fn give(p: &mut Poster<'_>, review: &CardId) {
+    let Some(mut rc) = p.card(review).filter(rounds::reviews) else { return };
+    let Some(r) = rc.review.as_deref_mut() else { return };
+    let open = r.registry.entries.iter().filter(|e| !settled(r, e.n));
+    r.registry.given = open.filter_map(|e| e.accepted.clone().map(|hash| Given { n: e.n, hash })).collect();
+    p.put_card(rc);
+}

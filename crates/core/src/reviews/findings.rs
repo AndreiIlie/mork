@@ -206,9 +206,8 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
     if let Err(words) = current(state, from, &c).or_else(|e| if any_time { Ok(()) } else { Err(e) }) {
         return Decision::refused(words);
     }
-    let all = c.review.as_ref().map_or(0, |r| r.raised.len());
     let Some(found) = c.review.as_ref().and_then(|r| r.raised.iter().find(|x| u64::from(x.n) == n)) else {
-        return Decision::refused(format!("{id} has no finding #{n}: it has {all}, from #1"));
+        return Decision::refused(format!("{id} has no finding #{n}: {}", raised(&c)));
     };
     if found.resolved {
         return Decision::ok(json!({"resolve": {"card": id.as_str(), "n": n, "already": true}}));
@@ -231,6 +230,20 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
     let mut d = Decision::ok(json!({"resolve": {"card": id.as_str(), "n": n, "comment": comment.is_some()}}));
     p.finish(&mut d);
     d
+}
+
+// Which findings a card has to resolve: a container card's are numbered before a verdict accepts any.
+fn raised(c: &Card) -> String {
+    let all = c.review.as_ref().map_or(&[][..], |r| &r.raised);
+    if !crate::container::rounds::reviews(c) {
+        return format!("it has {}, from #1", all.len());
+    }
+    let all: Vec<String> = all.iter().map(|x| format!("#{}", x.n)).collect();
+    if all.is_empty() {
+        "no verdict accepted any yet".into()
+    } else {
+        format!("its verdicts accepted {}", all.join(", "))
+    }
 }
 
 // An agent's verification counts in a turn the round under way asked about its commit, given its

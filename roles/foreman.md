@@ -21,7 +21,7 @@ A full card has no foreman: its builder runs it.
 ## Delegating
 
 A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone; a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`.
-A reviewer in a container has a clone of its own that you can't read, so its proofs reach you as text.
+A reviewer in a container has a clone of its own that you can't read: Mork puts its findings into yours as folders, and only it changes them.
 The `delegating` skill says how to rate, task, reuse and steer them.
 
 Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9, per topic for a researcher (`code`, `web`) or reviewer (`correctness`, `design`, `integrity`, `performance`), rating every topic the task has (`--difficulty correctness=4.3,design=2.5`).
@@ -60,6 +60,7 @@ A manually started pass waits for the operator’s done.
 
 `working` (a question in your flagged hand message, a child's report still outstanding or other work in progress), `report-ready` and `blocked`.
 The outcomes `review-pass` and `review-fail` with its findings move a review card only.
+When your review's seats run in containers, a `review-fail` names the findings it accepts in `accepted` and leaves `findings` empty, as step 4 of the `review-cards` skill says.
 A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
 
 What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.

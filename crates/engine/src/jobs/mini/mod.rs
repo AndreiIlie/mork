@@ -18,6 +18,7 @@ use crate::clock;
 use crate::paths::Home;
 
 mod callers;
+pub mod findings;
 pub mod hold;
 mod keep;
 pub mod link;
@@ -39,6 +40,7 @@ const LOGIN: &str = "login";
 const WORK: &str = "work";
 const SKILLS: &str = "skills";
 const INPUTS: &str = "inputs";
+const FINDINGS: &str = "findings";
 
 /// Whether this process runs in a seat's container.
 pub fn inside() -> bool {
@@ -53,6 +55,11 @@ pub fn handed_login() -> PathBuf {
 /// Where Mork's own work in a container finds what job `job` was handed.
 pub fn handed_work(job: &str) -> PathBuf {
     Path::new(SOCKET_DIR).join(WORK).join(job)
+}
+
+/// Where a turn's holder and link find what of its card's review turn `job` was handed.
+pub fn handed_findings(job: &str) -> PathBuf {
+    Path::new(SOCKET_DIR).join(FINDINGS).join(job)
 }
 
 /// Where a full card's seat finds its skills.
@@ -118,6 +125,10 @@ impl Folder {
     /// The copy of its card's `work/` folder.
     pub fn inputs(&self) -> PathBuf {
         self.agent().join(INPUTS)
+    }
+    /// What each turn is handed of its card's review: `/run/mork/findings` in the container.
+    pub fn findings(&self) -> PathBuf {
+        self.agent().join(FINDINGS)
     }
     /// Where the host keeps the job of saving what the container still holds, before its removal.
     pub fn keeping(&self) -> PathBuf {

@@ -76,6 +76,9 @@ fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Resu
     {
         return Ok(refused(format!("its clone couldn't be handed to it: {e}")));
     }
+    if let Err(e) = super::findings::put_in(job) {
+        return Ok(refused(format!("the findings of its card's review couldn't be put in its clone: {e}")));
+    }
     if argv[0] != Cli::Codex.as_str() {
         return claude(dir, job, named, argv);
     }

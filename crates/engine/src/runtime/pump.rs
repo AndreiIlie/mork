@@ -196,7 +196,7 @@ impl Engine {
         let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let io = TurnIo::new(&self.opts.home, a.io.as_deref(), &id);
         let (io_s, job_io) = (io.seat.display().to_string(), io.job.display().to_string());
-        let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
+        let schema = self.reply_schema(a, seat.cli);
         let mut place = self.turn_place(a)?;
         let (copies, shown, carried) = self.turn_images(plan, &id, &io.seat);
         let image_dir = (!copies.is_empty()).then(|| io.seat.join("images").display().to_string());
@@ -394,7 +394,7 @@ impl Engine {
                 self.log(&format!("{id}: {e}"));
             }
         } else if !self.job_dir(id).lock_held() {
-            if let Err(e) = self.hand_work(id) {
+            if let Err(e) = self.hand_work(id).and_then(|()| self.hand_findings(id)) {
                 return self.unhanded(id, &e);
             }
             let works = self.state.jobs.get(id).is_some_and(|j| j.purpose.is_some());

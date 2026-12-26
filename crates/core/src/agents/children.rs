@@ -83,8 +83,10 @@ fn next_name(state: &State, card: &Card, role: Role) -> String {
     let id = &card.id;
     let prefix = format!("{}-", role.as_str());
     let owners = format!("{id}/{prefix}");
-    let raised = state.cards.get(id).and_then(|c| c.review.as_ref()).map(|r| r.raised.as_slice()).unwrap_or_default();
-    let raisers = raised.iter().filter_map(|x| x.by.strip_prefix(&prefix)?.parse().ok());
+    let review = state.cards.get(id).and_then(|c| c.review.as_deref());
+    let raised = review.into_iter().flat_map(|r| r.raised.iter().map(|x| &x.by));
+    let written = review.into_iter().flat_map(|r| r.registry.entries.iter().map(|e| &e.by));
+    let raisers = raised.chain(written).filter_map(|by| by.strip_prefix(&prefix)?.parse().ok());
     let running = state.jobs.values().filter(|j| j.settled.is_none() && j.owner.as_str().starts_with(&owners));
     // A child’s first task still reserves its DM for this run; a reviewer's, whose
     // topic is its DM's first task and whose history spans a review card's runs, for good.
@@ -149,13 +151,20 @@ pub(crate) fn task(p: &mut Poster<'_>, who: &Who, from: &Sender, text: &str) {
     p.wake(who, from);
 }
 
-pub(super) const EMPTY_REVIEW: &str = "your review-fail has empty findings. Put each blocking finding in `findings`, or repeat `review-fail` with empty `findings` to confirm the failure";
+const EMPTY_REVIEW: &str = "your review-fail has empty findings. Put each blocking finding in `findings`, or repeat `review-fail` with empty `findings` to confirm the failure";
+const NO_FOLDERS: &str = "your review-fail brings no finding. Write each blocking one as a folder under `.git/mork/findings/new/`, or repeat `review-fail` to confirm the failure";
 
-pub(super) fn needs_confirmation(a: &Agent, job: &Job, r: &Reply) -> bool {
-    a.role == Role::Reviewer
+/// Why a reviewer's failure with no findings goes back once. In a clone of its own, one given for a round that is over
+/// doesn't: the folders it wrote stay there, uncounted.
+pub(super) fn unconfirmed(p: &Poster<'_>, a: &Agent, (who, job): (&Who, &Job), r: &Reply) -> Option<&'static str> {
+    let asked = a.role == Role::Reviewer
         && r.outcome == Outcome::ReviewFail
         && r.findings.is_empty()
-        && (job.corrects.is_none() || job.corrects != a.confirm_empty_review)
+        && (job.corrects.is_none() || job.corrects != a.confirm_empty_review);
+    if !asked || !crate::container::clones::has(p.state, a) {
+        return asked.then_some(EMPTY_REVIEW);
+    }
+    job_round(p, who, job).map(|_| NO_FOLDERS)
 }
 
 /// Reports a child's finished, blocked, asking or red reply to its parent's live turn or wakes it in the parent's
@@ -195,13 +204,15 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
         m.images = r.hand.images.clone();
     }
     let completion = finished && !asks;
+    // The folders of its findings reach the foreman's clone only as a turn starts, so its report starts one.
+    let waits = completion && who.role == Role::Reviewer && crate::container::rounds::reviews(card);
     // A turn that outlived its round's end still answers for it: the room keeps that verdict, which wakes nobody.
     if let Some(n) = late_verdict(card, who, r, job) {
         crate::reviews::retire::mark_last(p, n);
         return true;
     }
     if !(completion && who.role == Role::Reviewer && after_pr_verdict(card))
-        && !p.deliver_report(&recipient, &who.key, seq)
+        && (waits || !p.deliver_report(&recipient, &who.key, seq))
         && !(completion && round.is_some_and(|n| round_has_verdict(card, n)))
     {
         wake_for_child(p, &recipient, &from, round, completion);
@@ -297,9 +308,9 @@ pub(super) fn job_round(p: &Poster<'_>, who: &Who, job: &Job) -> Option<u32> {
     reported_round(&card, job).filter(|_| who.role == Role::Reviewer)
 }
 
-// The round a reviewer's turn was given, when it is still the one under way: the latest asked before the news
-// the turn read, on the commit it was asked about. Any doubt is none, an ordinary wake.
-fn reported_round(card: &Card, job: &Job) -> Option<u32> {
+/// The round a review seat's turn was given, when it is still the one under way: the latest asked before the news
+/// the turn read, on the commit it was asked about. Any doubt is none, an ordinary wake.
+pub(crate) fn reported_round(card: &Card, job: &Job) -> Option<u32> {
     let given = crate::reviews::retire::given(card, job)?;
     card.review.as_ref()?.pending().filter(|o| o.n == given.n).map(|o| o.n)
 }
@@ -385,8 +396,8 @@ pub(super) fn line(state: &State, a: &Agent) -> Option<String> {
         Role::Reviewer if crate::container::clones::has(state, a) => (
             "`review-pass`, `review-fail` or `blocked`",
             format!(
-                "You review in a clone of your own, at the commit under review: run what you need there. No other seat sees it and no file leaves it, so put an executable proof's whole script and what it printed into the finding's proof text, and keep the script there under `.git/mork/proofs/round-<n>/`, <n> the round's number, for your recheck in a later round. {}",
-                crate::reviews::verdict::PROOF_RULE
+                "You review in a clone of your own, at the commit under review: run what you need there. No other seat sees it. Write each finding under `.git/mork/findings/new/<name>/`, any short name, and leave your reply's `findings` empty: Mork takes the folders with your verdict, numbers them and gives them to your foreman. From then on each is under `.git/mork/findings/existing/<n>/`, <n> its number, and you alone revise it there. One of yours that was settled and came back is a new folder. {}",
+                crate::reviews::registry::WRITE
             ),
         ),
         Role::Reviewer => (

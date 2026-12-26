@@ -25,9 +25,6 @@ pub fn proofs_round(round: u32) -> String {
 /// What an executable proof is, told to every seat that writes or reruns one (fac-276).
 pub const PROOF_RULE: &str = "An executable proof checks the correct behaviour, so it fails on the buggy commit and passes once the finding is fixed: the same file then verifies the fix, rerun in a later round. It reaches the code through its working folder, never an absolute path to a clone, which a later round replaces. Each round's proofs stay in its own `.git/mork/proofs/round-<n>/` folder through the rounds.";
 
-// What the builder of a container card is told of a failed round's proofs.
-const TEXT_PROOFS: &str = "Its reviewers work in containers of their own, and no file leaves those: each finding's proof text above holds what proves it. Where that is a script, save it under `.git/mork/` in your clone and run it from your clone's root against your fix: it was written to fail on the bug and pass once fixed.";
-
 /// Where a failed round's proofs are copied in the clone of the card that fixes it.
 pub fn proofs_copy(round: u32) -> String {
     format!(".git/mork/review-proofs/round-{round}/")
@@ -80,10 +77,10 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     if passed && waiting && !super::gate::entry(&rc) {
         return premature(p, &rc, open);
     }
-    let raised = if passed { RaisedVerdict::default() } else { raise(&mut rc, open.n, &r.findings) };
+    let raised = if passed { RaisedVerdict::default() } else { raise(&mut rc, open.n, r) };
     let fixer = (!passed).then(|| fixer_of(p, &rc)).flatten();
     // A failed round's report waits for its proofs' copy to end, and so does the round asked while it ran (fac-377).
-    // No file leaves a review container, so that report waits for nothing.
+    // A container card's proofs are in its findings' folders, which the host has already.
     let copies = fixer.clone().filter(|_| !rounds::reviews(&rc));
     let said =
         if raised.findings.is_empty() { format!("{}\n\n{}", r.hand.headline, r.hand.message) } else { String::new() };
@@ -224,7 +221,12 @@ pub fn recover(p: &mut Poster<'_>) {
 
 // A failed round's findings and their numbers, each kept with its raiser, a leading `[reviewer-2]` nothing posts
 // (fac-111). One still open, named by its `#<n>`, isn't raised twice: it takes the verdict's words (fac-346).
-fn raise(rc: &mut Card, round: u32, findings: &[Finding]) -> RaisedVerdict {
+fn raise(rc: &mut Card, round: u32, r: &Reply) -> RaisedVerdict {
+    if rounds::reviews(rc) {
+        let (findings, named) = super::registry::accept(rc, round, &r.accepted);
+        return RaisedVerdict { findings, positions: named.clone(), named };
+    }
+    let findings = &r.findings;
     let Some(review) = rc.review.as_deref_mut() else {
         return RaisedVerdict { findings: findings.to_vec(), ..RaisedVerdict::default() };
     };
@@ -254,10 +256,7 @@ fn raise_one(
     if let Some(x) = kept.and_then(|n| review.raised.iter_mut().find(|x| !x.resolved && x.n == n)) {
         let first = seen.insert(x.n);
         if first {
-            x.file.clone_from(&f.file);
-            x.line = f.line;
-            x.summary.clone_from(&f.summary);
-            x.proof.clone_from(&f.proof);
+            reworded(x, f);
         }
         return (x.n, first);
     }
@@ -275,7 +274,13 @@ fn raise_one(
     (n, true)
 }
 
-fn new_raised(n: u32, round: u32, by: &str, f: &Finding) -> Raised {
+/// An open finding takes the words that a later verdict has for it.
+pub(super) fn reworded(x: &mut Raised, f: &Finding) {
+    (x.file, x.line) = (f.file.clone(), f.line);
+    (x.summary, x.proof) = (f.summary.clone(), f.proof.clone());
+}
+
+pub(super) fn new_raised(n: u32, round: u32, by: &str, f: &Finding) -> Raised {
     Raised {
         n,
         round,
@@ -336,7 +341,7 @@ fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
 /// The fix request's line saying what became of round `round`'s own proofs, copied into the fixer's clone.
 pub fn proofs(rc: &Card, round: &Round) -> String {
     if rounds::reviews(rc) {
-        return format!("\n\n{TEXT_PROOFS}");
+        return format!("\n\n{}", super::registry::TO_FIX);
     }
     let to = proofs_copy(round.n);
     let how = match &round.proofs {
@@ -452,7 +457,8 @@ fn back(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, (said, positions)
     }
     let id = c.id.clone();
     let findings = format!("It failed with no findings: {said}");
-    // A container card's proofs are in its findings' text alone.
+    // An earlier finding that is still open stays with the builder.
+    super::registry::give(p, &rc.id);
     let proofs = if rounds::reviews(rc) { String::new() } else { proofs(rc, round) };
     let moved = moved_on(Some(round.head.as_ref().unwrap_or(&round.commit)), &c);
     let text = format!(

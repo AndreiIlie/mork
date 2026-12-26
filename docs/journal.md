@@ -271,5 +271,6 @@ A measured turn with no calls records zero. Older or unread streams have no tool
 An accepted `built`, a submission or a rollover, records `build.requested` with the builder's job. Taking its clean head through the build gates records `build.submitted` with that head.
 The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
+In a container card's review `review.collected` comes before it, when the verdict of a seat, `by`, brought findings out of its clone in round `n`: `new` lists the numbers they were given, `revised` those with another version.
 A stalemate on a delegated or self-sustained card records `review.stalemate` on the subject with the review card, round and repeated finding numbers.
 A round held as the 6th or later failed one in a row under the current plan, and no stalemate, records `review.not_converging` on the subject with the review card, round and `failed`, the count of failed rounds in a row.

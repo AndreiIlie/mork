@@ -27,7 +27,8 @@ use crate::jobs::docker_attach::frame::{FrameReader, PrefixedReader, StreamKind}
 use crate::jobs::docker_attach::http::Upgraded;
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::feed::{Before, Feed};
-use crate::jobs::folder::JobDir;
+use crate::jobs::findings::PACK_MOST;
+use crate::jobs::folder::{JobDir, REPORTED};
 use crate::jobs::supervisor;
 use crate::{clock, encoding, files, random};
 
@@ -81,6 +82,8 @@ struct Kept {
     feed: Option<Feed<File>>,
     // Its output is more than any result of that work: the rest isn't kept, and it is ended.
     over: bool,
+    // The findings that it brings out once it ended, and how much of them the link has sent.
+    pack: Option<(File, u64)>,
 }
 
 impl Turn {
@@ -113,6 +116,9 @@ impl Turn {
         supervisor::claim(&self.dir)?;
         let mut kept = self.kept()?;
         let end = self.followed(&mut kept)?;
+        if let Some((pack, _)) = &kept.pack {
+            pack.sync_all()?;
+        }
         let mut exit = ExitRecord {
             code: None,
             signal: None,
@@ -151,7 +157,7 @@ impl Turn {
                 Some(feed)
             }
         };
-        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed, over: false })
+        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed, over: false, pack: None })
     }
 
     // What the input that was handed on already says: each CLI's lines name the message they bring in their own way.
@@ -295,6 +301,11 @@ impl Turn {
                 Ok(Ok(Told::Lost(what))) => return Ok(Ok(End::Lost(brief(&what)))),
                 // Its reply could never be whole: its CLI is ended, and the turn lost once it is gone.
                 Ok(Ok(Told::Gap)) => gap = true,
+                Ok(Ok(Told::Found { at, data })) => {
+                    if !kept.found(&self.dir, at, &data)? {
+                        return Ok(Err("the link brought findings out of their order".into()));
+                    }
+                }
                 Ok(Ok(said)) => {
                     if !kept.keep(&said)? {
                         return Ok(Err("the link brought output out of its order".into()));
@@ -317,7 +328,8 @@ impl Turn {
             }
             if !ending && (gap || kept.over || self.dir.end().exists()) {
                 ending = true;
-                asks.push(Tell::End);
+                let said = std::fs::read_to_string(self.dir.end()).is_ok_and(|why| why == REPORTED);
+                asks.push(Tell::End { reported: said && !gap && !kept.over });
             }
             asks.extend(kept.saved()?);
             for ask in asks {
@@ -337,7 +349,7 @@ impl Kept {
         let (file, len, at, data) = match said {
             Told::Out { at, data } => (&mut self.out, &mut self.at.0, *at, data),
             Told::Err { at, data } => (&mut self.err, &mut self.at.1, *at, data),
-            Told::Here | Told::Gap | Told::Ended(_) | Told::Lost(_) => return Ok(true),
+            Told::Here | Told::Gap | Told::Found { .. } | Told::Ended(_) | Told::Lost(_) => return Ok(true),
         };
         let Some(bytes) = encoding::unbase64(data).filter(|_| at == *len) else { return Ok(false) };
         *len += bytes.len() as u64;
@@ -346,6 +358,21 @@ impl Kept {
             return Ok(true);
         }
         file.write_all(&bytes)?;
+        Ok(true)
+    }
+
+    // False when bytes before these are missing. Each link sends them from the start.
+    fn found(&mut self, dir: &JobDir, at: u64, data: &str) -> io::Result<bool> {
+        if at == 0 {
+            self.pack = Some((File::create(dir.findings())?, 0));
+        }
+        let Some((file, len)) = self.pack.as_mut().filter(|(_, len)| *len == at) else { return Ok(false) };
+        let Some(bytes) = encoding::unbase64(data) else { return Ok(false) };
+        *len += bytes.len() as u64;
+        // Longer than any turn's, it is left without its end, and so read as none.
+        if *len <= PACK_MOST {
+            file.write_all(&bytes)?;
+        }
         Ok(true)
     }
 

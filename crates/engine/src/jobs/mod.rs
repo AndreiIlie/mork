@@ -14,6 +14,7 @@ pub mod door_services;
 pub mod door_ssh;
 pub mod door_transport;
 pub mod feed;
+pub mod findings;
 pub mod folder;
 pub mod identity;
 pub mod launch;

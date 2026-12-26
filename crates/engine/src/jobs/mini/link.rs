@@ -7,8 +7,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::record::{BEAT, CHUNK, Ended, STEP, Tell, Told, TurnDir, is_gap, read_at};
+use crate::jobs::folder::REPORTED;
 use crate::jobs::procs::libc_sig;
-use crate::{clock, encoding};
+use crate::{clock, encoding, files};
 
 // How long the holder, already started, may take to make its folder.
 const BEGINS: Duration = Duration::from_secs(10);
@@ -28,7 +29,7 @@ pub fn main(args: &[String]) -> i32 {
             return i32::from(tell(&Told::Ended(ended)).is_err());
         }
     };
-    match brought(&dir, out, err) {
+    match brought(&dir, job, out, err) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("container-link: {e}");
@@ -45,7 +46,7 @@ fn tell(told: &Told) -> io::Result<()> {
     to.flush()
 }
 
-fn brought(dir: &TurnDir, mut out: u64, mut err: u64) -> io::Result<()> {
+fn brought(dir: &TurnDir, job: &str, mut out: u64, mut err: u64) -> io::Result<()> {
     if let Some(early) = wait_begin(dir)? {
         return tell(&early);
     }
@@ -83,7 +84,12 @@ fn brought(dir: &TurnDir, mut out: u64, mut err: u64) -> io::Result<()> {
         }
         let lost = |words: &str| tell(&Told::Lost(words.into()));
         match ended {
-            Some(e) if (e.out, e.err) == (out, err) => return tell(&Told::Ended(e)),
+            Some(e) if (e.out, e.err) == (out, err) => {
+                if e.error.is_none() && !stopped(dir) {
+                    super::findings::bring_out(job, tell)?;
+                }
+                return tell(&Told::Ended(e));
+            }
             Some(_) => return lost("part of its recorded output is gone from the container"),
             None if !held && !dir.lock().exists() => return lost("its records were deleted in the container"),
             None if !held => {
@@ -153,7 +159,7 @@ fn taken_in(dir: &TurnDir) -> io::Result<()> {
                 add_input(dir, at, &bytes)?;
             }
             Tell::Close => drop(std::fs::File::create(dir.closed())?),
-            Tell::End => end(dir)?,
+            Tell::End { reported } => end(dir, reported)?,
             Tell::Saved { out, err } => {
                 dir.saved("out", out);
                 dir.saved("err", err);
@@ -176,8 +182,13 @@ fn add_input(dir: &TurnDir, at: u64, bytes: &[u8]) -> io::Result<()> {
     file.write_all(&bytes[known..])
 }
 
-fn end(dir: &TurnDir) -> io::Result<()> {
-    std::fs::File::create(dir.end())?;
+// A turn that was asked to end before it had reported.
+fn stopped(dir: &TurnDir) -> bool {
+    std::fs::read_to_string(dir.end()).is_ok_and(|why| why != REPORTED)
+}
+
+fn end(dir: &TurnDir, reported: bool) -> io::Result<()> {
+    files::write_whole(&dir.end(), if reported { REPORTED.as_bytes() } else { b"" })?;
     let dir = TurnDir(dir.0.clone());
     std::thread::spawn(move || {
         clock::sleep(HOLDER);

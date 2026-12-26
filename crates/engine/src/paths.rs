@@ -167,6 +167,10 @@ impl Home {
     pub fn mocks(&self) -> PathBuf {
         self.root.join("mocks")
     }
+    /// Each container card's review's findings, every version of them in a folder named by its content (fac-1028).
+    pub fn findings(&self) -> PathBuf {
+        self.root.join("findings")
+    }
     /// A review card's proofs, set aside while its clone is made again (fac-416).
     pub fn proofs(&self) -> PathBuf {
         self.root.join("proofs")

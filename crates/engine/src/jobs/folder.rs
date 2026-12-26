@@ -10,6 +10,9 @@ use mork_types::sandbox::TurnFile;
 
 use crate::files;
 
+/// What a turn's `end` file says when the turn is asked to end because it has reported.
+pub const REPORTED: &str = "reported";
+
 /// The files of a job folder.
 #[derive(Debug, Clone)]
 pub struct JobDir {
@@ -69,9 +72,13 @@ impl JobDir {
     pub fn turn(&self) -> io::Result<Option<TurnFile>> {
         files::read_json(&self.turn_file())
     }
-    /// An empty file that asks a sandbox's or a container's turn to end, whoever follows it.
+    /// Asks a sandbox's or a container's turn to end, whoever follows it: empty for a stop, else `REPORTED`.
     pub fn end(&self) -> PathBuf {
         self.dir.join("end")
+    }
+    /// What a container's turn brought out of its clone once it ended: the findings that its seat wrote.
+    pub fn findings(&self) -> PathBuf {
+        self.dir.join("findings.pack")
     }
     /// All that a container's turn was told on its CLI's stdin, written here before it is sent.
     pub fn fed(&self) -> PathBuf {

@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::agents::{turns, usage};
 use crate::maintenance::updates;
+use crate::reviews::registry::Folder;
 use crate::state::{Change, State};
 
 pub(crate) mod actions;
@@ -39,8 +40,8 @@ pub struct Ctx<'a> {
 /// How a job ended, as the engine read it from its folder (1.4.6, 1.4.7).
 #[derive(Debug, Clone, PartialEq)]
 pub enum JobEnd {
-    /// A complete result: a reply, or the CLI's error.
-    Finished { reply: Result<Value, String>, session: SessionSeen },
+    /// A complete result: a reply, or the CLI's error. `folders` are the findings its seat's clone held then.
+    Finished { reply: Result<Value, String>, session: SessionSeen, folders: Vec<Folder> },
     /// It ended with no complete result (no `result` event), not stopped: a failed turn.
     Failed { words: String },
     /// Its supervisor died with no end, and no complete result: cut (1.4.6). `lost` says what a turn in a

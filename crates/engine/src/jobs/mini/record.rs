@@ -27,8 +27,8 @@ pub(super) enum Tell {
     Input { at: u64, data: String },
     /// The input ends with what was sent.
     Close,
-    /// End the CLI.
-    End,
+    /// End the CLI: its turn has reported, or it is stopped.
+    End { reported: bool },
     /// The host has both streams on its disk up to here.
     Saved { out: u64, err: u64 },
 }
@@ -49,6 +49,11 @@ pub(super) enum Told {
     Here,
     /// Output that wasn't brought out yet is gone while the CLI runs: only the Mini-Mork knows whether another link has it.
     Gap,
+    /// What the ended turn wrote of its card's review, as one pack from byte 0 on.
+    Found {
+        at: u64,
+        data: String,
+    },
     /// All of its output was brought out.
     Ended(Ended),
     /// Nobody recorded its end, and nobody will.
@@ -82,6 +87,7 @@ impl TurnDir {
     pub fn closed(&self) -> PathBuf {
         self.0.join("closed")
     }
+    /// Asks the holder to end the CLI, by the words of the host's own such file.
     pub fn end(&self) -> PathBuf {
         self.0.join("end")
     }

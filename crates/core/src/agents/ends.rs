@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::turns::SessionSeen;
 use crate::decide::{Ctx, Decision, JobEnd};
 use crate::post::Poster;
+use crate::reviews::registry;
 use crate::state::{Change, State};
 
 mod delivered;
@@ -62,14 +63,18 @@ pub fn ended(state: &State, id: &JobId, end: &JobEnd, ctx: Ctx<'_>) -> Decision 
         JobEnd::Stopped => crate::messages::interrupts::stopped(&mut a, &job),
         JobEnd::Cut { lost, .. } => cut(&mut p, &mut a, &job, lost.as_deref()),
         JobEnd::Failed { words } => failed_or_waits(&mut p, &mut a, &job, words, &SessionSeen::default(), ctx),
-        JobEnd::Finished { reply: Err(words), session } => failed_or_waits(&mut p, &mut a, &job, words, session, ctx),
-        JobEnd::Finished { reply: Ok(reply), .. } => match apply_reply(&mut p, &mut a, &job, reply, ctx) {
-            Ok(dropped) => {
-                woken &= !dropped;
-                Settlement::Applied
+        JobEnd::Finished { reply: Err(words), session, .. } => {
+            failed_or_waits(&mut p, &mut a, &job, words, session, ctx)
+        }
+        JobEnd::Finished { reply: Ok(reply), folders, .. } => {
+            match apply_reply(&mut p, &mut a, &job, (reply, folders), ctx) {
+                Ok(dropped) => {
+                    woken &= !dropped;
+                    Settlement::Applied
+                }
+                Err(words) => failed(&mut p, &mut a, &words),
             }
-            Err(words) => failed(&mut p, &mut a, &words),
-        },
+        }
     };
     let gone = super::closing::unearned(&mut a);
     let woken = missed(p.state, &mut a, &job, &how) || woken || a.wake_after;
@@ -138,7 +143,7 @@ fn touched_model(a: &Agent, end: &JobEnd) -> bool {
     }
     match end {
         JobEnd::Finished { reply: Ok(_), .. } | JobEnd::Cut { .. } | JobEnd::Stopped => true,
-        JobEnd::Finished { reply: Err(_), session } => session.answered || session.tools,
+        JobEnd::Finished { reply: Err(_), session, .. } => session.answered || session.tools,
         JobEnd::Failed { .. } => false,
     }
 }
@@ -354,26 +359,42 @@ fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job, lost: Option<&str>) -> Sett
 }
 
 // Validation precedes publication so only the accepted reply can wake another seat.
-fn apply_reply(p: &mut Poster<'_>, a: &mut Agent, job: &Job, reply: &Value, ctx: Ctx<'_>) -> Result<bool, String> {
+fn apply_reply(
+    p: &mut Poster<'_>,
+    a: &mut Agent,
+    job: &Job,
+    (reply, folders): (&Value, &[registry::Folder]),
+    ctx: Ctx<'_>,
+) -> Result<bool, String> {
     let state = p.state;
     let who =
         crate::messages::places::Who { key: a.key.clone(), seat: a.seat.clone(), role: a.role, place: a.place.clone() };
-    let checked = super::reply::check(a.role, reply, job).and_then(|r| {
+    let read = super::reply::read(reply);
+    let brought = registry::checked(p, &who, job, read.as_ref().ok(), folders);
+    let checked = read.and_then(|mut r| {
+        if let Ok(Some(b)) = &brought {
+            b.fill(&mut r);
+        }
+        super::reply::check(a.role, &r, job)?;
         crate::messages::images::reply_allowed(job, &r)?;
         let routes = crate::messages::replies::routes(state, &who, &r);
         crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
         let sent = crate::lifecycle::submission::fields(p, &who, &r, job)?;
         Ok((r, routes, sent))
     });
+    let checked = registry::together(checked, brought);
     let resent = match &checked {
-        Ok((r, _, _)) => confirmation(p, a, job, &who, r, ctx),
+        Ok(((r, _, _), _)) => confirmation(p, a, job, &who, r, ctx),
         _ => None,
     };
     match checked {
         Err(reason) => refuse(p, a, job, job.corrects.is_none().then_some(&job.id), reason),
         Ok(_) if let Some(why) = resent => refuse(p, a, job, Some(job.corrects.as_ref().unwrap_or(&job.id)), why),
-        Ok((r, routes, sent)) => {
+        Ok(((r, routes, sent), brought)) => {
             (a.confirm_empty_review, a.confirm_outward) = (None, None);
+            if let Some(b) = brought {
+                b.record(p);
+            }
             if !super::closing::running(p, &a.key) {
                 a.status = AgentStatus::Idle;
             }
@@ -407,9 +428,9 @@ fn confirmation(
     ctx: Ctx<'_>,
 ) -> Option<String> {
     let of = job.corrects.as_ref().unwrap_or(&job.id);
-    if super::children::needs_confirmation(a, job, r) {
+    if let Some(why) = super::children::unconfirmed(p, a, (who, job), r) {
         a.confirm_empty_review = Some(of.clone());
-        return Some(super::children::EMPTY_REVIEW.to_owned());
+        return Some(why.to_owned());
     }
     if job.corrects.is_some() && job.corrects == a.confirm_outward {
         return None;

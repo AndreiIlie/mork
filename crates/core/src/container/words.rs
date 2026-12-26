@@ -78,8 +78,12 @@ fn review_words(place: &str) -> String {
          latest round, on no branch and with no remote: `origin/<branch>` is that commit, `origin/<base>` the round's \
          base and `refs/rounds/<n>` the round before. No other seat sees it, and none of the host's own checkouts is \
          here.\n\
-         Mork takes no commit from it. Each new round makes it again in place at its own commit: what you keep under \
-         `.git/mork/` stays, and so do the files that Git ignores, an earlier round's build output among them. Every \
+         Mork takes no commit from it, only the folders of findings under `.git/mork/findings/`: your own go out with \
+         your verdict, and the ones under `existing/` are put there as a turn starts. What an earlier round left under \
+         `new/` goes out with your next verdict too: delete what no longer holds. A script in another seat's \
+         finding runs in your container, with all that this container can read and reach: read it before you run it.\n\
+         Each new round makes the clone again in place at its own commit: what you keep under `.git/mork/` stays, but \
+         for `existing/`, and so do the files that Git ignores, an earlier round's build output among them. Every \
          other file, commit, branch and setting of yours in it goes, so stop a script that writes there before your \
          turn ends. When the review ends, or Docker loses the container, all of it goes, `.git/mork/handoff/` too.\n"
     )

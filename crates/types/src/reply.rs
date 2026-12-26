@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 14;
 
 /// What a seat does (3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -250,6 +250,10 @@ pub struct Reply {
     pub hand: Hand,
     pub messages: Vec<ReplyMessage>,
     pub findings: Vec<Finding>,
+    /// The foreman's of a container card's review, with `review-fail`: the findings its verdict accepts, each by its
+    /// number or, for a folder of its own with none yet, as `new/<name>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accepted: Vec<String>,
     pub risks: Vec<Risk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<crate::choice::Rating>,
@@ -288,9 +292,19 @@ fn nullable(of: Value) -> Value {
     json!({"anyOf": [of, {"type": "null"}]})
 }
 
+/// What a seat's reply schema depends on, beside its role: none of it changes in a session.
+#[derive(Debug, Clone, Copy)]
+pub struct Offered {
+    pub child: bool,
+    pub cli: Cli,
+    pub with_mork: bool,
+    /// Its verdicts name the findings they accept.
+    pub accepts: bool,
+}
+
 /// The reply schema of a seat (3.5), the same for its whole session so a resumed turn keeps its CLI's prompt cache
 /// (fac-872): all its role's outcomes, a child's fewer fields, and `mork_feedback` only when `with_mork`.
-pub fn schema_for(role: Role, child: bool, cli: Cli, with_mork: bool) -> Value {
+pub fn schema_for(role: Role, Offered { child, cli, with_mork, accepts }: Offered) -> Value {
     let outcomes: Vec<&str> = role.outcomes().iter().map(|o| o.as_str()).collect();
     let kinds: Vec<&str> = Intent::ALL.iter().map(|k| k.as_str()).collect();
     let mut message = object(json!({
@@ -323,6 +337,9 @@ pub fn schema_for(role: Role, child: bool, cli: Cli, with_mork: bool) -> Value {
     }
     if role == Role::Foreman && !child {
         fields["fix_difficulty"] = nullable(string());
+    }
+    if accepts {
+        fields["accepted"] = array_of(string());
     }
     object(fields)
 }

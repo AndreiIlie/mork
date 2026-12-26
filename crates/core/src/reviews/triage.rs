@@ -340,6 +340,7 @@ fn send_chosen(
         }
         return;
     }
+    super::registry::give(p, &pending.review);
     let text = request_text(p, &c, pending, chosen, declined, by);
     if pending.from_verification {
         crate::queue::members::send_return_request(p, &c, pending.tip.clone(), &text, ctx);
@@ -384,7 +385,7 @@ fn findings_block(
     let rc = p.card(&pending.review);
     let moved = super::verdict::moved_on(pending.head.as_ref().or(Some(&pending.commit)), c);
     let triaged = by.map_or(String::new(), |from| format!(" Triaged by {}.", actor(from, &pending.ask)));
-    // A container card's findings hold their proofs in their own text.
+    // A container card's findings have their proofs in folders by their number.
     let marks =
         if rc.as_ref().is_some_and(crate::container::rounds::reviews) { "" } else { " (`<i>-` for its proofs)" };
     let mut head = format!(

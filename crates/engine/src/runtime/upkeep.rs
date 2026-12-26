@@ -167,7 +167,8 @@ impl ArtifactUsers {
             let card = CardId::new(path.file_name()?.to_str()?);
             (places::ended(state, card.as_str()) && !self.job_cards.contains(&card)).then_some(card)
         };
-        for path in files::child_dirs(&home.work()).into_iter().flatten() {
+        let kept = [home.work(), home.findings()];
+        for path in kept.iter().flat_map(|root| files::child_dirs(root).unwrap_or_default()) {
             if eligible(&path).is_some() {
                 let _ = std::fs::remove_dir_all(path);
             }

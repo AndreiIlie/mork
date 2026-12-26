@@ -87,13 +87,17 @@ impl Engine {
         Ok((argv, Live::Claude { session: session.clone() }, Some(session)))
     }
 
+    pub(super) fn reply_schema(&self, a: &Agent, cli: Cli) -> Value {
+        mork_core::agents::reply::schema_of(&self.state, a, cli, self.ctx.config.mork.project.is_some())
+    }
+
     /// The job of such a turn, and the session it is given.
     pub(super) fn boxed_turn(&self, plan: &TurnPlan, turn: BoxedTurn<'_>) -> Result<(Job, Option<String>), String> {
         let a = &plan.agent;
         let seat = &self.seat_of(&a.key)?;
         let now = clock::now_ms();
         let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
-        let schema = mork_core::agents::reply::schema_of(a, seat.cli, self.ctx.config.mork.project.is_some());
+        let schema = self.reply_schema(a, seat.cli);
         let (argv, live, session) = self.boxed_cli(plan, &turn, &schema)?;
         let places = WallPlaces::default();
         let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, turn.cwd, &places, turn.env, None, now);
@@ -129,7 +133,7 @@ impl Engine {
                 self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Stopped });
                 return;
             }
-            self.ask_end(id, dir);
+            self.ask_end(id, dir, "");
         }
         self.end_leftovers(dir, &WallMode::None, id);
         self.log(&format!("{id}: its client ended before its turn did; starting another"));
@@ -144,8 +148,9 @@ impl Engine {
         (live.spawned, live.ended) = (clock::instant(), false);
     }
 
-    pub(super) fn ask_end(&self, id: &JobId, dir: &JobDir) {
-        if let Err(e) = files::write_whole(&dir.end(), b"") {
+    /// Writes the turn's `end` file, with why.
+    pub(super) fn ask_end(&self, id: &JobId, dir: &JobDir, why: &str) {
+        if let Err(e) = files::write_whole(&dir.end(), why.as_bytes()) {
             self.log(&format!("{id}: its stop couldn't be written: {e}"));
         }
     }
@@ -156,7 +161,7 @@ impl Engine {
         if claim.is_none() && !dir.turn_file().exists() {
             return false;
         }
-        self.ask_end(id, dir);
+        self.ask_end(id, dir, "");
         if let Some(c) = claim.filter(|c| dir.lock_held() && procs::start_time(c.pid) == Some(c.start_time)) {
             let _ = mork_sys::kill(c.pid, procs::libc_sig::TERM);
         }

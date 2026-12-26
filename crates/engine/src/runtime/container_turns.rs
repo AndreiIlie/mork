@@ -12,6 +12,7 @@ use mork_types::container::{Container, Phase};
 use mork_types::job::{ExitRecord, InContainer, Live};
 use mork_types::mini::{Ask, Recorded, Run};
 use mork_types::reply::Role;
+use mork_types::review::registry::Handed;
 use mork_types::state::Job;
 
 use super::Engine;
@@ -50,6 +51,9 @@ impl Engine {
             let left = container_files::renew(&folder, self.ctx.skills.as_deref(), inputs.as_deref())
                 .map_err(|e| format!("its container couldn't be handed its skills and inputs: {e}"))?;
             job.stdin.push_str(&container_files::left_line(&left));
+            if let Some(list) = self.findings_list(a)? {
+                job.io_files.insert(Handed::FILE.to_owned(), list);
+            }
         }
         let codex = matches!(job.spec.live, Some(Live::Codex { .. }));
         let cli = if codex { Cli::Codex } else { Cli::Claude };
@@ -81,7 +85,7 @@ impl Engine {
     pub(super) fn ask_run(&self, id: &JobId) {
         let (Some(c), Some(job)) = (self.container_of(id), self.state.jobs.get(id)) else { return };
         let Some(within) = &job.spec.container else { return };
-        if let Err(e) = self.hand_work(id) {
+        if let Err(e) = self.hand_work(id).and_then(|()| self.hand_findings(id)) {
             return self.log(&format!("{id}: its container couldn't be handed what it needs: {e}"));
         }
         let run = Run {
@@ -151,7 +155,7 @@ impl Engine {
 
     // Asks the turn to end; true when it is settled at once, as nothing of it began or ever will.
     fn end_container_turn(&mut self, id: &JobId, dir: &JobDir) -> bool {
-        self.ask_end(id, dir);
+        self.ask_end(id, dir, "");
         // INVARIANT: in this order. Whoever takes the lock from here on finds `end` before it makes a process.
         let began = !dir.end().exists() || dir.lock_held() || dir.container_turn().exists();
         if !began && !dir.exit_path().exists() {

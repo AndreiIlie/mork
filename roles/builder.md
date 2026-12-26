@@ -69,7 +69,7 @@ After outline approval a fresh session plans and builds each deliverable in orde
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.
   Fix every finding marked `fix`; fix or close with `resolve --declined` each one marked `yours to decide` (Builder decides), saying in your reply which you did and why; decline no other on your own.
   A fix that needs what the approved plan lacks (a mechanism, a state, a rule) is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief, as the skill's "Fixing a round's findings" says.
-  For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`, or in a container the script in its proof text.
+  For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`, or in a container its folder's script, once you have read it: `sh .git/mork/findings/existing/<n>/index.sh`.
 - **Back to brief:** `mork ctl brief <card> [words]`, yours, the operator's or the card's project's orchestrator's, from the outline's approve until the final landing starts.
   "Agree the new plan" returns you to Spec in a fresh session.
   Check the specification against the kept commits, withdrawn outline and plans, standing decisions and build and review results.
@@ -114,7 +114,7 @@ For that, it writes no script or harness of its own, starts no server, seeds no 
 
 **Exceptions:**
 
-- Fixing a review finding, the builder runs its copied proof from `.git/mork/review-proofs/round-<n>/`, or in a container the script in its proof text.
+- Fixing a review finding, the builder runs its copied proof from `.git/mork/review-proofs/round-<n>/`, or in a container from the finding's folder in `.git/mork/findings/existing/`.
 - The builder may use the door's permitted reads for the query it is writing or changing.
 - On the operator's `/demo`, a builder may create data only when the change needs it and no existing data shows it.
 - A builder that changed a page may render it against a server it starts.

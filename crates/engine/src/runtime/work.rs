@@ -396,7 +396,7 @@ pub(super) fn fresh_dir(dir: &std::path::Path) -> Result<(), String> {
 
 /// A work job's end, as `core` takes it.
 pub(super) fn finished(v: Value) -> JobEnd {
-    JobEnd::Finished { reply: Ok(v), session: SessionSeen::default() }
+    JobEnd::Finished { reply: Ok(v), session: SessionSeen::default(), folders: Vec::new() }
 }
 
 pub(super) fn failed(words: String) -> JobEnd {

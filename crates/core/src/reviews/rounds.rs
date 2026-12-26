@@ -16,7 +16,10 @@ use crate::decide::Ctx;
 use crate::state::State;
 
 // How a round's foreman names the reviewer that raised each finding, which verifies its fix.
-fn tagged(forge: &str) -> String {
+fn tagged(rc: &Card, forge: &str) -> String {
+    if crate::container::rounds::reviews(rc) {
+        return format!(" {}", super::registry::ACCEPT);
+    }
     format!(
         " Begin each finding's summary with the name of the reviewer that raised it (`[reviewer-1] …`), none for your own: that reviewer verifies its fix in a later round. The name never reaches {forge}."
     )
@@ -269,10 +272,10 @@ fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
 const REVIEW_TOPICS: &str = "Use the `review-cards` skill to select topics from the current round's changed files. Always task correctness, reuse kept reviewers for applicable topics, and task every raiser with open findings. Leave other kept reviewers idle. After selecting topics and identifying kept reviewers (never re-rating or replacing kept reviewers), rate every needed new reviewer independently by topic before spawning any of them, then spawn them one at a time in descending numeric difficulty, waiting only for each spawn command to return and never for a review to finish (ties in either order).";
 
 fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
-    let tagged = tagged(forge);
+    let tagged = tagged(rc, forge);
     let hands = if super::gate::entry(rc) { HANDS.to_owned() } else { format!("{HANDS}{NOT_CONVERGING}") };
     format!(
-        "\n\n{REVIEW_TOPICS} For each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first, then what the specification asks, never how the change was built nor another reviewer's conclusion. A reviewer's first pass reads the whole change against the base for its topic.{BLOCKING} End `review-pass`, or `review-fail` with the proven findings, which go back to {id}'s builder.{tagged}{hands} {} {PROOF_RULE} A pass approves this round's listed and carried files at its commit.",
+        "\n\n{REVIEW_TOPICS} For each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first, then what the specification asks, never how the change was built nor another reviewer's conclusion. A reviewer's first pass reads the whole change against the base for its topic.{BLOCKING} End `review-pass`, or `review-fail` with the proven findings, which go back to {id}'s builder.{tagged}{hands} {} A pass approves this round's listed and carried files at its commit.",
         rc.id,
         proofs_kept(rc, id)
     )
@@ -282,11 +285,12 @@ fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
 fn proofs_kept(rc: &Card, id: &CardId) -> String {
     if crate::container::rounds::reviews(rc) {
         return format!(
-            "Each seat of this review works in a clone of its own, and no file leaves one: {id}'s builder and your reviewers get your words alone. So a finding's proof text holds all of its executable proof, the script and what it printed: ask its reviewer for what is missing, and never shorten it."
+            "Each seat of this review works in a clone of its own. A finding's folder is all that leaves one: Mork takes it with its author's verdict, numbers it and puts it in your clone, `.git/mork/findings/existing/<n>/`, <n> its number, as your next turn starts. Run its script there and judge its proof as it stands: {id}'s builder and the reviewer that checks the fix get that same folder. Write a finding of your own under `.git/mork/findings/new/<name>/`. {}",
+            super::registry::WRITE
         );
     }
     format!(
-        "Each executable proof, yours and your reviewers', is saved in your clone under `{0}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{0}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks.",
+        "Each executable proof, yours and your reviewers', is saved in your clone under `{0}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{0}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks. {PROOF_RULE}",
         super::verdict::PROOFS
     )
 }
@@ -471,6 +475,6 @@ fn colleague(card: &Card, forge: &str, landing: &str, bar: ColleagueReview) -> S
     format!(
         "\n\n{what}\n\n{REVIEW_TOPICS} {rules}{BLOCKING} Give each reviewer the colleague review bar with its task.\n\nFor each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first. A reviewer's first pass reads the whole change against its destination. End `review-pass`, or `review-fail` with the proven findings.{}",
         card.id,
-        format_args!("{}{}", tagged(forge), HANDS)
+        format_args!("{}{}", tagged(card, forge), HANDS)
     )
 }

@@ -11,14 +11,15 @@ use std::time::Duration;
 use mork_core::container::Want;
 use mork_core::decide::Event;
 use mork_core::state::Change;
-use mork_types::CardId;
 use mork_types::container::Phase;
 use mork_types::mini::{Ask, Keep, Recorded, Said};
 use mork_types::relay::Request;
 use mork_types::work::ActionFailure;
+use mork_types::{CardId, JobId};
 use serde_json::{Value, json};
 
 use super::act_run::{Call, failed};
+use super::container_findings::Read;
 use super::login_renewal::Renewals;
 use super::{Engine, Input};
 use crate::jobs::docker_attach::rootless;
@@ -45,18 +46,22 @@ struct Link {
     logged: String,
 }
 
-/// The living containers' connections, by name, and the logins their turns run on.
+/// The living containers' connections, by name, the logins their turns run on, and the findings of the turns that ended:
+/// none of a turn while a worker reads them.
 #[derive(Debug, Default)]
 pub struct Links {
     open: BTreeMap<String, Link>,
     pub(super) logins: Renewals,
+    pub(super) findings: BTreeMap<JobId, Option<Read>>,
 }
 
-/// What a connection's thread brings back: words of the Mini-Mork, or the connection's end.
+/// What a container's threads bring back: words of its Mini-Mork, the end of the connection to it, or the findings that a
+/// turn wrote.
 #[derive(Debug)]
 pub enum Heard {
     Said(Said),
     Lost(String),
+    Findings { job: JobId, read: Read },
 }
 
 impl Link {
@@ -197,15 +202,20 @@ impl Engine {
 
     /// A container's connection brought something.
     pub(super) fn container_heard(&mut self, name: String, heard: Heard) {
+        let heard = match heard {
+            Heard::Findings { job, read } => return self.findings_read(job, read),
+            Heard::Said(said) => Ok(said),
+            Heard::Lost(why) => Err(why),
+        };
         let Some(link) = self.links.open.get_mut(&name) else { return };
         let said = match heard {
-            Heard::Said(said) => {
+            Ok(said) => {
                 if !matches!(said, Said::Hello { .. } | Said::Stopped | Said::Away { .. }) {
                     link.asked = false;
                 }
                 said
             }
-            Heard::Lost(why) => {
+            Err(why) => {
                 link.asked = false;
                 if link.waiting.is_none_or(|since| clock::elapsed(since) < UNREACHED) {
                     if link.logged != why {
