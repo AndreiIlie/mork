@@ -575,8 +575,9 @@ def landing(fixed, own):
         seen = f'test "$(wc -l < two.txt)" = 2 && mork ctl resolve {REVIEW} {own}'
         tell(FOREMAN, "pass", outcome="review-pass", run=in_clone([seen]))
         wait("the landing", lambda: card()["stage"] == "done")
-        wrong = [r for r in log(FOREMAN, "ran", "pass") if r["code"]]
-        return not wrong, wrong
+        # The landing can remove the foreman's container and its log before we see the card is done.
+        resolved = [r for r in results("review.resolved") if r["from"] == FOREMAN and not r["declined"]]
+        return [r["n"] for r in resolved] == [own], resolved
 
     cleaned("the landing", passes)
     held = wait("the refused backup", lambda: [a for a in entities("ask") if a["open"] and a["kind"] == "held"])
