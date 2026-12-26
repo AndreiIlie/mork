@@ -30,8 +30,15 @@ pub enum Purpose {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         writer: Option<JobId>,
     },
-    /// A container seat's own clone, made at `at`; once it has one, `at` brought into it beside its files.
-    SeatClone { card: CardId, agent: AgentKey, at: Sha },
+    /// A container seat's own clone, made at `at`; once it has one, `at` brought into it beside its files. A review
+    /// seat's is made again at `at`, the commit of its `round`.
+    SeatClone {
+        card: CardId,
+        agent: AgentKey,
+        at: Sha,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        round: Option<u32>,
+    },
     /// The checkout of a container card's builder read when an approved plan opens it: unchanged, or put back first.
     Opening { card: CardId },
     /// The checks gate on a head (4.7).

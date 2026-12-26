@@ -337,7 +337,8 @@ fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job, lost: Option<&str>) -> Sett
         let text = match lost {
             Some(what) => {
                 p.journal("turn.lost", Some(place.as_str()), json!({"job": job.id.as_str(), "what": what}));
-                format!("{}'s turn was lost: {what}. Nothing more runs until `resume --agent {}`.", a.key, a.key)
+                let new = crate::container::anew(p, a);
+                format!("{}'s turn was lost: {what}. Nothing more runs until `resume --agent {}`.{new}", a.key, a.key)
             }
             None if a.cuts < 2 => format!("{}'s turn was cut; nothing more runs until it is resumed.", a.key),
             None => format!("{}'s turn was cut twice in a row; nothing more runs until it is resumed.", a.key),

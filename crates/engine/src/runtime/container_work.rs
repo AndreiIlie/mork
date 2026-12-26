@@ -16,17 +16,18 @@ use serde_json::{Value, json};
 
 use super::queue_work::Judge;
 use super::work::{Plan, done, failed, finished, plan};
-use super::work_plan::Worktree;
+use super::work_plan::{UNMERGED, Worktree};
 use super::{Engine, Input};
 use crate::git::{import, mirror};
+use crate::jobs::container_clone::{Beside, Fresh};
 use crate::jobs::container_work::{
-    Fresh, Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
+    Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
 };
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::Folder;
 use crate::jobs::runner::FinalChecks;
-use crate::jobs::work::{BundleIn, Order as RunOrder};
+use crate::jobs::work::{BundleIn, Order as RunOrder, REBASED};
 
 // The largest pack of a removed container's unfinished work.
 const KEPT_MOST: u64 = 1 << 30;
@@ -80,7 +81,12 @@ impl Engine {
         // Only the words of failed checks are masked by them.
         let checks = matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { .. });
         let secrets = if checks { self.settings_secrets() } else { Default::default() };
-        let by = Judge { job: job.id.to_string(), image, secrets };
+        // A finding the operator resolved is no longer to be raised by the round (fac-298).
+        let resolved = match purpose {
+            Purpose::SeatClone { card, round: Some(_), .. } => self.operator_resolved(card),
+            _ => Vec::new(),
+        };
+        let by = Judge { job: job.id.to_string(), image, secrets, resolved };
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
@@ -209,6 +215,10 @@ impl Worktree {
                 });
                 Ok(finished(json!({"fork": fork.transpose()?.unwrap_or_else(|| at.to_string())})))
             }
+            Purpose::SeatClone { round: Some(_), .. } => {
+                let seen = super::work_end::read_report(io, REBASED).unwrap_or(status["rebased"].clone());
+                Ok(finished(json!({"resolved": by.resolved, "rebased": seen})))
+            }
             Purpose::SeatClone { .. } => Ok(done()),
             Purpose::Install { .. } => status["changed"].as_str().map_or(Ok(done()), |words| Err(words.to_owned())),
             Purpose::Check { .. } | Purpose::TrainRun { .. } => self.ran_in_container(purpose, &status, io, by),
@@ -233,6 +243,9 @@ impl Worktree {
         let mut from = Bundles { of: self, pl: &mut pl, exports };
         let work = match purpose {
             Purpose::Clone { at, branch, .. } => Work::Clone(self.fresh(&mut from, at, Some(branch))?),
+            Purpose::SeatClone { at, round: Some(n), .. } => {
+                Work::Clone(self.round_clone(&mut from, at, *n, within.stands.is_some())?)
+            }
             Purpose::SeatClone { agent, at, .. } => self.seat_clone(&mut from, within, agent, at)?,
             Purpose::Opening { .. } => {
                 Work::Read(Reading { past: None, fork_in: None, base_in: None, local_base: None })
@@ -312,7 +325,30 @@ impl Worktree {
         let start = from.add("start", at, remote(of))?;
         let base = tip.map(|t| from.add("base", t, remote(&self.project.base))).transpose()?;
         let (branch, local_base) = (branch.map(str::to_owned), self.local_base());
-        Ok(Fresh { start, branch, base, local_base, author: self.author.clone() })
+        Ok(Fresh { start, branch, base, local_base, author: self.author.clone(), round: None })
+    }
+
+    // A review seat's clone for round `n` at `at`, with the round's base and the round before beside it.
+    fn round_clone(&self, from: &mut Bundles<'_>, at: &Sha, n: u32, again: bool) -> Result<Fresh, String> {
+        let round = self.card.review.as_deref().and_then(|r| r.rounds.iter().find(|r| r.n == n));
+        let round = round.ok_or("the review no longer has that round")?;
+        let branch = self.card.branch.as_deref().ok_or("the card has no branch")?;
+        let start = from.add("start", at, format!("refs/remotes/origin/{branch}"))?;
+        let mut held = Beside { again, ..Beside::default() };
+        from.beside(&mut held, at, ("base", &round.base), format!("refs/remotes/origin/{}", self.project.base))?;
+        let before = self.previous_round(round)?;
+        if let Some((commit, into)) = &before.at {
+            from.beside(&mut held, at, ("previous", commit), into.clone())?;
+        }
+        for (what, commit, into) in &before.extra {
+            from.beside(&mut held, at, (what, commit), (*into).to_owned())?;
+            held.passing.push((*into).to_owned());
+        }
+        if before.unmerged {
+            from.pl.files.insert(REBASED.into(), UNMERGED.into());
+        }
+        held.rebase_previous = before.rebase;
+        Ok(Fresh { start, branch: None, base: None, local_base: None, author: self.author.clone(), round: Some(held) })
     }
 }
 
@@ -327,5 +363,22 @@ impl Bundles<'_> {
     fn add(&mut self, what: &str, commit: &Sha, into: String) -> Result<BundleIn, String> {
         let b = self.of.bundle_in(self.pl, self.exports, what, commit, into)?;
         Ok(BundleIn { bundle: format!("{what}.bundle"), ..b })
+    }
+
+    // A commit beside `at`: a ref alone where `at` holds it, else a bundle too.
+    fn beside(
+        &mut self,
+        held: &mut Beside,
+        at: &Sha,
+        (what, commit): (&str, &Sha),
+        into: String,
+    ) -> Result<(), String> {
+        let m = mirror::ensure(&self.of.home, &self.of.card.project)?;
+        if mirror::is_ancestor(&self.of.home, &m, commit.as_str(), at.as_str()) {
+            held.refs.push((into, commit.to_string()));
+        } else {
+            held.ins.push(self.add(what, commit, into)?);
+        }
+        Ok(())
     }
 }

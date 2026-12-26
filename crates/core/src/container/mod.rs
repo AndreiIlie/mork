@@ -1,6 +1,8 @@
 //! The Docker containers of a card's seats: which cards may start in such a project, which seat waits for its container,
 //! and what its Mini-Mork's words change.
 
+use std::collections::BTreeMap;
+
 use mork_types::card::Card;
 use mork_types::config::Cli;
 use mork_types::container::{Container, Phase};
@@ -18,10 +20,11 @@ use crate::state::{Change, State};
 
 pub mod clones;
 mod keep;
+pub mod rounds;
 pub mod runs;
 mod words;
 
-pub(crate) use keep::{held, removed, resumed, retire, settled, started};
+pub(crate) use keep::{anew, held, removed, resumed, retire, settled, started};
 use keep::{hold, on_failed};
 pub use words::NO_SLOT;
 pub(crate) use words::section;
@@ -140,9 +143,9 @@ pub fn wants(state: &State, ctx: Ctx<'_>) -> Vec<Want> {
         None => Some(Want::Name(a.key.clone())),
         Some(c) => (c.phase != Phase::Gone).then(|| Want::Ready(c.name.clone())),
     };
-    let mut seats: Vec<&Agent> = turns::wanted(state, ctx).collect();
-    seats.extend(clones::owed_seats(state).filter(|a| !seats.iter().any(|s| s.key == a.key)).collect::<Vec<_>>());
-    seats.into_iter().filter(|a| down(state, a)).filter_map(next).collect()
+    let seats = turns::wanted(state, ctx).chain(clones::owed_seats(state)).chain(rounds::asking(state));
+    let seats: BTreeMap<&AgentKey, &Agent> = seats.map(|a| (&a.key, a)).collect();
+    seats.into_values().filter(|a| down(state, a)).filter_map(next).collect()
 }
 
 fn put(p: &mut Poster<'_>, c: Container) {
@@ -188,6 +191,7 @@ pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String
                 restarted: false,
                 stands: None,
                 given: None,
+                round: None,
             };
             put(&mut p, c);
         }

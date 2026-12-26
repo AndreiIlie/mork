@@ -221,10 +221,10 @@ Mork never pulls one.
 A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
-Report cards, and full cards up to their review.
-A full card is planned and built in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
-No review of it runs yet: once its checks and suite have passed, a red ask says so, and the card waits.
-`resume` of the card says so again, and `close` ends it.
+Report cards, and full cards with the reviews of their branches.
+A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
+Its review's foreman and reviewers have containers of their own.
+On the host Git alone works for it, in Mork's own repository and at the landing.
 A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, in Mork's own project, and for a visual card or one whose last run was visual.
 It is refused too when the project's `checks.folder` is neither its `repo` nor a folder in it, or when `checks.command` names one of them by its path in `mork.toml`: no container has those folders, so move the checks into the project or its image and set `checks.folder` to the project's `repo`.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
@@ -297,7 +297,7 @@ It lives on through a reload, and Mork starts another when it ends.
 Everything of a container on the host is in `containers/<name>/` under Mork home.
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
 One that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
-The new one is empty for a report card's seat, and has a new clone for a full card's.
+The new one is empty for a report card's seat, and has a new clone for a full card's or its review's.
 A changed `image` counts for containers made after it.
 
 **A full card's clones.**
@@ -309,6 +309,17 @@ Commits are made under the project's configured author.
 A newer base comes into the builder's clone as `origin/<base>`, and a newer commit of the builder's into the others' as `origin/<branch>`.
 No file or branch of a seat's own is moved, and the seat's prompt names the newer commit.
 
+**Its review's clones.**
+Each review seat has a clone of its own at the round's commit, on a detached head and with no remote.
+`origin/<branch>` is that commit, `origin/<base>` the round's base, `refs/rounds/<n>` the round before, and `refs/rounds/<n>-on-base` that round as it would be on a base that moved since.
+The foreman's is made when a round opens, and the round is asked once it is there.
+A reviewer's is made when its next turn is due.
+A later round makes the same clone again in place: `.git/mork/` and the files that Git ignores stay, and every other file, commit, branch, hook and setting of the seat's goes.
+When files can't be cleaned away, or a script writes new ones meanwhile, a red ask names them and holds the seat until `resume`.
+Mork takes nothing from such a clone: no commit, no proof file, and nothing when its container goes.
+A finding's proof goes to the builder as its text, with the script and its output in it.
+Mork installs nothing there either: the seat's prompt names the project's install, checks and test commands.
+
 Mork's own work on a clone runs in its container, never on the host: `mork container-work`, started like a turn, with no login and no input.
 Such work and the seat's turns take turns, one at a time in each container.
 After each turn of the builder's that may write, Mork reads the clone's status and takes its new commits as a bundle.
@@ -319,7 +330,7 @@ Otherwise nothing there moves, and a red ask or a held action says why.
 At the plan's approval the builder's checkout must be where Mork left it, with a clean tree.
 If it isn't, the builder is asked to save its work as patches in `.git/mork/handoff/` and put the checkout back, and the request to build follows once Mork has read it so.
 
-Before each turn a full card's seat is handed two read-only folders beside its login.
+Before each turn a seat of a full card or its review is handed two read-only folders beside its login, a reviewer the first alone.
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Links and special files aren't copied, and the prompt names what was left out.
@@ -336,6 +347,7 @@ After the last `built` the checks run on the commit Mork took, then the install 
 They wait for the builder's running turn, and its turns wait for them.
 Mork reads HEAD and `git status` before and after each run.
 A commit that moved, or a path that isn't clean, new files included, voids the result, and the card goes back to its builder with the paths named: the project must ignore what its tools write.
+Its review's round, which starts beside the suite once the checks have passed, goes on then.
 
 Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
 The checks stand only while all three stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
@@ -433,7 +445,7 @@ It is asked up to three times, 5 seconds apart; another account ends the turn at
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
-Its CLI starts there in the image's own working folder, or in the clone for a full card's seat, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
+Its CLI starts there in the image's own working folder, or in the clone for a seat of a full card or its review, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
 Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts the CLI, gives it its task once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
 A lost link, Mini-Mork or engine loses nothing: another goes on from what those files hold, and the CLI is never given a task or a message twice.
@@ -450,6 +462,7 @@ A reply recorded whole still counts.
 A turn whose end nobody recorded is lost, as when its container stopped or was removed in the middle: that raises a red ask at once, and nothing more of the seat runs until `resume`, whatever message reaches it.
 The ask closes at that `resume`.
 In a new container the seat begins a new session.
+A review's seat gets a clone at the latest round's commit, and what the old one kept in `.git/mork/` is gone.
 A full card's builder gets a clone at the last commit Mork took, and is told that what it did since then went with the old container.
 Once its last `built` was taken it is told nothing, and Mork runs again what was lost.
 

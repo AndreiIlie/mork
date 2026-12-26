@@ -13,6 +13,7 @@ use mork_types::work::{Cloned, Purpose};
 use mork_types::{CardId, Sha};
 use serde_json::json;
 
+use crate::container::rounds;
 use crate::decide::{Ctx, Intent};
 use crate::post::Poster;
 use crate::state::State;
@@ -339,6 +340,7 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
         subject.id
     );
     c.stage = Stage::Review;
+    c.contained = subject.contained;
     c.branch = Some(branch);
     c.base_tip = Some(base.clone());
     c.first_seq = p.state.next_seq;
@@ -394,8 +396,11 @@ fn removes_clone(a: &mork_types::action::Action, id: &CardId) -> bool {
 }
 
 // The round's clone, made fresh at its commit; while one is being made or installed, its end
-// makes the next.
+// makes the next. A container card's review has one in each seat's container, owed by its rounds.
 fn clone_round(p: &mut Poster<'_>, rc: &Card, at: &Sha) {
+    if rounds::reviews(rc) {
+        return rounds::opened(p, rc);
+    }
     let id = rc.id.clone();
     let mine = |x: &Purpose| makes_clone(x, &id);
     let running = p

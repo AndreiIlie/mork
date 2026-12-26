@@ -26,6 +26,7 @@ Its run is the project's install and its steps, the commit and its tracked files
 
 **A full card whose seats run in containers** is checked and tested in its builder's container and clone instead, on the commit Mork took there, with the builder's turns held meanwhile.
 A commit that moved, or a path that isn't clean, new files included, voids the run and comes back to the builder with the paths named: stop the script that wrote there, and commit, remove or ignore what it left.
+Its review's seats run in containers too, each with a clone of its own at that commit.
 A moved base is never merged into it by the engine, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
 
 **The merge queue.**
@@ -95,6 +96,7 @@ When fixing a finding, a Fix finding included, would add a mechanism, a state or
 When fixing the round's findings would need such additions in several places, or rework rules the plan agreed, stop fixing them one at a time: send the card back to brief (`mork ctl brief <card> --words '<why>'`) and redraft those rules as one plan.
 A review card's finding, or a PR's, names the problem and its proof, no fix.
 The failed round's own executable proofs are copied into the card's clone at `.git/mork/review-proofs/round-<n>/`, a file whose name starts with `<i>-` proving finding <i> of that round, and the request says whether they were copied, none were saved, or the copy failed and why.
+A review in containers has no such copy: the script is in the finding's proof text, so save it under `.git/mork/` in your clone.
 A proof is written to fail on the bug and pass once fixed: run it from the clone's root against the fix, repointing a path in it that names the review clone, and prove the fix with the tests that cover it.
 Before ending `built` on a review round's findings, read every caller of the code each fix changed, and check the fix breaks none of them.
 Search the repository for its siblings, the same pattern, rule or wording in code, manuals, roles, skills and prompt strings, and fix the same defect wherever it recurs.

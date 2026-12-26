@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Read as _, Seek, SeekFrom, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::container_clone::{Fresh, clone};
 use super::sandbox_work::{KEEP, KEEP_AS};
 use super::work::{BundleIn, WorkError, dirty_paths, fetch_forward, fetch_in, git, git_no_hooks, io_err, local_base};
 use crate::files;
@@ -29,8 +29,6 @@ pub const LOG: &str = "suite.out";
 pub const LOG_MOST: u64 = 64 << 20;
 /// In a clone: no turn has run in it yet, so its files are still Mork's to put back.
 pub const UNUSED: &str = ".git/mork/unused";
-// In a clone's `.git`: Mork made it. A clone is ordered only while its seat never used one, so such a one is made again.
-const MADE: &str = "mork/clone";
 // How often a clone may move under its reader before the reader gives up.
 const MOVES: usize = 5;
 // The most paths a status names: the rest are only counted.
@@ -58,18 +56,6 @@ pub enum Work {
     Install(Install),
     /// The checks or the suite on one commit, as the merge queue runs them on the host.
     Run(super::work::Order),
-}
-
-/// A clone made in the project's folder of the image, whose ignored files stay.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Fresh {
-    pub start: BundleIn,
-    /// The branch it stands on, or none for a detached head.
-    pub branch: Option<String>,
-    pub base: Option<BundleIn>,
-    pub local_base: Option<String>,
-    /// The name and email address its commits are made under.
-    pub author: (String, String),
 }
 
 /// The install's command, and the branch and the commit that a clone no turn has run in is put back to first.
@@ -132,7 +118,7 @@ fn done(job: &str) -> Result<i32, WorkError> {
     std::fs::create_dir_all(&scratch.0).map_err(io_err(scratch.0.display().to_string()))?;
     let handed = |b: &BundleIn| BundleIn { bundle: handed.join(&b.bundle).display().to_string(), ..b.clone() };
     let outcome = match &order.work {
-        Work::Clone(f) => (clone(dir, f, &handed)?, Vec::new()),
+        Work::Clone(f) => (clone(dir, f, &handed, &scratch.0)?, Vec::new()),
         Work::Give(ins) => {
             ins.iter().try_for_each(|b| fetch_in(dir, &handed(b)))?;
             (json!({}), Vec::new())
@@ -171,80 +157,8 @@ fn sent((status, files): Outcome) -> Result<(), WorkError> {
     send().map_err(io_err("the result"))
 }
 
-fn runs(program: &str) -> bool {
-    let quiet = Command::new(program).arg("--version").stdin(Stdio::null()).output();
-    !matches!(quiet, Err(e) if e.kind() == io::ErrorKind::NotFound)
-}
-
-fn refused<T>(why: impl Into<String>) -> Result<T, WorkError> {
+pub(super) fn refused<T>(why: impl Into<String>) -> Result<T, WorkError> {
     Err(WorkError::Order(why.into()))
-}
-
-// The folder is the image's, with its dependencies: only a user who owns it can have a clone there.
-fn usable(dir: &Path) -> Result<(), WorkError> {
-    for program in ["git", "tar"] {
-        if !runs(program) {
-            return refused(format!("the image has no `{program}`, which a clone in the container needs"));
-        }
-    }
-    let shown = dir.display();
-    if !dir.exists() && std::fs::create_dir_all(dir).is_err() {
-        return refused(format!("the image has no folder {shown}, and its user can't make it"));
-    }
-    let owner = |p: &Path| std::fs::metadata(p).map(|m| m.uid()).map_err(io_err(p.display().to_string()));
-    if owner(dir)? != owner(Path::new("/proc/self"))? {
-        return refused(format!("{shown} doesn't belong to the image's user, who can't write a clone there"));
-    }
-    Ok(())
-}
-
-// A clone cut short, or one whose end was never heard of, goes with the files it checked out.
-fn cleared(dir: &Path) -> Result<(), WorkError> {
-    let git_dir = dir.join(".git");
-    if std::fs::symlink_metadata(&git_dir).is_err() {
-        return Ok(());
-    }
-    if !git_dir.join(MADE).exists() {
-        return refused(format!("the image brings a repository of its own at {}: build it without one", dir.display()));
-    }
-    for path in git(dir, &["ls-files", "-z"]).unwrap_or_default().split('\0').filter(|p| !p.is_empty()) {
-        let _ = std::fs::remove_file(dir.join(path));
-    }
-    std::fs::remove_dir_all(&git_dir).map_err(io_err(git_dir.display().to_string()))
-}
-
-fn clone(dir: &Path, f: &Fresh, handed: &impl Fn(&BundleIn) -> BundleIn) -> Result<Value, WorkError> {
-    usable(dir)?;
-    cleared(dir)?;
-    // The image's own templates could bring hooks.
-    git(dir, &["init", "-q", "--template="])?;
-    let made = dir.join(".git").join(MADE);
-    let handoff = dir.join(".git/mork/handoff");
-    let mark = || std::fs::create_dir_all(&handoff).and_then(|()| std::fs::write(dir.join(UNUSED), b""));
-    mark().and_then(|()| std::fs::write(&made, b"")).map_err(io_err("the new clone"))?;
-    git(dir, &["config", "user.name", &f.author.0])?;
-    git(dir, &["config", "user.email", &f.author.1])?;
-    for b in f.base.iter().chain([&f.start]) {
-        fetch_in(dir, &handed(b))?;
-    }
-    // The index first: a clone cut short then knows every file it may have written.
-    git_no_hooks(dir, &["read-tree", &f.start.into])?;
-    let place: Vec<&str> = f.branch.as_deref().map_or(vec!["--detach"], |b| vec!["--no-track", "-B", b]);
-    let argv: Vec<&str> = ["checkout", "-q", "-f"].into_iter().chain(place).chain([f.start.into.as_str()]).collect();
-    git_no_hooks(dir, &argv)?;
-    local_base(dir, f.local_base.as_deref(), f.branch.as_deref().unwrap_or_default())?;
-    let left = dirty_paths(&git_no_hooks(dir, &["status", "--porcelain=v1", "-z", "--untracked-files=all"])?);
-    if !left.is_empty() {
-        let named: Vec<&str> = left.iter().take(10).map(String::as_str).collect();
-        return refused(format!(
-            "the image has files in {} that the commit neither tracks nor ignores ({} in all): {}. Build the image \
-             without them, or have the project ignore them, then start the card again",
-            dir.display(),
-            left.len(),
-            named.join(", ")
-        ));
-    }
-    Ok(json!({}))
 }
 
 type Found = (String, Option<String>, Vec<String>);

@@ -9,6 +9,7 @@ use mork_types::review::{Proofs, Raised, Round, Verdict};
 use mork_types::state::Job;
 use serde_json::json;
 
+use crate::container::rounds;
 use crate::decide::{Ctx, Intent};
 use crate::messages::places::Who;
 use crate::post::Poster;
@@ -23,6 +24,9 @@ pub fn proofs_round(round: u32) -> String {
 
 /// What an executable proof is, told to every seat that writes or reruns one (fac-276).
 pub const PROOF_RULE: &str = "An executable proof checks the correct behaviour, so it fails on the buggy commit and passes once the finding is fixed: the same file then verifies the fix, rerun in a later round. It reaches the code through its working folder, never an absolute path to a clone, which a later round replaces. Each round's proofs stay in its own `.git/mork/proofs/round-<n>/` folder through the rounds.";
+
+// What the builder of a container card is told of a failed round's proofs.
+const TEXT_PROOFS: &str = "Its reviewers work in containers of their own, and no file leaves those: each finding's proof text above holds what proves it. Where that is a script, save it under `.git/mork/` in your clone and run it from your clone's root against your fix: it was written to fail on the bug and pass once fixed.";
 
 /// Where a failed round's proofs are copied in the clone of the card that fixes it.
 pub fn proofs_copy(round: u32) -> String {
@@ -77,8 +81,10 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
         return premature(p, &rc, open);
     }
     let raised = if passed { RaisedVerdict::default() } else { raise(&mut rc, open.n, &r.findings) };
-    // A failed round's report waits for its proofs' copy to end, and so does the round asked while it ran (fac-377).
     let fixer = (!passed).then(|| fixer_of(p, &rc)).flatten();
+    // A failed round's report waits for its proofs' copy to end, and so does the round asked while it ran (fac-377).
+    // No file leaves a review container, so that report waits for nothing.
+    let copies = fixer.clone().filter(|_| !rounds::reviews(&rc));
     let said =
         if raised.findings.is_empty() { format!("{}\n\n{}", r.hand.headline, r.hand.message) } else { String::new() };
     let Some(review) = rc.review.as_deref_mut() else { return };
@@ -87,20 +93,22 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
         let pending = raised.pending_positions();
         round.verdict = Some(if passed { Verdict::Passed } else { Verdict::Failed });
         round.named = raised.named;
-        round.proofs = fixer.as_ref().map(|_| Proofs::Pending { said: said.clone(), named: pending });
+        round.proofs = copies.as_ref().map(|_| Proofs::Pending { said: said.clone(), named: pending });
     }
     if passed {
         review.approved.extend(open.contents());
     }
-    let next = if fixer.is_some() { None } else { review.next.take() };
+    let next = if copies.is_some() { None } else { review.next.take() };
     rc.findings = raised.findings.clone();
     let id = rc.id.clone();
     p.put_card(rc.clone());
     let data =
         json!({"named": kept, "n": open.n, "commit": open.commit, "passed": passed, "findings": raised.findings.len()});
     p.journal("review.verdict", Some(id.as_str()), data);
-    if let Some(card) = fixer {
-        rate_fix(p, &card, r);
+    if let Some(card) = &fixer {
+        rate_fix(p, card, r);
+    }
+    if let Some(card) = copies {
         return p.intent(Intent::CopyProofs { review: id, card, round: open.n });
     }
     let Some(card) = super::gate::subject(p, &rc).filter(|c| c.stage.is_live()) else { return };
@@ -326,7 +334,10 @@ fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
 }
 
 /// The fix request's line saying what became of round `round`'s own proofs, copied into the fixer's clone.
-pub fn proofs(round: &Round) -> String {
+pub fn proofs(rc: &Card, round: &Round) -> String {
+    if rounds::reviews(rc) {
+        return format!("\n\n{TEXT_PROOFS}");
+    }
     let to = proofs_copy(round.n);
     let how = match &round.proofs {
         Some(Proofs::Copied { files }) => format!(
@@ -374,8 +385,11 @@ pub(crate) fn under_way(rc: &Card) -> String {
             format!("\n## The round under way\n\nRound {} has a verdict awaiting the PR head comparison.\n", o.n)
         }
         Some(o) => format!(
-            "\n## The round under way\n\nRound {}: commit `{}` against base `{}`, the card's clone at it. A verdict counts for it alone.\n",
-            o.n, o.commit, o.base
+            "\n## The round under way\n\nRound {}: commit `{}` against base `{}`, {} clone at it. A verdict counts for it alone.\n",
+            o.n,
+            o.commit,
+            o.base,
+            if rounds::reviews(rc) { "your" } else { "the card's" }
         ),
         None => "\n## The round under way\n\nNone: no round waits for a verdict now.\n".to_owned(),
     }
@@ -438,7 +452,8 @@ fn back(p: &mut Poster<'_>, c: Card, rc: &Card, round: &Round, (said, positions)
     }
     let id = c.id.clone();
     let findings = format!("It failed with no findings: {said}");
-    let proofs = proofs(round);
+    // A container card's proofs are in its findings' text alone.
+    let proofs = if rounds::reviews(rc) { String::new() } else { proofs(rc, round) };
     let moved = moved_on(Some(round.head.as_ref().unwrap_or(&round.commit)), &c);
     let text = format!(
         "Review round {} of {id} failed, on commit {}.{moved} {findings}{proofs}",

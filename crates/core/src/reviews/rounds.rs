@@ -272,8 +272,21 @@ fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
     let tagged = tagged(forge);
     let hands = if super::gate::entry(rc) { HANDS.to_owned() } else { format!("{HANDS}{NOT_CONVERGING}") };
     format!(
-        "\n\n{REVIEW_TOPICS} For each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first, then what the specification asks, never how the change was built nor another reviewer's conclusion. A reviewer's first pass reads the whole change against the base for its topic.{BLOCKING} End `review-pass`, or `review-fail` with the proven findings, which go back to {id}'s builder.{tagged}{hands} Each executable proof, yours and your reviewers', is saved in your clone under `{}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{1}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks. {PROOF_RULE} A pass approves this round's listed and carried files at its commit.",
+        "\n\n{REVIEW_TOPICS} For each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first, then what the specification asks, never how the change was built nor another reviewer's conclusion. A reviewer's first pass reads the whole change against the base for its topic.{BLOCKING} End `review-pass`, or `review-fail` with the proven findings, which go back to {id}'s builder.{tagged}{hands} {} {PROOF_RULE} A pass approves this round's listed and carried files at its commit.",
         rc.id,
+        proofs_kept(rc, id)
+    )
+}
+
+// Where the round's executable proofs are, and how they reach the builder.
+fn proofs_kept(rc: &Card, id: &CardId) -> String {
+    if crate::container::rounds::reviews(rc) {
+        return format!(
+            "Each seat of this review works in a clone of its own, and no file leaves one: {id}'s builder and your reviewers get your words alone. So a finding's proof text holds all of its executable proof, the script and what it printed: ask its reviewer for what is missing, and never shorten it."
+        );
+    }
+    format!(
+        "Each executable proof, yours and your reviewers', is saved in your clone under `{0}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{0}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks.",
         super::verdict::PROOFS
     )
 }

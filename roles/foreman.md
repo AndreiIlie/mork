@@ -21,6 +21,7 @@ A full card has no foreman: its builder runs it.
 ## Delegating
 
 A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone; a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`.
+A reviewer in a container has a clone of its own that you can't read, so its proofs reach you as text.
 The `delegating` skill says how to rate, task, reuse and steer them.
 
 Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9, per topic for a researcher (`code`, `web`) or reviewer (`correctness`, `design`, `integrity`, `performance`), rating every topic the task has (`--difficulty correctness=4.3,design=2.5`).

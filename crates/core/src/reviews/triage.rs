@@ -384,9 +384,12 @@ fn findings_block(
     let rc = p.card(&pending.review);
     let moved = super::verdict::moved_on(pending.head.as_ref().or(Some(&pending.commit)), c);
     let triaged = by.map_or(String::new(), |from| format!(" Triaged by {}.", actor(from, &pending.ask)));
+    // A container card's findings hold their proofs in their own text.
+    let marks =
+        if rc.as_ref().is_some_and(crate::container::rounds::reviews) { "" } else { " (`<i>-` for its proofs)" };
     let mut head = format!(
         "Review round {} of {} failed, on commit {}.{moved}{triaged} \
-         Findings to address below ({}), each by its place in this round (`<i>-` for its proofs) and its number on {} (`mork ctl resolve {} <n>`).",
+         Findings to address below ({}), each by its place in this round{marks} and its number on {} (`mork ctl resolve {} <n>`).",
         pending.round,
         c.id,
         pending.commit.short(),
@@ -410,8 +413,8 @@ fn findings_block(
         .collect();
     let proofs = rc
         .as_ref()
-        .and_then(|r| r.review.as_ref()?.rounds.iter().find(|x| x.n == pending.round))
-        .map(super::verdict::proofs)
+        .and_then(|r| Some((r, r.review.as_ref()?.rounds.iter().find(|x| x.n == pending.round)?)))
+        .map(|(r, round)| super::verdict::proofs(r, round))
         .unwrap_or_default();
     format!("{head}\n\n{}{proofs}", listed.join("\n\n"))
 }

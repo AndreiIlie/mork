@@ -1,7 +1,7 @@
 //! A candidate's verification (fac-375): its checks, then its review round and its whole suite at once on the same
 //! commit, both results returned together; made again at the merge queue's front, its checks and suite alone.
 
-use mork_types::ask::{AskKind, Color};
+use mork_types::ask::AskKind;
 use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::{Config, ReviewKind};
 use mork_types::landing::HeldRound;
@@ -17,7 +17,6 @@ use super::run_faults::{infra, unchanged};
 use super::train::maintain;
 use crate::container::{clones, runs as contained};
 use crate::decide::Ctx;
-use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::reviews::gate;
 use crate::state::{Change, State};
@@ -90,10 +89,6 @@ fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx
 // again; verified, its round, unless none is owed, and its suite start at once, neither waiting for the other.
 fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: TestChanges, ctx: Ctx<'_>) {
     k.checked = true;
-    // No review of a container card starts yet, and none ever on the host: its suite runs alone.
-    if clones::owns(&c) {
-        return suite(p, c, k, ctx);
-    }
     if k.queue {
         if !gate::reviewed(&c) || gate::settles(p, &c, &k.contents) || gate::declined(p, &c, on, &k.contents) {
             return suite(p, c, k, ctx);
@@ -388,7 +383,6 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
             let on = k.on.clone();
             start(p, c, Candidate { checked: false, ..k }, on, true, None, ctx);
         }
-        None if k.failure.is_none() && clones::owns(&c) => unreviewed(p, c, k),
         None if k.failure.is_none() => {
             let declined = gate::declined(p, &c, &k.on, &k.contents);
             if k.queue || !gate::reviewed(&c) || gate::approves(p, &c, &k.contents) || declined {
@@ -408,30 +402,6 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
             super::members::leave(p, c, &reason, &text, ctx);
             super::suite_news::told(p, &id);
         }
-    }
-}
-
-// A container card that passed all that runs before its review waits here: no review of it runs in a container yet,
-// and none ever on the host.
-fn unreviewed(p: &mut Poster<'_>, mut c: Card, k: Candidate) {
-    let id = c.id.clone();
-    let commit = k.commit.as_ref().map_or("?", Sha::as_str).to_owned();
-    let image = contained::image(p.state, &c).unwrap_or("unknown").to_owned();
-    c.landing = Some(Landing::Review(k));
-    p.put_card(c);
-    let text = format!(
-        "{id} passed all that runs before its review, on commit {commit} in image {image}, but this build of Mork can't \
-         review a card whose seats run in containers yet: no review of it started, in a container or on the host. The \
-         card waits here; `resume {id}` says this again."
-    );
-    asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));
-}
-
-/// `resume` of a card that waits for the review it can't have yet says so again, once what no longer stands ran again.
-pub(crate) fn resumed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
-    let Some(c) = p.card(id).filter(clones::owns) else { return };
-    if let Some(Landing::Review(k)) = c.landing.clone() {
-        complete(p, c, k, ctx);
     }
 }
 

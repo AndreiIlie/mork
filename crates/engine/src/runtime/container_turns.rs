@@ -11,6 +11,7 @@ use mork_types::config::Cli;
 use mork_types::container::{Container, Phase};
 use mork_types::job::{ExitRecord, InContainer, Live};
 use mork_types::mini::{Ask, Recorded, Run};
+use mork_types::reply::Role;
 use mork_types::state::Job;
 
 use super::Engine;
@@ -43,8 +44,10 @@ impl Engine {
         let (mut job, session) = self.boxed_turn(plan, turn)?;
         if owns {
             let folder = Folder::of(&self.opts.home, &c.name).map_err(|e| e.to_string())?;
-            let inputs = container_files::inputs_of(&self.opts.home, c.card.as_str());
-            let left = container_files::renew(&folder, self.ctx.skills.as_deref(), &inputs)
+            // What was put beside the review is its foreman's alone, as on the host.
+            let inputs =
+                (a.role != Role::Reviewer).then(|| container_files::inputs_of(&self.opts.home, c.card.as_str()));
+            let left = container_files::renew(&folder, self.ctx.skills.as_deref(), inputs.as_deref())
                 .map_err(|e| format!("its container couldn't be handed its skills and inputs: {e}"))?;
             job.stdin.push_str(&container_files::left_line(&left));
         }

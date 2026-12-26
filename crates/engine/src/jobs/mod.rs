@@ -1,6 +1,7 @@
 //! Jobs: supervisors, walls and short commands. The only place a process starts (1.12.2).
 
 pub mod bounded;
+pub mod container_clone;
 pub mod container_work;
 pub mod context;
 pub mod docker;

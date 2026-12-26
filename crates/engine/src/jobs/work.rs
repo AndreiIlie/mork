@@ -24,6 +24,9 @@ pub struct RebasePrevious {
     pub into: String,
 }
 
+/// The file of a job's `io/` that says what became of that projection.
+pub const REBASED: &str = "rebased.json";
+
 /// What a work job does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "work", rename_all = "kebab-case")]
@@ -281,8 +284,8 @@ fn clone(
     }
     git(dir, &["checkout", "-q", "-b", branch, start])?;
     local_base(dir, at.local_base, branch)?;
-    if let Some(rp) = rebase {
-        project_previous(dir, io, rp)?;
+    if let Some(rebased) = rebase.and_then(|rp| project_previous(dir, rp)) {
+        write(io, REBASED, &rebased)?;
     }
     // Keep fetched base objects resolvable by SHA without leaving temporary refs behind (fac-628).
     for b in extra {
@@ -291,22 +294,22 @@ fn clone(
     status(dir, io, start, false).map(|_| ())
 }
 
-// Projecting onto the moved base runs inside the clone's wall, never in the shared mirror (fac-628).
-fn project_previous(dir: &Path, io: &Path, rp: &RebasePrevious) -> Result<(), WorkError> {
+/// Projects a preceding round onto the moved base, and what came of it; none when Git couldn't. It runs in the clone's
+/// own wall or container, never in the shared mirror (fac-628).
+pub(super) fn project_previous(dir: &Path, rp: &RebasePrevious) -> Option<serde_json::Value> {
     let mb = format!("--merge-base={}", rp.prev_base);
     let out = Command::new("git")
         .args(NO_HOOKS)
         .args(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", &mb, &rp.prev_ref, &rp.new_base])
         .current_dir(dir)
-        .output();
-    let Ok(out) = out else { return Ok(()) };
+        .output()
+        .ok()?;
     let conflicted = match out.status.code() {
         Some(0) => false,
         Some(1) => true,
-        _ => return Ok(()),
+        _ => return None,
     };
-    let Ok(text) = std::str::from_utf8(&out.stdout) else { return Ok(()) };
-    let Some((tree, conflicts)) = crate::git::parse_merge_tree(text, conflicted) else { return Ok(()) };
+    let (tree, conflicts) = crate::git::parse_merge_tree(std::str::from_utf8(&out.stdout).ok()?, conflicted)?;
     let commit_args = [
         "-c",
         "user.name=review",
@@ -321,14 +324,10 @@ fn project_previous(dir: &Path, io: &Path, rp: &RebasePrevious) -> Result<(), Wo
         "-m",
         "Previous round on current base",
     ];
-    let Ok(commit) = git_no_hooks(dir, &commit_args) else { return Ok(()) };
-    if git_no_hooks(dir, &["update-ref", &rp.into, &commit]).is_err() {
-        return Ok(());
-    }
+    let commit = git_no_hooks(dir, &commit_args).ok()?;
+    git_no_hooks(dir, &["update-ref", &rp.into, &commit]).ok()?;
     let merged_only = merged_only(dir, &rp.prev_ref, &commit, &conflicts);
-    let rebased =
-        json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts, "merged_only": merged_only});
-    write(io, "rebased.json", &rebased)
+    Some(json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts, "merged_only": merged_only}))
 }
 
 // The files the merge of the base changed that the card's own changes since the round leave alone: none when

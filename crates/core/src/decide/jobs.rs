@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Ctx, Decision, Intent, JobEnd};
 use crate::agents::ends::settle;
-use crate::container::clones;
+use crate::container::{clones, rounds};
 use crate::messages::asks::{self, Raise};
 use crate::post::Poster;
 use crate::state::State;
@@ -194,12 +194,13 @@ fn finished(
         return Settlement::Applied;
     }
     match purpose {
-        Purpose::Clone { at, .. } if card.mode == Mode::Review => review_cloned(p, card, at, v, ctx),
+        Purpose::Clone { at, .. } if card.mode == Mode::Review => review_cloned(p, card, at, v, None, ctx),
         Purpose::Clone { at, .. } if card.stage != Stage::Starting => crate::sandbox::work::cloned(p, card, at, ctx),
         Purpose::Clone { at, .. } => {
             clones::started_at(p, &mut card, at);
             crate::lifecycle::start::cloned(p, card, v, ctx);
         }
+        Purpose::SeatClone { agent, at, round: Some(n), .. } => review_cloned(p, card, at, v, Some((agent, *n)), ctx),
         Purpose::SeatClone { agent, at, .. } => clones::made(p, &card, agent, at, ctx),
         Purpose::Opening { .. } => return opening_read(p, card, purpose, v),
         Purpose::Install { cloned: Some(c), .. } => {
@@ -245,12 +246,23 @@ fn finished(
     Settlement::Applied
 }
 
-fn review_cloned(p: &mut Poster<'_>, card: Card, at: &mork_types::Sha, v: &Value, ctx: Ctx<'_>) {
+// The review's one clone on the host, or that of a seat in its container for its round.
+fn review_cloned(
+    p: &mut Poster<'_>,
+    card: Card,
+    at: &mork_types::Sha,
+    v: &Value,
+    seat: Option<(&mork_types::AgentKey, u32)>,
+    ctx: Ctx<'_>,
+) {
     let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_default();
     let threads = serde_json::from_value(v["threads"].clone()).unwrap_or_default();
     let rebased = serde_json::from_value(v["rebased"].clone()).ok();
     let cloned = Cloned { at: at.clone(), resolved, threads, rebased };
-    crate::reviews::gate::ready(p, card, &cloned, false, ctx);
+    match seat {
+        Some(seat) => rounds::made(p, card, seat, &cloned, ctx),
+        None => crate::reviews::gate::ready(p, card, &cloned, false, ctx),
+    }
 }
 
 fn opening_read(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, v: &Value) -> Settlement {
@@ -288,6 +300,9 @@ fn cut(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, ctx: Ctx<'_>) 
         }
         p.put_card(c);
         return;
+    }
+    if let (Purpose::SeatClone { agent, .. }, 1..) = (purpose, c.job_cuts) {
+        return clones::unmade(p, agent, "making its clone was cut short twice in a row");
     }
     let check = matches!(purpose, Purpose::Check { .. });
     if c.job_cuts >= 1 && !check {

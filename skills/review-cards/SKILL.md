@@ -16,6 +16,7 @@ Nothing reviews a review card in turn.
    "Review round <n> of <card>" gives its commit, base, starting list of files, bases of earlier rounds with verdicts, kept reviewers with their topics and last reviewed rounds, findings still to verify with their raisers.
    For a linked full card, read its outline and approved deliverable plans under "Under review."
    Your clone is at the round's commit.
+   In a container it is yours alone, and each reviewer has one of its own at that commit.
    Our card's PR round request carries no plan: its card's specification and approved plans are under "Under review".
    Our PRs and full colleague reviews receive the complete checks report when checks fail.
    Standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
@@ -79,6 +80,7 @@ Nothing reviews a review card in turn.
    For your verdict, put each kept finding's proofs in `.git/mork/proofs/round-<n>/`, <n> this round's number, named by the finding's number in that verdict (`1-overflow.sh` proves finding 1); a finding raised again gets its proof there too, copied from the earlier round's folder under its new number.
    A performance finding's proof there keeps the command that makes its data and the command that measures it, as step 5 of the `reviewing-a-topic` skill says.
    A failed round's own folder alone is copied into our card's clone for its fix, as the `joins-and-the-train` skill says.
+   From a container no proof is copied: put the whole script, the command that runs it and what it printed into the finding's `proof`, as its reviewer gave them to you.
    The review clone's whole `.git/mork/` is kept through the later rounds by each replacement clone: your working files there, and each earlier round's proofs folder for rechecks.
    For your own proofs that need a browser, follow the Chromium sentence in step 7 of the `reviewing-a-topic` skill.
    The engine runs none of them itself.

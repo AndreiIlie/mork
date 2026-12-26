@@ -19,7 +19,9 @@ pub fn seen(p: &mut Poster<'_>, project: &str, tip: &Sha) {
         .values()
         .filter_map(|c| p.card(&c.id))
         // No base tip yet: its clone is still to be made, at the tip fetched.
+        // Nor for a review in containers: each clone of it keeps its round's base.
         .filter(|c| c.project == project && c.stage.is_live() && c.base_tip.is_some() && !holds(c, tip))
+        .filter(|c| !crate::container::rounds::reviews(c))
         .map(|c| c.id)
         .collect();
     for id in stale {

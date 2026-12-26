@@ -96,6 +96,8 @@ pub(super) struct Judge {
     /// The ID of the image its container was made from.
     pub image: String,
     pub secrets: Secrets,
+    /// The review's findings that the operator resolved.
+    pub resolved: Vec<u64>,
 }
 
 fn exit_of(v: &Value) -> Option<i32> {

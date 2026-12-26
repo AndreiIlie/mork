@@ -65,7 +65,7 @@ A card started in a project with `[projects.<name>.container]` has these rows, e
 `container.stopped` says a container in use stopped by itself or with Docker.
 `container.failed` holds the seat, with why in `words`; `gone` is true when Docker no longer has the container, or has another of that name.
 `container.away` says a running turn can't be followed, with why in `words`: once each time, after Docker brought nothing of it for 30 seconds or more. The turn stays unsettled.
-`container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it.
+`container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it. For a seat of its review `round` is the round it was made for, and each later round adds a row.
 `checks.result` says how a full card's checks ended in its builder's container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `untrusted`, or `void` when the clone wasn't that commit alone before or after them.
 `checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, that waited 10 minutes for a turn on the host to renew Codex's, or whose Codex has no ChatGPT sign-in, with why in `reason`.

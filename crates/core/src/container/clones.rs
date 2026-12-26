@@ -1,5 +1,5 @@
-//! The clones of a full card whose seats run in containers: one in each seat's container, made from a known commit. The
-//! builder's alone is ever read back. Mork's own work there and the seat's turns take turns.
+//! The clones of a full card whose seats run in containers, and of its review: one in each seat's container, made from a
+//! known commit. The builder's alone is ever read back. Mork's own work there and the seat's turns take turns.
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, Mode, Stage};
@@ -12,7 +12,7 @@ use mork_types::work::{CloneStatus, Purpose};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
 
-use super::{is_up, of_seat, put, runs};
+use super::{is_up, of_seat, put, rounds, runs};
 use crate::agents::turns;
 use crate::decide::{Ctx, Intent};
 use crate::messages::places::card_of;
@@ -20,9 +20,10 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Whether the card's seats have clones of their own in their containers, and the host none.
+/// Whether the card's seats have clones of their own in their containers, and the host none: a full card's, and its
+/// review's.
 pub fn owns(card: &Card) -> bool {
-    card.contained && card.mode == Mode::Full
+    card.contained && matches!(card.mode, Mode::Full | Mode::Review)
 }
 
 /// Why a full card can't start in a container project: what it needs would come from, or run on, the host.
@@ -92,13 +93,16 @@ pub(super) fn owed_seats(state: &State) -> impl Iterator<Item = &Agent> {
     state.owed_work.values().filter_map(seat)
 }
 
-// The commit the seat's clone lacks: the one it is made at, or a newer one of the builder's.
-fn behind(state: &State, a: &Agent) -> Option<Sha> {
+// The commit the seat's clone lacks: the one it is made at, a newer one of the builder's, or its review round's.
+fn behind(state: &State, a: &Agent) -> Option<(Sha, Option<u32>)> {
     let card = state.cards.get(&card_of(state, &a.place)?).filter(|c| owns(c))?;
     let c = of_seat(state, a)?;
+    if rounds::reviews(card) {
+        return rounds::lacks(card, c);
+    }
     let newest = last(card)?;
     let lacks = c.stands.is_none() || (a.key != builder(&card.id) && c.given.as_ref() != Some(newest));
-    lacks.then(|| newest.clone())
+    lacks.then(|| (newest.clone(), None))
 }
 
 /// Whether the seat's turn waits for its clone or for Mork's own work beside it.
@@ -117,14 +121,14 @@ pub(crate) fn owe(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         return;
     }
     let mut seats: Vec<&Agent> = turns::wanted(state, ctx).filter(|a| a.retiring.is_none()).collect();
-    seats.extend(owed_seats(state));
+    seats.extend(owed_seats(state).chain(rounds::asking(state)));
     for a in seats {
         let Some(card) = card_of(state, &a.place).and_then(|c| state.cards.get(&c)) else { continue };
         // The builder's first clone is its card's start.
         let ready = card.stage.is_live() && card.stage != Stage::Starting && of_seat(state, a).is_some_and(is_up);
         let of = |w: &Purpose| matches!(w, Purpose::SeatClone { agent, .. } if *agent == a.key);
-        if let Some(at) = behind(state, a).filter(|_| ready && !pending(p, of)) {
-            let purpose = Purpose::SeatClone { card: card.id.clone(), agent: a.key.clone(), at };
+        if let Some((at, round)) = behind(state, a).filter(|_| ready && !pending(p, of)) {
+            let purpose = Purpose::SeatClone { card: card.id.clone(), agent: a.key.clone(), at, round };
             p.intent(Intent::StartJob { purpose });
         }
     }
@@ -147,7 +151,8 @@ pub enum Work {
 pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     let card = w.card().and_then(|c| state.cards.get(c)).filter(|c| owns(c));
     let Some(card) = card.filter(|_| !matches!(w, Purpose::Candidate { .. })) else { return Work::Host };
-    let Some(key) = w.contained_seat() else {
+    let clone = matches!(w, Purpose::SeatClone { .. });
+    let Some(key) = w.contained_seat().filter(|_| clone || !rounds::reviews(card)) else {
         return Work::Refused(format!("{} runs in containers, and nothing of it runs on the host", card.id));
     };
     let live = card.stage.is_live();
@@ -157,7 +162,7 @@ pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     if c.phase == Phase::Gone {
         return Work::Refused(format!("Docker no longer has {key}'s container {}", c.name));
     }
-    let needs_clone = !matches!(w, Purpose::Clone { .. } | Purpose::SeatClone { .. });
+    let needs_clone = !clone && !matches!(w, Purpose::Clone { .. });
     if needs_clone && c.stands.is_none() && (!live || card.stage == Stage::Starting) {
         return Work::Refused(format!("{key} has no clone yet"));
     }
@@ -216,7 +221,9 @@ pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ct
 
 /// A seat's clone couldn't be made or brought up to date: the seat waits for `resume`.
 pub(crate) fn unmade(p: &mut Poster<'_>, key: &AgentKey, words: &str) {
-    if let Some(a) = p.agent(key) {
+    // A container that failed under the work has raised the seat's ask already.
+    let asked = p.all_asks().any(|a| a.open && a.kind == AskKind::Error && a.agent.as_ref() == Some(key));
+    if let Some(a) = p.agent(key).filter(|a| !(a.paused && asked)) {
         super::hold(p, a, words);
     }
 }
@@ -362,6 +369,13 @@ pub(crate) fn uninstalled(p: &mut Poster<'_>, card: &mut Card) {
 pub(super) fn replaced_words(p: &Poster<'_>, a: &Agent) -> String {
     let card = card_of(p.state, &a.place).and_then(|c| p.card(&c)).filter(owns);
     let Some(c) = card else { return "empty container and session".into() };
+    if let Some(r) = rounds::latest(&c) {
+        return format!(
+            "container and session, with a clone at the latest round's commit, now round {}'s {}: what the old one \
+             kept in `.git/mork/` went with it",
+            r.n, r.commit
+        );
+    }
     let at = last(&c).map_or("the card's base".to_owned(), |s| s.to_string());
     if a.key == builder(&c.id) {
         return format!(

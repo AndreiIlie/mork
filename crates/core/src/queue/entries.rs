@@ -241,7 +241,7 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
     // Its last round with a verdict failed: its own proofs went to our clone, or the copy's result says why not (fac-377).
     let round = c.review.as_ref().and_then(|r| r.rounds.iter().rev().find(|x| !x.is_pending()));
     let failed = round.filter(|r| r.verdict == Some(Verdict::Failed));
-    let proofs = failed.map(crate::reviews::verdict::proofs).unwrap_or_default();
+    let proofs = failed.map(|r| crate::reviews::verdict::proofs(c, r)).unwrap_or_default();
     let moved = read(c, &ours, ctx);
     let closing = if failure.is_some() {
         format!(

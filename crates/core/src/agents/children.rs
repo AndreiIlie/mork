@@ -382,6 +382,13 @@ pub(super) fn line(state: &State, a: &Agent) -> Option<String> {
             "You work in a folder of your own; the card's clone, at `$MORK_CLONE`, is yours to read, never to write."
                 .to_owned(),
         ),
+        Role::Reviewer if crate::container::clones::has(state, a) => (
+            "`review-pass`, `review-fail` or `blocked`",
+            format!(
+                "You review in a clone of your own, at the commit under review: run what you need there. No other seat sees it and no file leaves it, so put an executable proof's whole script and what it printed into the finding's proof text, and keep the script there under `.git/mork/proofs/round-<n>/`, <n> the round's number, for your recheck in a later round. {}",
+                crate::reviews::verdict::PROOF_RULE
+            ),
+        ),
         Role::Reviewer => (
             "`review-pass`, `review-fail` or `blocked`",
             format!(

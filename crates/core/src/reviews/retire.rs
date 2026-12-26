@@ -109,7 +109,10 @@ pub(super) fn retire(p: &mut Poster<'_>, id: &CardId, n: u32) {
         let only = last.filter(|j| serves(p.state, &a, j) == Some(n));
         drop_queued(p.state, &mut a, n, running.as_ref(), only.is_some());
         if let Some(job) = only {
-            asks::close_of_agent(p, &key, &[AskKind::Error, AskKind::Cut, AskKind::Blocked]);
+            // One whose container is gone still waits for the `resume` that its ask names.
+            if !crate::container::gone(p.state, &a) {
+                asks::close_of_agent(p, &key, &[AskKind::Error, AskKind::Cut, AskKind::Blocked]);
+            }
             forget(&mut a);
             if running.is_some() {
                 stop(p, job, n);

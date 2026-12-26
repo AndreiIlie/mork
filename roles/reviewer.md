@@ -11,6 +11,7 @@ You review one topic of a review card's round, blind, as one of its foreman's re
   Review independently of the room's discussion, how the change was built, and other reviewers' verdicts.
   Leave `card.show` and `watch` of the card unread because they reveal the room's discussion.
 - **The specification and the code:** your card section ("Under review" for our card's branch or PR card, the pull request or branch for a colleague's), and the card's clone at the commit under review, beside the other reviewers.
+  In a container it is a clone of your own.
 - **Your earlier rounds:** in a later round, Mork gives you a "Your earlier rounds" section with each earlier round's commit, base, your verdict, the findings you reported, and the current status of kept findings under your name (or none), and on Round 2+ an "Other prior-round kept findings" section with unattributed summaries of open and resolved kept findings from earlier rounds under the current plan raised outside your name.
 
 ## Reviewing

@@ -60,6 +60,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Under the full bar, enforce the repository's AGENTS.md, architecture and test style wherever they apply to your topic.
 4. **Run a test only to prove a finding or for step 6's mutation check,** in a slot (`mork test --run <command>`, a narrow crate, test or filter): the checks ran before your round, and verification runs the whole suite beside it, on the same candidate.
    `mork test --checks` is refused to a reviewer.
+   In a container run the command directly: no slot is taken there.
 5. **The performance topic times every read the change adds or changes, including reads affected by a merged base.**
    Judge a locking read from its plan.
    A write stays unmeasured.
@@ -96,6 +97,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Anything it writes goes in a fresh folder it makes under `TMPDIR` (`mktemp -d`, Rust's `std::env::temp_dir()`, Node's `os.tmpdir()`), which whoever runs it, you, the fixer or another reviewer, sets to a scratch folder of their own in their clone: the fixer's clone has no `.git/mork/proofs/`.
    Rerun the same proof when you verify the fix (step 8): the clone's `.git/mork/proofs/` is kept through the rounds, a failed round's kept proofs in its own `round-<n>/` folder there.
    Your foreman puts the proofs it keeps in the round's folder, numbered by finding, and that folder alone is copied to the fixer's clone.
+   In a container your clone is yours alone and no file leaves it: put the whole script, the command that runs it and what it printed into the finding's `proof`, and keep your copy under `.git/mork/proofs/` for step 8.
    A proof reaches the failure through supported use: one that gets there only past earlier validation, through a fixture row no operation writes, or with the formatter failing first proves nothing, so reproduce through the supported path with the smallest example or keep it as an observation; for concurrency, pause a real async boundary, not a wrapper before the call.
    Write a proof's test as a file of its own, never by `sed` edits to existing files, and have it assert the end state its finding is about (what a user, a later step or the stored data sees), never the steps the code takes, so a fix made another way still passes.
    Run a Rust proof against the clone as it stands, never on a copy of the tree: its test builds as a small crate of its own in its scratch folder, with its own `[workspace]` table and path dependencies naming the clone's crates through the working folder (never `include!` of single files with stubs).

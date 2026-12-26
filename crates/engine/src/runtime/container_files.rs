@@ -14,13 +14,16 @@ const MOST_FILES: usize = 5000;
 // How many of the files left out are named to the seat.
 const NAMED: usize = 20;
 
-/// Brings the container's folder in step with `skills` and `inputs`, and returns the inputs that were left out.
-pub(super) fn renew(folder: &Folder, skills: Option<&Path>, inputs: &Path) -> io::Result<Vec<String>> {
+/// Brings the container's folder in step with `skills` and with the seat's `inputs`, if it gets any, and returns the
+/// inputs that were left out.
+pub(super) fn renew(folder: &Folder, skills: Option<&Path>, inputs: Option<&Path>) -> io::Result<Vec<String>> {
     if let Some(from) = skills {
         renew_skills(folder, from)?;
     }
     let mut c = Copying { left: Vec::new(), files: 0, bytes: 0 };
-    c.folder(inputs, &folder.inputs(), Path::new(""))?;
+    if let Some(from) = inputs {
+        c.folder(from, &folder.inputs(), Path::new(""))?;
+    }
     Ok(c.left)
 }
 

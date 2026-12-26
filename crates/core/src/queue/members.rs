@@ -78,9 +78,7 @@ pub fn enter(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     p.put_card(c.clone());
     p.journal("merge.queued", Some(id.as_str()), json!({}));
     maintain(p, project.as_str(), ctx);
-    let next = if crate::container::clones::owns(&c) {
-        "its whole suite, both in its builder's container"
-    } else if super::runs::configured_suite(&c, ctx.config).is_some() {
+    let next = if super::runs::configured_suite(&c, ctx.config).is_some() {
         "its review round and its whole suite side by side"
     } else {
         "its review round"

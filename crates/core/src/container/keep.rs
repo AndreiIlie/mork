@@ -9,7 +9,7 @@ use mork_types::mini::Recorded;
 use mork_types::state::{Agent, AgentStatus, Job, Settlement};
 use serde_json::{Value, json};
 
-use super::{clones, of_seat, put};
+use super::{clones, of_seat, put, rounds};
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
@@ -31,7 +31,7 @@ pub(super) fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bo
     if waits(&a) && gone && lives_for(p, &a, c) {
         let text = gone_text(p, &a, &c.name);
         held(p, a, words, text);
-    } else if waits(&a) {
+    } else if waits(&a) || (!gone && rounds::asks(p, &c.card, &a)) {
         hold(p, a, words);
     } else if gone && !matches!(a.status, AgentStatus::Working { .. }) && lives_for(p, &a, c) {
         let mut a = a;
@@ -41,6 +41,13 @@ pub(super) fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bo
         }
         p.put_agent(a);
     }
+}
+
+/// What `resume` does for a seat whose turn was lost with its container, which Docker may not have said yet.
+pub(crate) fn anew(p: &Poster<'_>, a: &Agent) -> String {
+    let within = of_seat(p.state, a).is_some_and(|c| lives_for(p, a, c));
+    let new = within.then(|| clones::replaced_words(p, a));
+    new.map_or(String::new(), |made| format!(" If its container is gone from Docker, that makes a new {made}."))
 }
 
 fn gone_text(p: &Poster<'_>, a: &Agent, name: &str) -> String {
@@ -85,12 +92,16 @@ pub(super) fn hold(p: &mut Poster<'_>, a: Agent, words: &str) {
     held(p, a, words, text);
 }
 
-/// Pauses a seat with its turn still owed, behind a red ask with `text`.
+/// Pauses a seat, a turn it is owed still owed, behind a red ask with `text`.
 pub(crate) fn held(p: &mut Poster<'_>, mut a: Agent, words: &str, text: String) {
     let place = card_of(p.state, &a.place).map_or_else(|| a.place.to_string(), |c| c.to_string());
     let mut r = Raise::new(&place, AskKind::Error, Color::Red, text);
     r.agent = Some(a.key.clone());
-    (a.status, a.paused) = (AgentStatus::Error { words: words.to_owned() }, true);
+    a.paused = true;
+    // With no turn owed none failed, and `resume` has none to run again.
+    if a.owed.is_some() {
+        a.status = AgentStatus::Error { words: words.to_owned() };
+    }
     p.put_agent(a);
     asks::raise(p, r);
 }

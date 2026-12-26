@@ -45,6 +45,9 @@ pub struct Container {
     /// The newest commit of the card that Mork brought into the clone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub given: Option<Sha>,
+    /// The review round a review seat's clone was made for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

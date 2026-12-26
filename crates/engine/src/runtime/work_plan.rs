@@ -1,24 +1,34 @@
 use std::path::PathBuf;
 
+use mork_core::reviews::rounds;
 use mork_types::card::{Card, Mode};
 use mork_types::config::ProjectConfig;
 use mork_types::job::JobKind;
+use mork_types::review::Round;
 use mork_types::work::Purpose;
 use mork_types::{CardId, Sha};
 
 use super::Engine;
 use super::work::{Plan, fresh_dir, json_of, plan};
 use crate::git::mirror;
-use crate::jobs::work::{BundleIn, Order, RebasePrevious};
+use crate::jobs::work::{BundleIn, Order, REBASED, RebasePrevious};
 use crate::paths::Home;
 use crate::random;
 
+/// What a round's clone holds of the round before, by the commits it needs beside its own.
 #[derive(Default)]
-struct PreviousRound {
-    bundle: Option<BundleIn>,
-    extra: Vec<BundleIn>,
-    rebase: Option<RebasePrevious>,
+pub(super) struct PreviousRound {
+    /// That round's commit and the ref that keeps it.
+    pub at: Option<(Sha, String)>,
+    /// Bases that no commit of the two holds, each with its bundle's name and the ref it passes through.
+    pub extra: Vec<(&'static str, Sha, &'static str)>,
+    pub rebase: Option<RebasePrevious>,
+    /// The round's commit doesn't hold its own base.
+    pub unmerged: bool,
 }
+
+/// What the clone of a round whose commit doesn't hold its base says of the round before.
+pub(super) const UNMERGED: &str = r#"{"status":"unmerged"}"#;
 
 pub(super) struct Worktree {
     pub home: Home,
@@ -118,7 +128,14 @@ impl Worktree {
             Some(t) => Some(self.bundle_in(&mut pl, exports, "base", t, format!("refs/remotes/origin/{}", p.base))?),
             None => None,
         };
-        let prev = self.previous_round_in(&mut pl, exports)?;
+        let round = c.review.as_deref().and_then(|r| r.open());
+        let prev = round.map(|r| self.previous_round(r)).transpose()?.unwrap_or_default();
+        let mut bundled = |what: &str, at: &Sha, into: &str| self.bundle_in(&mut pl, exports, what, at, into.into());
+        let previous = prev.at.map(|(at, into)| bundled("previous", &at, &into)).transpose()?;
+        let extra = prev.extra.iter().map(|(what, at, into)| bundled(what, at, into)).collect::<Result<_, _>>()?;
+        if prev.unmerged {
+            pl.files.insert(REBASED.into(), UNMERGED.into());
+        }
         let order = Order::Clone {
             from: BundleIn { bundle: "{io}/start.bundle".into(), r#ref: r, into: into.clone() },
             branch: branch.to_owned(),
@@ -126,8 +143,8 @@ impl Worktree {
             exclude: p.copy.clone(),
             base,
             local_base: local_base(c, branch, &p.base),
-            previous: prev.bundle,
-            extra: prev.extra,
+            previous,
+            extra,
             rebase_previous: prev.rebase,
         };
         pl.files.insert("work.json".into(), json_of(&order)?);
@@ -137,44 +154,34 @@ impl Worktree {
 
     // A later round's clone keeps the round before it as `refs/rounds/<n>` (fac-251) and, when both
     // candidates hold their bases and the base moved, projects it as `refs/rounds/<n>-on-base` (fac-628).
-    fn previous_round_in(&self, pl: &mut Plan, exports: &mut Vec<PathBuf>) -> Result<PreviousRound, String> {
+    pub(super) fn previous_round(&self, round: &Round) -> Result<PreviousRound, String> {
         let c = &self.card;
-        let Some(round) = c.review.as_deref().and_then(|r| r.open()) else { return Ok(PreviousRound::default()) };
-        let Some(before) = mork_core::reviews::rounds::previous(c, round.n) else {
-            return Ok(PreviousRound::default());
-        };
-        let into = mork_core::reviews::rounds::round_ref(before.n);
-        let bundle = Some(self.bundle_in(pl, exports, "previous", &before.commit, into.clone())?);
+        let Some(before) = rounds::previous(c, round.n) else { return Ok(PreviousRound::default()) };
+        let into = rounds::round_ref(before.n);
+        let mut out = PreviousRound { at: Some((before.commit.clone(), into.clone())), ..PreviousRound::default() };
         if before.base == round.base {
-            return Ok(PreviousRound { bundle, ..PreviousRound::default() });
+            return Ok(out);
         }
         let m = mirror::ensure(&self.home, &c.project)?;
-        let (has_prev, has_curr) = (
-            mirror::is_ancestor(&self.home, &m, before.base.as_str(), before.commit.as_str()),
-            mirror::is_ancestor(&self.home, &m, round.base.as_str(), round.commit.as_str()),
-        );
-        let mut extra = Vec::new();
-        if !has_prev && !mirror::is_ancestor(&self.home, &m, before.base.as_str(), round.commit.as_str()) {
-            extra.push(self.bundle_in(pl, exports, "prev-base", &before.base, "refs/mork/prev-base".into())?);
+        let holds = |at: &Sha, base: &Sha| mirror::is_ancestor(&self.home, &m, base.as_str(), at.as_str());
+        let (has_prev, has_curr) = (holds(&before.commit, &before.base), holds(&round.commit, &round.base));
+        if !has_prev && !holds(&round.commit, &before.base) {
+            out.extra.push(("prev-base", before.base.clone(), "refs/mork/prev-base"));
         }
-        if !has_curr && !mirror::is_ancestor(&self.home, &m, round.base.as_str(), before.commit.as_str()) {
-            extra.push(self.bundle_in(pl, exports, "new-base", &round.base, "refs/mork/new-base".into())?);
+        if !has_curr && !holds(&before.commit, &round.base) {
+            out.extra.push(("new-base", round.base.clone(), "refs/mork/new-base"));
         }
         // Without the new base inside the candidate, projecting onto it hides branch edits (fac-628).
-        if !has_curr {
-            pl.files.insert("rebased.json".into(), r#"{"status":"unmerged"}"#.into());
-            return Ok(PreviousRound { bundle, extra, rebase: None });
+        out.unmerged = !has_curr;
+        if has_prev && has_curr {
+            out.rebase = Some(RebasePrevious {
+                prev_base: before.base.0.clone(),
+                prev_ref: into,
+                new_base: round.base.0.clone(),
+                into: rounds::rebased_round_ref(before.n),
+            });
         }
-        if !has_prev {
-            return Ok(PreviousRound { bundle, extra, rebase: None });
-        }
-        let rebase = Some(RebasePrevious {
-            prev_base: before.base.0.clone(),
-            prev_ref: into,
-            new_base: round.base.0.clone(),
-            into: mork_core::reviews::rounds::rebased_round_ref(before.n),
-        });
-        Ok(PreviousRound { bundle, extra, rebase })
+        Ok(out)
     }
 
     // Its commits past the fork point, which the clone holds; never past the mirror's tip, which

@@ -2,9 +2,10 @@
 
 use mork_types::card::Card;
 use mork_types::config::{Ports, ProjectConfig};
+use mork_types::reply::Role;
 use mork_types::state::Agent;
 
-use super::{clones, holds, of_seat};
+use super::{clones, holds, of_seat, rounds};
 use crate::decide::Ctx;
 use crate::messages::places::card_of;
 use crate::state::State;
@@ -33,31 +34,55 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
     }
 }
 
-// What a full card's seat finds in its container: its clone, whether it may write there, and what Mork put beside it.
+// What a seat of a full card or its review finds in its container: its clone, what becomes of what it writes there, and
+// what Mork put beside it.
 fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
     let place = clones::place(&c.project);
     let builds = a.key == clones::builder(&c.id);
-    let mut out = format!(
+    let mut out = if rounds::reviews(c) { review_words(&place) } else { card_words(&place, builds) };
+    if a.role != Role::Reviewer {
+        out.push_str(
+            "`/run/mork/inputs/` holds a copy of what the project's orchestrator put in the card's `work/` folder, \
+             read-only and renewed before each turn.\n",
+        );
+    }
+    out.push_str(
+        "`/run/mork/skills/` holds your skills, read-only and renewed before each turn. The shared `work/` folder \
+         itself, `/data` and your `io/` folder aren't here: put what others need from you into your reply or a \
+         message.\n",
+    );
+    out.push_str(&commands(ctx.config.projects.get(&c.project), builds));
+    out
+}
+
+fn card_words(place: &str, builds: bool) -> String {
+    let own = format!(
         "Your card's clone is your own, at `{place}`, and your turns start there. Its `.git/mork/handoff/` is there too. \
          No other seat sees it, and none of the host's own checkouts is here. It has no remote: Mork brings commits in \
          as `origin/...`.\n"
     );
-    out.push_str(if builds {
+    let use_of = if builds {
         "Until your plan is approved, change nothing in it: Mork then opens the checkout only where it left it, with a \
          clean tree. From then on it is yours to write. After each turn Mork reads its status and takes your new \
          commits; a commit made anywhere else is never taken.\n"
     } else {
         "What you write there is scratch: Mork takes no commit from it. The builder's last captured commit comes in as \
          `origin/<branch>`, and your own files stay as they are.\n"
-    });
-    out.push_str(
-        "`/run/mork/inputs/` holds a copy of what the project's orchestrator put in the card's `work/` folder, and \
-         `/run/mork/skills/` your skills. Both are read-only and renewed before each turn. The shared `work/` folder \
-         itself, `/data` and your `io/` folder aren't here: put what others need from you into your reply or a \
-         message.\n",
-    );
-    out.push_str(&commands(ctx.config.projects.get(&c.project), builds));
-    out
+    };
+    own + use_of
+}
+
+fn review_words(place: &str) -> String {
+    format!(
+        "Your clone is your own, at `{place}`, and your turns start there. It stands at the commit of the review's \
+         latest round, on no branch and with no remote: `origin/<branch>` is that commit, `origin/<base>` the round's \
+         base and `refs/rounds/<n>` the round before. No other seat sees it, and none of the host's own checkouts is \
+         here.\n\
+         Mork takes no commit from it. Each new round makes it again in place at its own commit: what you keep under \
+         `.git/mork/` stays, and so do the files that Git ignores, an earlier round's build output among them. Every \
+         other file, commit, branch and setting of yours in it goes, so stop a script that writes there before your \
+         turn ends. When the review ends, or Docker loses the container, all of it goes, `.git/mork/handoff/` too.\n"
+    )
 }
 
 fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {

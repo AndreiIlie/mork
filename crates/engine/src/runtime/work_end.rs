@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::Engine;
 use super::work::{done, failed, finished};
 use crate::git::{self, mirror};
+use crate::jobs::work::REBASED;
 
 pub(super) fn read_report(io: &Path, name: &str) -> Option<Value> {
     serde_json::from_str(&crate::files::read_to_string_beneath(io, Path::new(name)).ok()?).ok()
@@ -144,7 +145,7 @@ impl Engine {
         };
         let resolved = self.operator_resolved(card);
         let mut result = json!({"fork": fork, "resolved": resolved});
-        if let Some(rebased) = read_report(io, "rebased.json") {
+        if let Some(rebased) = read_report(io, REBASED) {
             result["rebased"] = rebased;
         }
         // An earlier run's mock goes on in this clone (fac-591).
@@ -159,7 +160,7 @@ impl Engine {
     }
 
     // The operator's resolutions, which a round's request tells its reviewers not to raise again (fac-298).
-    fn operator_resolved(&self, card: &CardId) -> Vec<u64> {
+    pub(super) fn operator_resolved(&self, card: &CardId) -> Vec<u64> {
         let events = self.store.card_events(card.as_str()).unwrap_or_default();
         let by_operator = events.iter().filter(|e| e.2 == "review.resolved" && e.3["from"] == "operator");
         by_operator.filter_map(|e| e.3["n"].as_u64()).collect()

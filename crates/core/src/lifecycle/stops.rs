@@ -188,7 +188,6 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
         super::gates::start_checks(&mut p, c.clone(), ctx);
     }
     if landing {
-        crate::queue::runs::resumed(&mut p, &cid, ctx);
         crate::queue::train::maintain(&mut p, c.project.as_str(), ctx);
     }
     // A review clone's failure its suite's end cleared, or its suite's held run took the place of, is made again.
