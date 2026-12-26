@@ -25,6 +25,7 @@ PATIENCE = 90
 LOGINS = f"{HOME}/logins"
 LOGIN = f"{LOGINS}/claude/main"
 FAR = 4102444800000  # A time in 2100, in milliseconds.
+PASSED = "passed all that runs before its review"
 counts = {"passed": 0, "failed": 0, "skipped": 0}
 main = None
 
@@ -48,8 +49,9 @@ class Stuck(Exception):
 
 
 def stuck():
-    """The open red asks of the card, in Mork's words."""
-    return [f"{a['id']}: {a['text']}" for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut")]
+    """The open red asks of the card, in Mork's words, but for the one it waits behind once all that runs has passed."""
+    held = [a for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut", "checks") and PASSED not in a["text"]]
+    return [f"{a['id']}: {a['text']}" for a in held]
 
 
 def wait(what, ready, patience=PATIENCE, losing=False):
@@ -297,7 +299,7 @@ def replace(path, value):
     os.replace(f"{path}.new", path)
 
 
-def lay_out(mork, project, other, cards, own='project = "demo"'):
+def lay_out(mork, project, other, cards, own='project = "demo"', test="true"):
     """Mork's home, its configuration with the settings given, a board with the cards and a repository."""
     for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
               "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
@@ -317,7 +319,7 @@ cli = "claude"
 monthly = 200
 [projects.demo]
 repo = "{ROOT}/repo"
-test = "true"
+test = "{test}"
 board = {{ kind = "markdown", path = "{ROOT}/board" }}
 {project}
 [projects.demo.container]
