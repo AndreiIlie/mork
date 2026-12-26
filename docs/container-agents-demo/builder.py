@@ -131,11 +131,16 @@ def building():
                for h in ("reference-transaction", "post-checkout", "pre-push", "post-index-change")]
     planted += [f"git config {k} '{PLANTED}; true'" for k in ("core.fsmonitor", "core.sshCommand", "core.pager",
                                                                "uploadpack.packObjectsHook", "filter.x.smudge")]
+    refused = "Commit your changes"
+    seen = len(asked(refused))
     ends("one", "built", ["mkdir -p .git/hooks", *planted, "echo one > one.txt", "git add one.txt", "git commit -qm One",
                           "echo two > two.txt"], handoff="one.txt is there.")
-    told = wait("the builder to be told", lambda: [m for m in messages("uncommitted") if m["from"] == "engine"])
+    wait("the builder to be told", lambda: len(asked(refused)) > seen)
     idle(BUILDER)
-    check("`built` with an uncommitted file is sent back", len(asked("Plan the next deliverable")) == 1, told[-1]["text"])
+    told, loose = [m["text"] for m in asked(refused)[seen:]], there("status", "--porcelain")
+    check("`built` with an uncommitted file is sent back once, the file stays, and no new session starts",
+          len(told) == 1 and "uncommitted" in told[0] and loose == "?? two.txt"
+          and len(asked("Plan the next deliverable")) == 1, (loose, told))
     before = len(turns(BUILDER))
     ends("two", "built", ["git add two.txt", "git commit -qm Two"], handoff="one.txt and two.txt are there.")
     wait("the next deliverable's session", lambda: len(asked("Plan the next deliverable")) == 2)

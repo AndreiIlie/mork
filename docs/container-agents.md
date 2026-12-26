@@ -88,7 +88,7 @@ A container that has stopped can't give its files, and the run says so.
 DEMO_BUILDER=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
-It takes about a minute, and its host, its stand-ins, its folder and its clean-up are those of the run above.
+It takes about half a minute, and its host, its stand-ins, its folder and its clean-up are those of the run above.
 Nothing in it needs the internet.
 The image also gets the folder `/work/demo`, owned by its user, with a made-up dependency that the repository ignores.
 
@@ -118,7 +118,7 @@ Put everything in place, take the host offline, and start it:
 REAL_CLIS=$HOME/real-clis MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other docs/container-agents-demo.sh
 ```
 
-It takes about 12 minutes.
+It takes about 13 minutes.
 It stops before anything of Mork's runs when the host or a container can open a connection to a provider: `api.anthropic.com`, `platform.claude.com`, `chatgpt.com` or `auth.openai.com`.
 
 **What runs.**
@@ -137,15 +137,21 @@ After a failure `provider.json` in the folder that stays holds all requests.
 **In the build sandbox** there is no Docker daemon.
 The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
+The builder's run passes there with all 29 checks, and so do 23 other cases, refusals and faults for the most part, each in a run of its own that isn't kept either.
 
-**On a disposable host** the script of commit `0ea884a4` passed both ways, unmodified, on 2026-12-25, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-bookworm-slim`:
+**On a disposable host** the script of commit `60377c09` passed all three ways, unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`: 128 passed, none failed, none skipped, and all 67 turns ran in containers.
+- **The builder's run**, on `node:24-bookworm`: 29 passed, none failed, none skipped, and all 43 jobs until the card was closed, turns or not, ran in containers.
+  One check showed less than it said: that `built` with an uncommitted file is sent back could pass on an earlier message about another file.
+  A copy of the script that waits for the new refusal, and looks for the file, then passed all 29 there with the same builds.
+  The script now does the same in its own words, and in those words it has run in the build sandbox alone.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, on `node:24-bookworm-slim`: 128 passed, none failed, none skipped, and all 70 turns ran in containers.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
-- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the host taken offline: 75 passed, none failed, none skipped, and all 63 turns ran in containers.
+- **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the same image and with the host taken offline: 75 passed, none failed, none skipped, and all 64 turns ran in containers.
   The accounts were made up and the providers were the script's own.
 
-The script of commit `1c45a5a7` passed both ways before, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
+The script of commit `0ea884a4` passed the last two ways before, with as many checks.
+So did that of commit `1c45a5a7`, when three of its checks could pass without showing what they said: the search for tokens in the containers' homes, the look for API keys, and the error of a Codex turn whose login was replaced.
 Four runs with stand-ins passed before that: commit `c7929e91`, before the real CLIs ran, commit `8fe4bafe`, when containers ran only Claude, commit `71dff73e`, when containers were handed no login, and commit `3174b93d`, when they had no network.
 Four earlier runs ended early, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
@@ -156,6 +162,22 @@ Four earlier runs ended early, and each led to a fix:
   Results now come from standard output alone.
 - After its reload Mork looked for the host's `codex` beside the second build, where the script had put none, so no renewal worked.
   The stand-ins are now beside both builds.
+
+### A full card's builder
+
+What the list under [The builder's run](#the-builders-run) says was shown in both places.
+Only the disposable host shows it with real mounts, with the image's own user as the owner of the clone, and with real containers being lost and removed.
+
+Only the build sandbox shows these:
+
+- `start` refuses each kind of full card that can't run in containers yet, and nothing is made.
+- An image without Git, with a repository of its own, with files that the project neither tracks nor ignores, or with a folder of another user ends in an ask that names the cause.
+- A clone that was cut short is made again, and Mork restarted during a clone or a capture runs it once.
+- A checkout that keeps changing is not captured.
+- A container lost during its clone, a capture or the look before a build waits for `resume`.
+- A bundle with another ref, another tip, a foreign history, a bad object or too much in it is refused, and so is output that isn't Mork's.
+- A failed save holds the container's removal until `retry` or `drop`.
+- Codex builds in such a clone too, as a stand-in.
 
 ### With stand-ins
 
@@ -204,7 +226,7 @@ All of this was shown on the disposable host:
   A script that a turn left goes on afterwards and wakes its seat once.
 - A Codex turn is picked up after its Mini-Mork was killed.
 - Both renew on the host, once for two running seats, which get the same new access while their earlier access is refused.
-  All 18 renewals came from the host, and none spent a refresh token twice.
+  All 19 renewals came from the host, and none spent a refresh token twice.
 - Claude's access refused during a turn: with a renewal due the turn runs again on new access, and with none due its pool closes and the engine gives the seat Codex.
 - Codex's access refused during a turn raises an ask, and the next turn starts once the login has been renewed.
 - Four failed renewals end in an ask, and `resume` tries again.
