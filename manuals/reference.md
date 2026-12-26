@@ -246,7 +246,20 @@ That user can't be root, since Claude refuses to run there without permission pr
 To reach a real provider it needs a working bundle of system certificates, which Codex trusts and Debian's slim images lack: install `ca-certificates` there, and see that `docker run --rm <image> test -s /etc/ssl/certs/ca-certificates.crt` succeeds.
 Another valid trust store is as good.
 Mork doesn't check it, and never turns certificate checks off; without one Codex fails with "workspace routing discovery failed".
-`docs/container-agents.md` has a small image to start from, and a check of the way to the provider.
+A small image to start from, with the Linux programs themselves beside its Dockerfile:
+
+```dockerfile
+FROM node:24-bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY claude codex codex-code-mode-host /usr/local/bin/
+USER node
+WORKDIR /home/node
+```
+
+`docker run --rm <image> codex doctor --network-only` then checks, without a login, whether Codex reaches its provider from there.
+It exits with 1 whenever it doesn't, so a proxy, a firewall or DNS fails it as well as a missing bundle, and its detail tells them apart.
 The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, and Codex signed in to ChatGPT with `mork login codex`: Mork renews the logins there.
 A Codex on the host with only an API key isn't used: the seat is held behind a red ask that names `mork login codex`.
 A Docker that doesn't answer is given 30 seconds first.

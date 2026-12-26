@@ -207,10 +207,10 @@ All of this was shown on the disposable host:
 - No API key was sent, though the image names one for each CLI.
 - No token was left in Mork's records, in what Docker tells or in the arguments of processes, apart from one that a command was told to print.
   Mork masked that one in what it showed of the turn: while it ran, after new access, another account and a reload, and after its end and a new start of Mork, in a container and on the host.
+  The containers' homes were searched four times after turns of either CLI, before that command, and held none.
 - A Claude killed in the middle of a command: its last words are in the seat's error, with its replaced access masked, in a container and on the host.
 - The models offered to seats in containers and on the host are of the CLIs that a pick takes there.
 - With the certificate in the image's system bundle both checks of [the image](#an-image-for-live-agents) pass, and without a bundle both fail.
-  The containers' homes were searched four times after turns of either CLI, before that command, and held none.
 
 The CLIs also asked their providers for things that the stand-in doesn't know, such as settings and event logs, and one on the host asked for `github.com`: none of it was answered.
 
@@ -331,7 +331,7 @@ The offline runs had set `SSL_CERT_FILE` and so never used the system's bundle.
 - `/run/mork/login` was absent between Claude's turns.
   After `done` on the second card no container and no network with the label `mork.container` was left.
 
-It didn't show one card with both CLIs, the fields of a live login file, a message during a turn, what a resumed seat remembered or whether it kept its container, a login that ends or is renewed, or what was billed, and no provider has approved this use.
+It didn't show one card with both CLIs, the fields of a live login file, a message during a turn, what a resumed seat remembered or whether it kept its container, a login that ends or is renewed, what was billed, or any provider's approval.
 
 ## The live check
 
@@ -379,7 +379,8 @@ Never edit, copy or move a real login file for this check.
    `mork ctl done trial-1`.
    `docker ps -a --filter label=mork.container` and `docker network ls --filter label=mork.container` list nothing of it.
 
-Stop at the first step that goes otherwise, and keep `logs/app.log`: it holds no tokens.
+Stop at the first step that goes otherwise, and keep `logs/app.log`.
+Tokens are masked there, but for [one case](#before-a-real-account): the start of an unfinished line can show one that was replaced before, so look through the file before you hand it on.
 
 ## What only a live account can show
 
