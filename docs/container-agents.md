@@ -157,16 +157,17 @@ The builder's run passes there with all 48 checks, and so do 81 other cases, ref
 
 **On a disposable host** the script has run in parts, each time unmodified, on 2026-12-26, on Ubuntu 26.04.1 with kernel 7.0.0-48 and rootless Docker 29.1.3:
 
-- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, on `node:24-bookworm-slim`, commit `9061dcf6`: 135 passed, none failed, none skipped, and all 70 turns ran in containers.
+- **With stand-ins** and `DEMO_RESTART_DOCKER=1`, on `node:24-bookworm-slim`, commit `b13c2417`, twice in a row: 135 passed, none failed, none skipped, and all turns ran in containers, 70 and then 72.
   The `claude` and `codex` that renewed logins on the host were stand-ins too.
 - **With the real CLIs**, Claude Code 2.1.354 and Codex 0.177.3, on the same image and with the host taken offline, commit `9061dcf6`: 106 passed, none failed, none skipped, and all 79 turns of the card with containers ran in them.
   The accounts were made up and the providers were the script's own.
-- **The builder's run**, on `node:24-bookworm`, commit `e4beef64`: 48 passed, none failed, none skipped, and all 44 turns ran in containers.
-  Of all 93 jobs, turns or not, the host ran the four that make a candidate, with Git alone.
+- **The builder's run**, on `node:24-bookworm`, commit `b13c2417`: 48 passed, none failed, none skipped, and all 46 turns ran in containers.
+  Of all 97 jobs, turns or not, the host ran the four that make a candidate, with Git alone.
   The commit that was checked, tested and reviewed is the one that landed and reached the backup.
 
-Commit `9061dcf6` ran no full card in containers, and the real CLIs haven't run on a build that does and has its handling of logins.
-Commit `e4beef64` is such a build. Its run with stand-ins passed 134 checks and failed one, the last in the list of failures below.
+Commit `9061dcf6` ran no full card in containers, and the real CLIs haven't run since.
+Its script passed the run with stand-ins too, with the same 135 checks.
+The script of commit `e4beef64` passed the builder's run with the same 48 checks, and 134 of the 135 with stand-ins; the last in the list of failures below is the other one.
 The script of commit `01e1ba07` passed the builder's run with 37 checks before, when a full card stopped before its review, and the run with stand-ins with 128, before one side at a time renewed the logins.
 
 The script of commit `60377c09` passed all three ways before, when no install, check or suite of a full card ran in a container yet.
