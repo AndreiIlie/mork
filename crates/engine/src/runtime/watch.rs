@@ -18,13 +18,14 @@ use super::{Engine, Live};
 use crate::jobs::folder::JobDir;
 use crate::jobs::stamps::Stamps;
 use crate::jobs::{procs, published};
+use crate::secrets::Secrets;
 use crate::{builds, cli, clock};
 
 pub(super) const CLAIM_WAIT: Duration = Duration::from_secs(5);
 // What is read of a retained stream's end, to show its turn again after a restart.
 const RESTORE_MAX: u64 = 4 * 1024 * 1024;
 
-fn cli_of_argv(argv: &[String]) -> Option<Cli> {
+pub(super) fn cli_of_argv(argv: &[String]) -> Option<Cli> {
     let first = argv.first()?;
     if first == "vibe-app-server" { Some(Cli::Vibe) } else { Cli::parse(first) }
 }
@@ -34,6 +35,21 @@ fn cli_of_argv(argv: &[String]) -> Option<Cli> {
 pub(super) fn cli_of(state: &mork_core::state::State, id: &JobId) -> Option<Cli> {
     let j = state.jobs.get(id).filter(|j| state.agents.contains_key(&j.owner))?;
     cli_of_argv(&j.spec.argv)
+}
+
+// What a CLI that ended with no result said last, for its seat's error and ask.
+fn cli_words(dir: &JobDir, masks: &Secrets) -> String {
+    let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
+    let out = std::fs::read_to_string(dir.out()).unwrap_or_default();
+    let tail: Vec<&str> = out.lines().rev().filter(|l| !l.starts_with(cli::claude::MARK_PREFIX)).take(3).collect();
+    let mut w = masks.mask(err.trim());
+    for l in tail.into_iter().rev() {
+        if !w.is_empty() {
+            w.push('\n');
+        }
+        w.push_str(&masks.mask_line(l));
+    }
+    if w.is_empty() { "the CLI ended with no result and no words".into() } else { w }
 }
 
 impl Engine {
@@ -61,7 +77,7 @@ impl Engine {
                 replayed_to,
                 stamps: Stamps::watching(dir.stamps(), held),
                 ended: false,
-                token_copy: None,
+                login: None,
             }
         })
     }
@@ -124,29 +140,9 @@ impl Engine {
         }
     }
 
-    pub(super) fn token_copy(&self, id: &JobId) -> Option<crate::login_files::Stamp> {
-        let home = std::path::Path::new(self.state.jobs.get(id)?.spec.env.get("HOME")?);
-        match cli_of(&self.state, id) {
-            Some(Cli::Agy) => crate::agy_login::stamp(home),
-            Some(Cli::Vibe) => crate::vibe_login::stamp(home),
-            _ => None,
-        }
-    }
-
-    // A renewed agy or Vibe token is in no earlier gather, so the stream's masks are read again before new output.
-    fn renew_token_masks(&mut self, id: &JobId) {
-        let copy = self.token_copy(id);
-        if self.live_of(id).token_copy != copy {
-            let masks = self.reread_secrets();
-            let live = self.live_of(id);
-            (live.token_copy, live.stream.masks) = (copy, masks);
-        }
-    }
-
     // Only complete lines are read: at the end, a last line without its newline is logged and ignored (1.4.7.4).
     // Only an agent's turn has a stream to read: other jobs settle from their files.
     pub(super) fn read_lines(&mut self, id: &JobId, dir: &JobDir, at_end: bool) {
-        self.renew_token_masks(id);
         let Live { offset, cli: Some(_), .. } = *self.live_of(id) else { return };
         let Ok(mut f) = std::fs::File::open(dir.out()) else { return };
         if f.seek(SeekFrom::Start(offset)).is_err() {
@@ -156,6 +152,8 @@ impl Engine {
         if f.read_to_end(&mut buf).is_err() {
             return;
         }
+        // Whatever printed a new token found it in the login first, so what was read holds none that isn't masked.
+        self.keep_masks(id);
         let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
         let now = clock::now_ms();
         let app_server = self.state.jobs.get(id).is_some_and(|j| cli::app_server(&j.spec));
@@ -255,9 +253,6 @@ impl Engine {
         let mut buf = Vec::new();
         f.read_to_end(&mut buf).ok()?;
         let mut st = self.stream_for(id);
-        if matches!(cli, Cli::Agy | Cli::Vibe) {
-            st.masks = self.reread_secrets();
-        }
         let stamps = Stamps::load(self.job_dir(id).stamps());
         let mut end = from;
         // A start cut mid-line is a line that reads as none.
@@ -306,9 +301,11 @@ impl Engine {
         if cli_of(&self.state, id) == Some(Cli::Vibe) {
             self.settle_vibe_flags(&stream);
         }
-        let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.clone()));
+        self.keep_masks(id);
+        let masks = self.live_of(id).stream.masks.clone();
+        let exit_facts = exit.as_ref().map(|e| (e.stopped, e.error.as_deref().map(|words| masks.mask(words))));
         let lost = self.lost_of(&job, &dir, exit.as_ref());
-        let words = || self.cli_words(&dir);
+        let words = || cli_words(&dir, &masks);
         let result = stream.result.clone();
         let mut end = mork_core::agents::recovery::end_of(job.stop_requested, exit_facts, result, lost, session, words);
         // The reply's images become copies read beneath this job's `$MORK_IO`, before anything reads them (fac-278).
@@ -442,20 +439,6 @@ impl Engine {
         let ended = Event::BuildEnded { id: job.id.clone(), commit, result, pinned };
         self.apply(&ended);
         self.live.remove(&job.id);
-    }
-
-    fn cli_words(&self, dir: &JobDir) -> String {
-        let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
-        let out = std::fs::read_to_string(dir.out()).unwrap_or_default();
-        let tail: Vec<&str> = out.lines().rev().filter(|l| !l.starts_with(cli::claude::MARK_PREFIX)).take(3).collect();
-        let mut w = err.trim().to_owned();
-        for l in tail.into_iter().rev() {
-            if !w.is_empty() {
-                w.push('\n');
-            }
-            w.push_str(l);
-        }
-        if w.is_empty() { "the CLI ended with no result and no words".into() } else { w }
     }
 
     pub(super) fn end_leftovers(&self, dir: &JobDir, wall: &WallMode, id: &JobId) {

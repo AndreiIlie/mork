@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufReader};
+use std::ops::Range;
 use std::path::Path;
 
 use mork_types::config::Config;
@@ -13,11 +14,62 @@ use crate::{files, login_files, paths::Home};
 
 // Shorter values aren't masked (3.8.1).
 const MIN: usize = 8;
+const MASK: &str = "‹secret›";
+const BASE: u32 = 0x0100_0193;
 
-/// The known secret values, each with its kind.
+/// The known secret values, each with its kind, and the digests of login tokens that may be known no longer.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Secrets {
     known: Vec<(String, String)>,
+    digests: Vec<Digest>,
+}
+
+/// What finds a login token in a text, without telling the token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Digest {
+    len: usize,
+    // Rolls along a text, so only a window that has it too is hashed.
+    sum: u32,
+    sha: String,
+}
+
+impl Digest {
+    fn of(token: &str) -> Self {
+        Self { len: token.len(), sum: sum_of(token.as_bytes()), sha: files::sha256_hex(token.as_bytes()) }
+    }
+
+    /// Its line in a file.
+    pub fn line(&self) -> String {
+        format!("{} {} {}", self.len, self.sum, self.sha)
+    }
+
+    /// The digest that such a line holds.
+    pub fn parse(line: &str) -> Option<Self> {
+        let mut words = line.split(' ');
+        let (len, sum, sha) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?, words.next()?.to_owned());
+        // A line cut short holds no digest.
+        (len >= MIN && sha.len() == 64).then_some(Self { len, sum, sha })
+    }
+
+    // Where the text holds its token.
+    fn spans(&self, text: &str, into: &mut Vec<Range<usize>>) {
+        let bytes = text.as_bytes();
+        let Some(mut sum) = bytes.get(..self.len).map(sum_of) else { return };
+        let top = (0..self.len).fold(1u32, |p, _| p.wrapping_mul(BASE));
+        for (at, window) in bytes.windows(self.len).enumerate() {
+            if at > 0 {
+                let (gone, new) = (u32::from(bytes[at - 1]), u32::from(window[self.len - 1]));
+                sum = sum.wrapping_mul(BASE).wrapping_add(new).wrapping_sub(gone.wrapping_mul(top));
+            }
+            if sum == self.sum && files::sha256_hex(window) == self.sha {
+                into.push(at..at + self.len);
+            }
+        }
+    }
+}
+
+fn sum_of(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0, |sum, b| sum.wrapping_mul(BASE).wrapping_add(u32::from(*b)))
 }
 
 fn json_values(file: io::Result<File>, pointers: &[&str]) -> Vec<String> {
@@ -102,6 +154,19 @@ impl Secrets {
             s.add("the web bridge key", &key);
         }
         s
+    }
+
+    /// The digests of the CLIs' login tokens: the shared logins, the containers' copies, and those in a seat's `own` home.
+    /// Other secrets have none, as a short one could be guessed from it.
+    pub fn login_digests(home: &Home, own: Option<&Path>) -> Vec<Digest> {
+        let mut s = Self::default();
+        s.add_agent_logins(&home.logins(), &home.login_home());
+        s.add_container_copies(&home.containers());
+        if let Some(own) = own {
+            s.add_agy(login_files::regular(own, Path::new(crate::cli::agy::TOKEN)));
+            s.add_vibe(login_files::regular(own, Path::new(crate::vibe_login::TOKEN)));
+        }
+        s.values().map(Digest::of).collect()
     }
 
     fn add_ticket_token(&mut self, config: &mork_types::config::TicketsConfig) {
@@ -232,7 +297,17 @@ impl Secrets {
         for (kind, value) in &other.known {
             all.add(kind, value);
         }
-        all
+        all.with_digests(&other.digests)
+    }
+
+    /// These secrets, and the login tokens that `digests` are of.
+    pub fn with_digests(mut self, digests: &[Digest]) -> Self {
+        for d in digests {
+            if !self.digests.contains(d) {
+                self.digests.push(d.clone());
+            }
+        }
+        self
     }
 
     pub fn values(&self) -> impl Iterator<Item = &str> {
@@ -261,11 +336,40 @@ impl Secrets {
 
     /// The text with every secret masked (`‹secret›`), for a notice or a log.
     pub fn mask(&self, text: &str) -> String {
+        let mut spans = Vec::new();
+        self.digests.iter().for_each(|d| d.spans(text, &mut spans));
+        if !spans.is_empty() {
+            return self.mask_all(text, spans);
+        }
         let mut t = text.to_owned();
         for (_, v) in &self.known {
-            t = t.replace(v.as_str(), "‹secret›");
+            t = t.replace(v.as_str(), MASK);
         }
         t
+    }
+
+    // Found before any is replaced: one secret can hold a part of another, whose rest would then show.
+    fn mask_all(&self, text: &str, mut spans: Vec<Range<usize>>) -> String {
+        for v in self.values() {
+            spans.extend(text.match_indices(v).map(|(at, _)| at..at + v.len()));
+        }
+        spans.sort_by_key(|s| s.start);
+        let (mut out, mut end) = (String::new(), 0);
+        for s in spans {
+            if s.start >= end {
+                out.push_str(&text[end..s.start]);
+                out.push_str(MASK);
+            }
+            end = end.max(s.end);
+        }
+        out + &text[end..]
+    }
+
+    /// A line of a CLI's output, masked also where JSON escapes a secret's characters.
+    pub fn mask_line(&self, line: &str) -> String {
+        let masked = self.mask(line);
+        let escaped = serde_json::from_str::<Value>(&masked).ok().filter(|v| self.contains_value(v));
+        escaped.map_or(masked, |v| self.mask_value(&v).to_string())
     }
 
     pub(crate) fn contains_value(&self, value: &Value) -> bool {
@@ -277,7 +381,7 @@ impl Secrets {
     pub fn mask_value(&self, v: &Value) -> Value {
         match v {
             Value::String(s) => Value::String(self.mask(s)),
-            Value::Number(n) if self.known.iter().any(|(_, k)| *k == n.to_string()) => Value::String("‹secret›".into()),
+            Value::Number(n) if self.known.iter().any(|(_, k)| *k == n.to_string()) => Value::String(MASK.into()),
             Value::Array(a) => Value::Array(a.iter().map(|x| self.mask_value(x)).collect()),
             Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (self.mask(k), self.mask_value(x))).collect()),
             Value::Null | Value::Bool(_) | Value::Number(_) => v.clone(),

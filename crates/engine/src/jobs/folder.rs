@@ -49,6 +49,10 @@ impl JobDir {
     pub fn stamps(&self) -> PathBuf {
         self.dir.join("out.stamps")
     }
+    /// The digests of the login tokens that were known while the job ran.
+    pub fn masks(&self) -> PathBuf {
+        self.dir.join("out.masks")
+    }
     pub fn err(&self) -> PathBuf {
         self.dir.join("err.log")
     }
