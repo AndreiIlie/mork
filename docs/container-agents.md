@@ -143,7 +143,7 @@ None does, at the refused push and its retry either.
 DEMO_REVIEW=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
-It takes a few minutes, with the image, the stand-ins and the clean-up of the builder's run, and needs no internet either.
+It takes about a minute, with the image, the stand-ins and the clean-up of the builder's run, and needs no internet either.
 Each of the project's commands waits until the script lets it go on, so that it can look into a container before anything there ends.
 
 [review.py](container-agents-demo/review.py) has one branch reviewed again and again:
@@ -292,6 +292,24 @@ Two more things about Git in the project's checkout on the host were tried in th
 - A Mork that crashed on either side of a landing's merge finished the landing and its backup once, and no hook and no file-system monitor of the checkout ran.
   That was a card on the host that had passed its verification before its project got the section.
 - `start` was refused, and a landing held, while the checkout's Git config was read from its work tree, included a file of it or named a filter command.
+
+### A branch's review
+
+**On a disposable host** [its run](#the-branch-reviews-run) passed all 45 checks twice in a row at `9fc0a169` on 2026-12-27, with no failures or skips, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+In each run the host ran only the Git jobs that made the candidates, of 67 jobs in all, and no container, network, image or folder was left.
+The builder's run passed its 64 checks there too, once, at `f64c3d16`.
+Mork itself was built at `f64c3d16` for all of these: later commits changed the script and the text alone.
+
+Only the build sandbox shows these, without Docker or with a stand-in that refuses to make a container:
+
+- A branch review is refused, and nothing is made, when no container can run the project's checks, and while a review of the branch that began on the host is live.
+  Once that one is ended, the next runs in containers.
+- `lookback` is refused with nothing made.
+- Docker that can't name the image, or can't make the container, holds the review behind a red ask.
+  `resume` tries again, and `close` leaves nothing.
+- In a clone made for verification alone, an install, checks or a suite that fail give their results, a file that Git doesn't track is no fault, and a changed tracked file or a moved commit is.
+
+The refusal of `review`, `review.merge` and `rereview` for a pull request was read in the code and not run.
 
 ### With stand-ins
 
