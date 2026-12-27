@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 87 may hold a container that verifies a review's candidate with no seat behind it, which an older build would
-/// remove under its run. A version 86 state holds none, so nothing is rewritten.
+/// Version 87 may hold a standalone review's verification container or a completed PR review's stopped seat container,
+/// which an older build would remove or fail to decode. A version 86 state holds none, so nothing is rewritten.
 pub const NEWEST: u32 = 87;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.

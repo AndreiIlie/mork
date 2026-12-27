@@ -164,24 +164,26 @@ pub fn finish(p: &mut Poster<'_>, rc: Card, ctx: Ctx<'_>) {
 }
 
 /// Reports a colleague PR's merge, including action.done, and ends its live review card (fac-161).
-pub fn merged(p: &mut Poster<'_>, c: Card, v: &Value, ctx: Ctx<'_>) {
+pub fn merged(p: &mut Poster<'_>, mut c: Card, v: &Value, ctx: Ctx<'_>) {
     let pr = c.pr.unwrap_or_default();
     let text = match (v.get("by_hand"), v.get("commit").and_then(Value::as_str)) {
         (Some(_), _) => format!("PR {pr} is marked merged by hand."),
         (None, Some(commit)) => format!("PR {pr} is merged: its merge commit is {}.", Sha::new(commit).short()),
         (None, None) => format!("PR {pr} is merged; the mirror doesn't hold its merge commit yet."),
     };
+    mark_pr_closed(&mut c);
     if ends_with_pr(&c) {
         with_pr(p, c, &format!("{text} The review card ends."), ctx);
     } else {
+        p.put_card(c.clone());
         super::cards::to_operator(p, &c.id, &text);
     }
 }
 
-/// A PR read that isn't open: its live review card ends, merged or declined (a superseded PR is
-/// declined), but for a merge of Mork's under way, whose return ends it (fac-161).
-pub fn closed(p: &mut Poster<'_>, c: Card, seen: &PrSeen, ctx: Ctx<'_>) {
-    if !ends_with_pr(&c) || c.pr != Some(seen.pr) {
+/// A PR read that isn't open: its live review card ends and any completed review's kept containers go,
+/// merged or declined (a superseded PR is declined), except while Mork's own merge is under way (fac-161).
+pub fn closed(p: &mut Poster<'_>, mut c: Card, seen: &PrSeen, ctx: Ctx<'_>) {
+    if !pr_card(&c) || c.pr != Some(seen.pr) {
         return;
     }
     let how = match seen.state {
@@ -190,13 +192,29 @@ pub fn closed(p: &mut Poster<'_>, c: Card, seen: &PrSeen, ctx: Ctx<'_>) {
         PrState::Merged => "merged",
         PrState::Declined | PrState::Superseded => "declined",
     };
-    let forge = ctx.config.forge_label(&c.project);
-    with_pr(p, c, &format!("PR {} was {how} on {forge}: the review card ends.", seen.pr), ctx);
+    mark_pr_closed(&mut c);
+    if c.stage.is_live() {
+        let forge = ctx.config.forge_label(&c.project);
+        with_pr(p, c, &format!("PR {} was {how} on {forge}: the review card ends.", seen.pr), ctx);
+    } else {
+        p.put_card(c);
+    }
+}
+
+fn mark_pr_closed(c: &mut Card) {
+    if let Some(r) = c.review.as_deref_mut() {
+        r.pr_closed = true;
+    }
+}
+
+/// A standalone PR's review card, live or ended: never our card's branch gate, which ends with it.
+pub(super) fn pr_card(c: &Card) -> bool {
+    c.mode == Mode::Review && c.pr.is_some() && super::gate::subject_of(c).is_none()
 }
 
 /// A live PR's review card, which ends with its PR: never our card's branch gate, which ends with it.
 pub(super) fn ends_with_pr(c: &Card) -> bool {
-    c.mode == Mode::Review && c.pr.is_some() && c.stage.is_live() && super::gate::subject_of(c).is_none()
+    pr_card(c) && c.stage.is_live()
 }
 
 // Whether Mork's merge of the card's PR is waiting or under way: its own, or our card's.

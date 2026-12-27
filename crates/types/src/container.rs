@@ -58,6 +58,10 @@ pub struct Container {
 pub enum Phase {
     Creating,
     Live,
+    /// Stopping between runs of a completed PR review: its Mini-Mork stops Docker and ends.
+    Stopping,
+    /// Stopped and kept between runs of a completed PR review while its PR stays open.
+    Stopped,
     /// Docker no longer has it, or has someone else's under its name: `resume` replaces it.
     Gone,
     Retiring,

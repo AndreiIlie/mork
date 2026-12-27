@@ -17,12 +17,13 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::State;
 
-/// Whether the card is a container card's linked review, each of whose seats has a clone of its own.
+/// Whether the card is a container card's review, each of whose seats has a clone of its own.
 pub fn reviews(card: &Card) -> bool {
     clones::owns(card) && card.mode == Mode::Review
 }
 
-fn foreman(card: &CardId) -> AgentKey {
+/// The agent key of `card`'s review foreman.
+pub fn foreman(card: &CardId) -> AgentKey {
     requests::agent_of(card, Role::Foreman).key
 }
 

@@ -13,7 +13,7 @@ use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
 /// delivered message, `claim.json`, `exit.json` and `container-turn.json`; and the login file a turn is handed.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];
@@ -54,6 +54,8 @@ pub enum Ask {
     Ready(Recorded),
     /// Run what job folder `job` holds in the container, or go on with it: asked again, it changes nothing.
     Run(Box<Run>),
+    /// Stop the container without removing it, then end.
+    Stop(Recorded),
     /// Remove the container, then end.
     Retire(Recorded),
     /// End, and leave the container.
@@ -81,6 +83,9 @@ pub struct Recorded {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub host_ports: Vec<Ports>,
     pub id: Option<String>,
+    /// The protocol its Mini-Mork spoke, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
     /// It was up once: work may be in it.
     pub live: bool,
 }
@@ -93,6 +98,7 @@ impl Recorded {
             image: c.image.clone(),
             host_ports: c.host_ports.clone(),
             id: c.id.clone(),
+            protocol: c.protocol,
             live: c.phase != Phase::Creating,
         }
     }
@@ -123,6 +129,8 @@ pub enum Said {
     },
     /// It stopped after it was ready.
     Stopped,
+    /// It stopped on request to wait between runs of a completed PR review.
+    Parked,
     /// It can't be used. `gone` when Docker has no such container any more.
     Failed {
         words: String,

@@ -132,8 +132,13 @@ pub fn moved(p: &mut Poster<'_>, a: Action, words: &str, tip: &Sha, ctx: Ctx<'_>
     // A done one reopens as its next run, out of reach of its last run's clone removal. The run its
     // merge was refused on merges nothing more: the next one on the new tip does (fac-134).
     if e.stage == Stage::Done {
+        let old_run = e.run;
         e.run += 1;
         e.first_seq = p.state.next_seq;
+        crate::lifecycle::stops::new_run(p, &e.id);
+        if e.contained {
+            crate::container::carry(p, &e.id, old_run, e.run);
+        }
     }
     if let Some(r) = e.review.as_deref_mut() {
         r.finished = None;

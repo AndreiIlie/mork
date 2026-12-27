@@ -95,7 +95,8 @@ Nothing reviews a review card in turn.
    A verdict that names a number nobody has, a settled finding, one you changed in your clone or one its author revised since your turn began comes back once with the reasons.
    One you don't name stays with its author and you: a later verdict can still accept it, and one accepted before stays open as it was accepted.
    A settled finding that came back is a new folder.
-   When a branch's review ends, its containers go: its next review starts you and your reviewers in new ones, with the folders of the findings still open and nothing else of your clones.
+   When a standalone branch review ends, its containers go: its next review starts you and your reviewers in new ones, with the folders of the findings still open and nothing else of your clones.
+   When a standalone PR review finishes, its seat containers stop and stay while the PR stays open, restarting on demand for later heads until the PR merges or closes.
 5. **Give the verdict for the round alone.**
    Before giving a verdict on earlier findings, run `mork ctl findings <card>` on the review card.
    Check each finding's number and recorded state against the reviewer's report.

@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
 # a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card, with
-# DEMO_BUILDER=1 a full card to its landing or, with DEMO_REVIEW=1, a branch's reviews; on a host taken offline, a
-# report card with the real ones that REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
+# DEMO_BUILDER=1 a full card to its landing, with DEMO_REVIEW=1 a branch's reviews or, with DEMO_PR=1, pull request
+# reviews and the upgrade exception against a simulated GitHub forge; on a host taken offline, a report card with the
+# real ones that REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 REAL_CLIS="${REAL_CLIS:-}"
 DEMO_BUILDER="${DEMO_BUILDER:-}"
 DEMO_REVIEW="${DEMO_REVIEW:-}"
-# Both have clones in their containers, and need no other build.
-clones="$DEMO_BUILDER$DEMO_REVIEW"
+DEMO_PR="${DEMO_PR:-}"
+# All three have clones in their containers; only the PR run reloads.
+clones="$DEMO_BUILDER$DEMO_REVIEW$DEMO_PR"
 # A clone needs an image with Git.
 BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$clones" ] || echo -slim)}"
-# The commit that the scenario's repository gives the other build: the same in every run.
+# The commits that the scenario's repository gives the other builds: the same in every run.
 OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
+INCOMPAT_COMMIT=f5b21f97ef7f4e43a080ba4deed5d9aad1af48e8
 here="$(cd "$(dirname "$0")" && pwd)"
 
 . "$here/docker-local-guard.sh"
@@ -26,7 +29,9 @@ missing() {
     exit 1
 }
 
-[ -z "$DEMO_BUILDER" ] || [ -z "$DEMO_REVIEW" ] || missing "one run is made at a time" "unset DEMO_BUILDER or DEMO_REVIEW"
+modes=0
+for m in "$DEMO_BUILDER" "$DEMO_REVIEW" "$DEMO_PR"; do [ -z "$m" ] || modes=$((modes + 1)); done
+[ "$modes" -le 1 ] || missing "one run is made at a time" "set at most one of DEMO_BUILDER, DEMO_REVIEW and DEMO_PR"
 [ -z "$REAL_CLIS" ] || [ -z "$clones" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
 for tool in docker git tar python3 bwrap systemctl "$MORK_BIN"; do
     command -v "$tool" >/dev/null 2>&1 || missing "$tool not found" "install it, or set MORK_BIN=/path/to/mork for Mork"
@@ -46,12 +51,21 @@ if [ -z "${DOCKER_HOST:-}" ]; then
     [ -n "${XDG_RUNTIME_DIR:-}" ] || missing "XDG_RUNTIME_DIR is unset" "log in as the user that runs rootless Docker"
     DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 fi
-[ -z "$clones" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
+[ -n "$DEMO_PR" ] || [ -z "$clones" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
 made_for="$("${OTHER_MORK_BIN:-false}" version --json 2>/dev/null \
     | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || made_for=none
 [ -z "$OTHER_COMMIT" ] || [ "$made_for" = "$OTHER_COMMIT" ] || missing "OTHER_MORK_BIN must name a second build, made for $OTHER_COMMIT" \
     "MORK_BUILD_COMMIT=$OTHER_COMMIT cargo build --release -p mork-app, then copy it away from the first build"
 OTHER_MORK_BIN="$(command -v "$OTHER_MORK_BIN")"
+if [ -n "$DEMO_PR" ]; then
+    incompat_for="$("${INCOMPAT_MORK_BIN:-false}" version --json 2>/dev/null \
+        | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || incompat_for=none
+    [ "$incompat_for" = "$INCOMPAT_COMMIT" ] \
+        || missing "INCOMPAT_MORK_BIN must name a third build with another Mini-Mork protocol, made for $INCOMPAT_COMMIT" \
+            "see docs/container-agents.md under The PR review's run"
+    INCOMPAT_MORK_BIN="$(command -v "$INCOMPAT_MORK_BIN")"
+    export INCOMPAT_MORK_BIN INCOMPAT_COMMIT
+fi
 export MORK_BIN OTHER_MORK_BIN DOCKER_HOST
 
 facts="$(docker info --format '{{.ServerVersion}} {{.CgroupVersion}} {{.CgroupDriver}} {{.SecurityOptions}}' 2>&1)" \
@@ -180,6 +194,7 @@ else
     scenario=run.py
     [ -z "$DEMO_BUILDER" ] || scenario=builder.py
     [ -z "$DEMO_REVIEW" ] || scenario=review.py
+    [ -z "$DEMO_PR" ] || scenario=pr.py
 fi
 docker commit "${own[@]}" "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null

@@ -1,7 +1,7 @@
 // The containers of cards' seats, and of candidates, on the engine's side: their names, a connection to each one's Mini-Mork, and
 // their removal.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,9 +85,12 @@ impl Link {
                             Ok(to) => {
                                 *asking.lock() = Some(to.clone());
                                 let hello = Said::Hello { protocol, container: name.clone() };
-                                listen(&mut line, &name, &to, &way, hello, told);
+                                let parked = listen(&mut line, &name, &to, &way, hello, told);
                                 *asking.lock() = None;
                                 to.close();
+                                if parked {
+                                    return;
+                                }
                                 "its Mini-Mork ended".to_owned()
                             }
                             Err(e) => e.to_string(),
@@ -118,19 +121,23 @@ impl Link {
     }
 }
 
-// Brings the engine what a Mini-Mork says until either ends. A request of its container goes to a thread of its own.
-fn listen(line: &mut Line, name: &str, to: &Asking, way: &Way, hello: Said, told: impl Fn(Heard) -> bool) {
+// Brings the engine what a Mini-Mork says until either ends. Returns true once it parked on purpose.
+fn listen(line: &mut Line, name: &str, to: &Asking, way: &Way, hello: Said, told: impl Fn(Heard) -> bool) -> bool {
     let mut said = hello;
     loop {
+        let parked = matches!(said, Said::Parked);
         if let Said::Asked { n, request, hash, typed } = said {
             let by = Relayed { from: Place::Container { name: name.to_owned() }, request, hash };
             answer(n, typed, by, to.clone(), way.clone());
         } else if !told(Heard::Said(said)) {
-            return;
+            return parked;
+        }
+        if parked {
+            return true;
         }
         said = match line.said() {
             Ok(Some(next)) => next,
-            _ => return,
+            _ => return false,
         };
     }
 }
@@ -149,14 +156,23 @@ impl Engine {
         if matches!(self.phase, super::Phase::Reloading { .. }) {
             return;
         }
-        self.follow_containers();
-        for want in mork_core::container::wants(&self.state, self.ctx_now()) {
+        let wants = mork_core::container::wants(&self.state, self.ctx_now());
+        let wanted: BTreeSet<&str> = wants
+            .iter()
+            .filter_map(|w| match w {
+                Want::Ready(n) | Want::Stop(n) => Some(n.as_str()),
+                Want::Name(_) => None,
+            })
+            .collect();
+        self.follow_containers(&wanted);
+        for want in wants {
             match want {
                 Want::Name(agent) => {
                     let made = self.new_container();
                     self.apply(&Event::ContainerNamed { agent, made });
                 }
                 Want::Ready(name) => self.ask_ready(&name),
+                Want::Stop(name) => self.ask_stop(&name),
             }
         }
     }
@@ -168,9 +184,12 @@ impl Engine {
         Ok((format!("mork-{hex}"), docker))
     }
 
-    fn follow_containers(&mut self) {
+    fn follow_containers(&mut self, wanted: &BTreeSet<&str>) {
         let used = |name: &str| {
-            self.state.containers.get(name).is_some_and(|c| matches!(c.phase, Phase::Creating | Phase::Live))
+            self.state.containers.get(name).is_some_and(|c| {
+                matches!(c.phase, Phase::Creating | Phase::Live | Phase::Stopping)
+                    || (c.phase == Phase::Stopped && wanted.contains(name))
+            })
         };
         self.links.open.retain(|name, link| {
             let keep = used(name);
@@ -197,6 +216,20 @@ impl Engine {
             return;
         }
         link.asked = link.ask(Ask::Ready(Recorded::of(c)));
+        link.waiting = if link.asked { None } else { link.waiting.or_else(|| Some(clock::instant())) };
+    }
+
+    fn ask_stop(&mut self, name: &str) {
+        if self.links.open.get(name).is_none_or(|link| link.asked) {
+            return;
+        }
+        let gone = Folder::of(&self.opts.home, name).and_then(|f| crate::container_login::take_back(&f.login()));
+        if let Err(e) = gone {
+            self.log(&format!("{name}: its turn's login couldn't be removed: {e}"));
+        }
+        self.links.logins.clear_copy(name);
+        let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.open.get_mut(name)) else { return };
+        link.asked = link.ask(Ask::Stop(Recorded::of(c)));
         link.waiting = if link.asked { None } else { link.waiting.or_else(|| Some(clock::instant())) };
     }
 
@@ -230,7 +263,11 @@ impl Engine {
         };
         let greeted = matches!(said, Said::Hello { .. });
         let known = greeted || matches!(said, Said::Created { .. });
+        let parked = matches!(said, Said::Parked);
         self.apply(&Event::ContainerSaid { name: name.clone(), said });
+        if parked && let Some(link) = self.links.open.remove(&name) {
+            link.close();
+        }
         if known {
             self.serve_calls(&name);
         }
@@ -290,7 +327,16 @@ pub(super) fn remove(
 ) -> Result<Value, ActionFailure> {
     let words = |e: std::io::Error| failed(format!("{name}: {e}"));
     let folder = Folder::of(&c.home, name).map_err(words)?;
-    let (mut line, _) = folder.open(&c.home, &c.bin).map_err(words)?;
+    if keep.is_none() && recorded.protocol.is_some_and(|p| !mork_types::mini::PROTOCOLS.contains(&p)) {
+        return remove_incompatible(&folder, name, recorded);
+    }
+    let (mut line, _) = match folder.open(&c.home, &c.bin) {
+        Ok(opened) => opened,
+        Err(e) if keep.is_none() && e.kind() == std::io::ErrorKind::Unsupported => {
+            return remove_incompatible(&folder, name, recorded);
+        }
+        Err(e) => return Err(words(e)),
+    };
     let packing = super::container_keep::Packing { c, card, folder: &folder, recorded };
     let kept = keep.map(|k| packing.save(&mut line, k)).transpose()?.flatten();
     line.ask(&Ask::Retire(recorded.clone())).map_err(words)?;
@@ -307,4 +353,20 @@ pub(super) fn remove(
         Some(kept) => json!({"found": found, "handoff": kept}),
         None => json!({"found": found}),
     })
+}
+
+fn remove_incompatible(folder: &Folder, name: &str, recorded: &Recorded) -> Result<Value, ActionFailure> {
+    let words = |e: std::io::Error| failed(format!("{name}: {e}"));
+    folder.leave();
+    let found = match crate::jobs::mini::retire_direct(folder, name, recorded) {
+        Said::Retired { found } => found,
+        Said::Failed { words, .. } => return Err(failed(words)),
+        other => return Err(failed(format!("{name}: unexpected result removing container: {other:?}"))),
+    };
+    match std::fs::remove_dir_all(folder.dir()) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(words(e)),
+    }
+    Ok(json!({"found": found, "incompatible": true}))
 }

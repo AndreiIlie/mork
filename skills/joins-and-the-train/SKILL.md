@@ -31,7 +31,7 @@ A commit that moved, or a path that isn't clean, new files included, voids the r
 Its review's seats run in containers too, each with a clone of its own at that commit, and a finding goes from one to another, and to the builder, as a folder.
 A moved base is never merged into it by the engine, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
 
-**A branch review whose seats run in containers** has its candidate checked and tested in a verification container instead: made for that candidate alone, with a clone at its commit and no seat in it, and gone once the checks and any suite are over.
+**A standalone branch or PR review whose seats run in containers** has its candidate checked and tested in a verification container instead: made for that candidate alone, with a clone at its commit and no seat in it, and gone once the checks and any suite are over.
 Its results name the commit, the image and the command.
 A run that moved the commit or changed a tracked file, or a container that was lost, holds the review behind a red ask, and `resume` runs it again in a new one.
 

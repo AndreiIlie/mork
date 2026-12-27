@@ -313,7 +313,8 @@ impl Worktree {
         let branch = self.card.branch.clone().ok_or("the card has no branch")?;
         let start = from.add("start", at, format!("refs/remotes/origin/{branch}"))?;
         let mut held = Beside::default();
-        from.beside(&mut held, at, ("base", &k.on), format!("refs/remotes/origin/{}", self.project.base))?;
+        let dest = self.card.review.as_deref().and_then(|r| r.dest.as_deref()).unwrap_or(&self.project.base);
+        from.beside(&mut held, at, ("base", &k.on), format!("refs/remotes/origin/{dest}"))?;
         let (author, round) = (self.author.clone(), Some(held));
         Ok(Fresh { start, branch: Some(branch), base: None, local_base: None, author, round })
     }
@@ -338,7 +339,8 @@ impl Worktree {
         let branch = self.card.branch.as_deref().ok_or("the card has no branch")?;
         let start = from.add("start", at, format!("refs/remotes/origin/{branch}"))?;
         let mut held = Beside { again, ..Beside::default() };
-        from.beside(&mut held, at, ("base", &round.base), format!("refs/remotes/origin/{}", self.project.base))?;
+        let dest = self.card.review.as_deref().and_then(|r| r.dest.as_deref()).unwrap_or(&self.project.base);
+        from.beside(&mut held, at, ("base", &round.base), format!("refs/remotes/origin/{dest}"))?;
         let before = self.previous_round(round)?;
         if let Some((commit, into)) = &before.at {
             from.beside(&mut held, at, ("previous", commit), into.clone())?;

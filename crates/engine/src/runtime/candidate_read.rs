@@ -41,6 +41,9 @@ impl Engine {
     pub(super) fn candidate_read(&mut self, id: &JobId, end: JobEnd) {
         self.pipe.work.settling.remove(id);
         let Some(job) = self.state.jobs.get(id).filter(|j| j.settled.is_none()).cloned() else { return };
+        if !job.stop_requested && self.read_review_threads(&job, &end) {
+            return;
+        }
         self.finish_work(&job, if job.stop_requested { JobEnd::Stopped } else { end });
     }
 }

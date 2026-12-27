@@ -74,6 +74,12 @@ pub struct Renewals {
     behind: BTreeMap<AgentKey, Behind>,
 }
 
+impl Renewals {
+    pub(super) fn clear_copy(&mut self, container: &str) {
+        self.copies.insert(container.to_owned(), None);
+    }
+}
+
 // A container's turn that hasn't settled.
 struct Running {
     job: JobId,

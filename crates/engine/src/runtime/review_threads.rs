@@ -11,7 +11,15 @@ use crate::forge;
 
 impl Engine {
     pub(super) fn read_review_threads(&mut self, job: &Job, end: &JobEnd) -> bool {
-        let Some(Purpose::Clone { card, .. }) = &job.purpose else { return false };
+        let card = match &job.purpose {
+            Some(Purpose::Clone { card, .. }) => card,
+            Some(Purpose::SeatClone { agent, card, round: Some(_), .. })
+                if *agent == mork_core::container::rounds::foreman(card) =>
+            {
+                card
+            }
+            _ => return false,
+        };
         let JobEnd::Finished { reply: Ok(_), .. } = end else { return false };
         let Some(c) = self.state.cards.get(card).filter(|c| c.mode == Mode::Review) else { return false };
         let Some(pr) = c.pr else { return false };

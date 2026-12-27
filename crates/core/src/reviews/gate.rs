@@ -297,12 +297,15 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
     let id = super::cards::card_id(subject.project.as_str(), subject.pr?);
     let prior = p.card(&id).filter(|c| entry(c) && c.pr == subject.pr)?;
     let mut rc = if prior.stage.is_live() {
+        if prior.contained != subject.contained {
+            return None;
+        }
         super::end::adopted(p, prior, &subject.id);
         let mut rc = p.card(&id)?;
         crate::queue::candidates::drop_candidate(p, &mut rc);
         rc
     } else if prior.review.as_ref().is_some_and(|r| r.open_findings().next().is_some()) {
-        super::cards::reopen(p, prior, base, commit, ctx)
+        super::cards::reopen(p, prior, base, commit, subject.contained, ctx)
     } else {
         return None;
     };
