@@ -460,6 +460,18 @@ Standalone probes on the same host also passed: at `9e0d167b`, a completed host 
 Not shown in that run: a real forge (GitHub or Bitbucket), Bitbucket's PR endpoints, `stop` during a verification run, and slot contention between verification containers.
 The script had one more check then, that a full card of Mork's own project is refused; such a card may start since, and the script hasn't run again without that check.
 
+### The look-backs
+
+**On the same disposable host**, taken offline, [their run](#the-look-backs-run) passed all 53 checks on 2026-12-27 at `673cf352`, with no failures or skips, in 1 minute and 2 seconds, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+Its binary was built at `306c0afe`, from which only the script differs.
+No container, network or volume was left.
+
+The first run, at `306c0afe`, passed 27 checks and stopped in the scheduled Pulse by the script's own fault: it answered the open question with a plain message, which doesn't close one, and the Pulse went on waiting.
+The script now names the question in its answer.
+
+The run with stand-ins passed its 154 checks at `306c0afe` too, with `DEMO_RESTART_DOCKER=1` and all 78 turns of its first card in containers.
+The PR review's run hasn't run since its refusal of a look-back changed to the one for `copy` files.
+
 ### Mork's builds of itself
 
 **On the same disposable host**, with 6 processors, 5.8 GiB of memory, 6 GiB of swap and glibc 2.43, [its run](#the-self-builds-run) passed all 40 checks on 2026-12-27 at `42d9c9be`, with `DEMO_RESTART_DOCKER=1`, no failures or skips and nobody helping it, in 3 minutes and 49 seconds.
@@ -950,6 +962,6 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - A Mork that restarts after Codex's access was refused, while its first usage read gets no answer: it finds a refusal it has forgotten by that read, for which a Codex turn in a container waits 20 seconds at most, and without an answer that turn is refused once more.
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
-- A look-back in containers: [its run](#the-look-backs-run) is written, and hasn't run on a host with Docker yet.
+- A look-back by a real CLI, and an automatic pass held back or started by Vibe's spare: [the look-backs' run](#the-look-backs-run) has stand-ins and made-up quota stances alone.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
 - A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.
