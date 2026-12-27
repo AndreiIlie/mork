@@ -435,7 +435,7 @@ The script had one more check then, that a full card of Mork's own project is re
 
 **On the same disposable host**, with 6 processors, 5.8 GiB of memory, 6 GiB of swap and glibc 2.43, [its run](#the-self-builds-run) passed all 40 checks on 2026-12-27 at `42d9c9be`, with `DEMO_RESTART_DOCKER=1`, no failures or skips and nobody helping it, in 3 minutes and 49 seconds.
 The image was the one built with the commands above.
-Mork's real source at that commit, with its web pages, took 88 seconds from an empty container to the installed build; at `c814788b` it had taken 86.
+Mork's real source at that commit, with its web pages, took 88 seconds from an empty container to the installed build.
 The installed program started on that host, named its commit and answered as a Mork of its own.
 No container or network of a build was left.
 That was before the branch and PR reviews in containers were merged into the same code, and it hasn't run since.
@@ -444,6 +444,8 @@ The first run, at `c814788b`, failed in two places, both the script's own:
 - It paused the program that reads a build's results and waited for `docker kill` before it let that go on, while Docker waited for the reader.
   It now lets the reader go on as soon as the container is dead.
 - Its small project didn't ignore the image's `node_modules`, so the full card's clone was refused.
+
+A copy of that script with the second fault corrected then ran without the scenes of failed and cut builds, and passed its 22 checks: the real source took 86 seconds there.
 
 The builder's run passed its 64 checks at `c814788b` too, and the run with stand-ins its 134.
 
