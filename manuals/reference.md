@@ -540,7 +540,7 @@ A full card's builder gets a clone at the last commit Mork took, and is told tha
 Once its last `built` was taken it is told nothing, and Mork runs again what was lost.
 
 **How it reaches Mork.**
-In a container, `mork ctl` and `mork manual` go through the one socket in `/run/mork` to its Mini-Mork, which passes them to Mork with the text of any file they name.
+In a container, `mork ctl` and `mork manual` go through the one socket in `/run/mork` to its Mini-Mork, which passes their words to Mork with the text of any `--<name>-file` attachment (such as `--text-file` or `--task-file`), while bare `--file` citations travel as path words alone.
 Every process of the container may use it, a script left running between turns included.
 Mork runs each command as the container's own seat, with that seat's rights and no others.
 The Mini-Mork answers only a process whose cgroup is its own container's.
@@ -548,7 +548,7 @@ A command that gets no answer is sent again under the same request ID, after 100
 What a command changed is saved with its answer, so a repeat gets that answer and changes nothing again.
 The same ID with other words is refused.
 A script's message to its own idle seat wakes it; one to its own stopped, paused or failed seat waits as news, and one to its own cut seat is read after `resume`.
-A command and its files are at most 2 MiB, the command itself at most 1 MiB, and a container has at most 64 requests open at once: one more waits its turn by trying again.
+A command and its attached files are at most 2 MiB, the command itself at most 1 MiB, and a container has at most 64 requests open at once: one more waits its turn by trying again.
 From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
 
 **How it ends.**
@@ -1292,7 +1292,7 @@ Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, r
 Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
 Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
-Its input file names a file in the card's work folder, outside the clone, listing the operator's corrections on each card landed since the previous Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
+Its input file names a corrections file outside the clone — in the card's work folder on the host, or `/run/mork/inputs/corrections.json` in a container — listing the operator's corrections on each card landed since the previous Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
 
 Scheduled passes start when any threshold is met.
 Landings count landed cards, edits count committed project memory writes and deletes, and notes count outstanding project lessons filed since the baseline.

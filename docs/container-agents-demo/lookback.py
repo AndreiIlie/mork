@@ -24,21 +24,27 @@ from common import (
 )
 from review import a_day_passes
 
-SWEEP, PULSE, DREAM, NEXT = (f"lookback-demo-{n}" for n in range(1, 5))
+SWEEP, PULSE, DREAM, NEXT, AUTO = (f"lookback-demo-{n}" for n in range(1, 6))
 INPUTS, FILE, CORRECTIONS = "/run/mork/inputs", "lookback.json", "corrections.json"
 BIG = [f"big-{n}.txt" for n in range(1, 4)]  # Together past what one command may carry.
 DAY = 86_400_000
 LIMIT = 256 << 20
 AGY = '[pools."agy gemini"]\nmonthly = 20\n'
-# It deletes each lesson that begins with "Late", for as long as Mork lets it.
-DELETER = """
+# It deletes each lesson that begins with "Late", for as long as Mork lets it, and logs each attempt.
+DELETER = r"""
+const fs = require('fs')
 const { spawnSync } = require('child_process')
 const ctl = (...words) => spawnSync('mork', ['ctl', ...words], { encoding: 'utf8' })
-setInterval(() => {
+const timer = setInterval(() => {
   const said = ctl('notes', 'demo')
   if (said.status !== 0) return
-  for (const n of JSON.parse(said.stdout).notes.notes)
-    if (n.kind === 'lesson' && n.text.startsWith('Late')) ctl('notes.delete', 'demo', String(n.id))
+  for (const n of JSON.parse(said.stdout).notes.notes) {
+    if (n.kind !== 'lesson' || !n.text.startsWith('Late')) continue
+    const tried = ctl('notes.delete', 'demo', String(n.id))
+    const out = (tried.stdout + tried.stderr).trim()
+    fs.appendFileSync('deleter.log', JSON.stringify({ id: String(n.id), code: tried.status, out }) + '\n')
+    if (tried.status !== 0) return clearInterval(timer)
+  }
 }, 200)
 """
 laid = ""  # The configuration without a pass.
@@ -90,6 +96,55 @@ def notes(kind, project="demo"):
 def lesson(text, project="demo"):
     """Files it as the operator would, and returns its number."""
     return str(json.loads(did_ctl("notes.add", "lesson", text, "--project", project))["notes.add"]["id"])
+
+
+def lessons():
+    return {str(n["id"]) for n in notes("lesson")}
+
+
+def deleter_tried(seat, note):
+    code, text = inside(seat, "sh", "-c", 'cat "$HOME/deleter.log"')
+    if code != 0:
+        return []
+    found = []
+    for raw in text.splitlines():
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if row["id"] == note:
+            found.append(row)
+    return found
+
+
+def buzzed(row):
+    try:
+        return row["code"] != 0 and json.loads(row["out"]).get("err", {}).get("code") == "buzz"
+    except json.JSONDecodeError:
+        return False
+
+
+def end_refuses_deleter(name, seat, what, trigger, label):
+    """Ends a Dream pass whose foreman earned a closing turn, verifies its already-running background script is refused
+    once the card leaves Stage::Report, then lets the closing turn and clean-up finish."""
+    late = None
+
+    def ends():
+        nonlocal late
+        trigger()
+        wait(f"{seat}'s closing turn", lambda: log(seat, "step", "closing"))
+        late = lesson(f"Late, after {name} ended.")
+        tried = wait(f"{seat}'s script to be refused", lambda: deleter_tried(seat, late))
+        check(label,
+              card(name)["stage"] == "done" and late in lessons()
+              and any(buzzed(t) for t in tried)
+              and any(e["command"] == "notes.delete" and e["from"] == {"agent": seat} for e in journal("buzz")),
+              (card(name)["stage"], tried))
+        code, out = inside(seat, "sh", "-c", 'touch "$HOME/demo/end-closing"')
+        return code == 0, out
+
+    cleaned(what, ends)
+    did_ctl("notes.delete", "demo", late)
 
 
 def memory(name):
@@ -402,34 +457,35 @@ def dreaming():
     drop = lambda note: f"mork ctl notes.delete demo {note}"
     by = lambda seat, text, note: [inside(seat, "sh", "-c", c) for c in (write_as(text), drop(note))]
     did_it = steps(f, "fold", write_as("Names are short."), drop(kept[0]),
-                   f"mork ctl spawn {DREAM} researcher 'Check a fact.' --difficulty code=2.0")
-    left = lambda: {str(n["id"]) for n in notes("lesson")}
+                   f"mork ctl spawn {DREAM} researcher 'Check a fact.' --difficulty code=2.0", tool="Read")
     check("in its turn it rewrites a memory and deletes a lesson, both at once",
-          not [s for s in did_it if s[0]] and "Names are short." in memory("naming") and kept[0] not in left(), did_it)
+          not [s for s in did_it if s[0]] and "Names are short." in memory("naming") and kept[0] not in lessons(),
+          did_it)
     begun(r)
     steps(dm, "aside", "true")
     for who, seat in (("a researcher", r), ("the foreman's DM", dm)):
         tried = by(seat, "Names are odd.", kept[1])
-        check(f"{who} may do neither", all(code != 0 for code, _ in tried) and kept[1] in left()
+        check(f"{who} may do neither", all(code != 0 for code, _ in tried) and kept[1] in lessons()
               and "Names are odd." not in memory("naming"), tried)
     quiet(DREAM)
     before = len(turns(f))
     between = by(f, "Names are brief.", kept[1])
-    check("the foreman may between its turns", not [b for b in between if b[0]] and kept[1] not in left()
+    check("the foreman may between its turns", not [b for b in between if b[0]] and kept[1] not in lessons()
           and "Names are brief." in memory("naming") and len(turns(f)) == before, between)
-    ready(f, "ready")
+    tell(f, "ready", outcome="report-ready",
+         then={"name": "closing", "until": "end-closing", "reply": {"feedback": "nothing"}})
     did(f, "ready")
     after = by(f, "Names are few.", kept[2])
     check("and after `report-ready`, until `done`", card(DREAM)["stage"] == "report" and not [a for a in after if a[0]]
-          and "Names are few." in memory("naming") and kept[2] not in left(), after)
+          and "Names are few." in memory("naming") and kept[2] not in lessons(), after)
     inside(f, "sh", "-c", 'cat > "$HOME/deleter.js"', stdin=DELETER)
     background(f, "node deleter.js")
     early = lesson("Late, but before the end.")
-    check("a script that it left running deletes a lesson too", within("the lesson to go", lambda: early not in left()))
-    cleaned("`done`", lambda: ctl("done", DREAM))
-    late = lesson("Late, after the end.")
-    check("but none once the card has ended", not within("it to go", lambda: late not in left(), patience=5))
-    did_ctl("notes.delete", "demo", late)
+    check("a script that it left running deletes a lesson too", within("the lesson to go", lambda: early not in lessons()))
+    end_refuses_deleter(
+        DREAM, f, "`done`", lambda: did_ctl("done", DREAM),
+        "but once `done` ends the report, the running script is refused",
+    )
 
 
 def hosted():
@@ -504,6 +560,29 @@ def sparing():
     cleaned("`close`", lambda: ctl("close", NEXT, "only its start was wanted"))
     check("a closed pass moves no last run", cursor("demo", "dream").get("started_ms") == card(DREAM)["started_ms"],
           cursor("demo", "dream"))
+    trigger = lesson("One more lesson for auto Dream.")
+    auto = wait("a second auto Dream", started, losing=True)
+    check("another lesson starts an auto Dream in containers",
+          (auto, journal("card.start", auto[0])[0]["pool"]) == ([AUTO], "claude main"), auto)
+    fa = foreman(AUTO)
+    begun(fa)
+    did_ctl("stance", "claude main", "save")
+    steps(fa, "fold", "true", tool="Read")
+    quiet(AUTO)
+    inside(fa, "sh", "-c", 'cat > "$HOME/deleter.js"', stdin=DELETER)
+    background(fa, "node deleter.js")
+    early = lesson("Late, before auto end.")
+    check("a script in an auto Dream deletes a lesson while the report is open",
+          within("the lesson to go", lambda: early not in lessons()))
+    end_refuses_deleter(
+        AUTO, fa, "the auto Dream's own end",
+        lambda: tell(fa, "auto-ready", outcome="report-ready",
+                     then={"name": "closing", "until": "end-closing", "reply": {"feedback": "nothing"}}),
+        "once automatic completion ends the report, the running script is refused",
+    )
+    check("an automatically completed Dream advances its last run",
+          cursor("demo", "dream").get("started_ms") == card(AUTO)["started_ms"], cursor("demo", "dream"))
+    did_ctl("notes.delete", "demo", trigger)
 
 
 def ending():

@@ -1,5 +1,5 @@
-// `mork` in a sandbox (`mork relay <settings> <words…>`) or a container: it sends the words as typed, with the files
-// they name, and prints the host's answer. It never reads the words' meaning, so it can outlive the host's build.
+// `mork` in a sandbox (`mork relay <settings> <words…>`) or a container: sends the words with `--<name>-file`
+// attachments (not bare `--file` citations), without reading command meaning so it can outlive the host's build.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
