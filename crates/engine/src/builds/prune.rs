@@ -9,11 +9,47 @@ use std::path::{Path, PathBuf};
 
 use mork_types::job::JobSpec;
 
-use super::{MANIFEST_FORMAT, Manifest, manifest, pins};
+use super::{BuildError, MANIFEST_FORMAT, Manifest, io, manifest, pins};
 use crate::files;
 use crate::paths::Home;
 
 const MAX_MANIFEST_BYTES: usize = 1 << 20;
+const INSTALL_LOCK: &str = ".install.lock";
+
+fn open_install_lock(builds: &Path) -> std::io::Result<File> {
+    std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(builds.join(INSTALL_LOCK))
+}
+
+pub(super) fn lock_install(builds: &Path) -> Result<File, BuildError> {
+    let lock = open_install_lock(builds).map_err(io(INSTALL_LOCK))?;
+    lock.lock().map_err(io(INSTALL_LOCK))?;
+    Ok(lock)
+}
+
+fn is_staging(dir: &Path) -> bool {
+    dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(".tmp-"))
+}
+
+// Call only while holding the install lock so a live staging folder is never removed.
+pub(super) fn clear_staging(builds: &Path) {
+    let Ok(dirs) = files::child_dirs(builds) else { return };
+    for dir in dirs.into_iter().filter(|d| is_staging(d)) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+// Removes staging folders left by a killed install, unless another process holds the install lock.
+pub(crate) fn sweep_staging(home: &Home) {
+    let builds = home.builds();
+    let Ok(dirs) = files::child_dirs(&builds) else { return };
+    if !dirs.iter().any(|d| is_staging(d)) {
+        return;
+    }
+    let Ok(lock) = open_install_lock(&builds) else { return };
+    if lock.try_lock().is_ok() {
+        clear_staging(&builds);
+    }
+}
 
 /// Keeps the running and pinned builds and the two newest others, plus builds in use temporarily.
 /// Also removes confirmed unused pre-rename `factory` builds without counting them toward the two newest.

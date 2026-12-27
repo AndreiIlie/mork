@@ -50,6 +50,7 @@ impl Engine {
 
     /// Removes what ended container builds left, on a thread: Docker may take its time or be away.
     pub(super) fn sweep_builds(&self) {
+        builds::sweep_staging(&self.opts.home);
         let running = self.state.jobs.values().filter(|j| j.settled.is_none()).map(|j| j.id.as_str()).collect();
         let left = builds::contained::leftovers(&self.opts.home, &running);
         if left.is_empty() {

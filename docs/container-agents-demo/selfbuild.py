@@ -166,7 +166,7 @@ def in_container(ran, home):
 def refused(what, name, commit, before, says=""):
     """Checks that a build failed with those words, installed nothing, moved no pin and left nothing."""
     words = settled(name)
-    wrong = [n for n in os.listdir(f"{HOME}/builds") if n == commit or n.startswith(f".{commit}.tmp-")]
+    wrong = [n for n in os.listdir(f"{HOME}/builds") if n in (commit, f".tmp-{commit}")]
     after = clean()
     check(f"{what}: the build fails, installs nothing and leaves the pin, the shortcut and Docker as they were",
           words != "applied" and says in words and not wrong and pinned() == before and not any(after),

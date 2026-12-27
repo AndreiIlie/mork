@@ -82,7 +82,7 @@ fn io(what: impl Into<String>) -> impl FnOnce(std::io::Error) -> BuildError {
 pub use pins::{
     PinNext, ReloadNote, check_reload_target, finish_reload, moved_to_since, pin, reconcile, reload_said, write_pin,
 };
-pub(crate) use prune::prune;
+pub(crate) use prune::{prune, sweep_staging};
 pub use shortcut::{check_shortcut, ensure_shortcut, link_path};
 pub use spoken::check_startup_minis;
 
@@ -183,12 +183,17 @@ pub struct Made {
 }
 
 /// Puts a finished build from its job's `io/` in place (its `web-dist` as `web/dist` when made with one), refusing one
-/// of another commit: via a staging folder in `builds/`, renamed to `builds/<c>`, the source folder removed (1.8.3, step 5).
+/// of another commit: via `builds/.tmp-<c>`, renamed to `builds/<c>`, the source folder removed (1.8.3, step 5).
 pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(), BuildError> {
     use std::io::Read;
+    let builds = home.builds();
+    std::fs::create_dir_all(&builds).map_err(io(builds.display().to_string()))?;
+    // Serialises concurrent installs and lets a dead run's staging folder be removed on the next one.
+    let _lock = prune::lock_install(&builds)?;
+    prune::clear_staging(&builds);
     // Already in place (a crash after the rename, before the state knew): done, once.
     if manifest(home, commit).is_some_and(|m| m.commit == commit) {
-        let _ = std::fs::remove_dir_all(home.builds().join("src").join(commit));
+        let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
         return Ok(());
     }
     let mut text = String::new();
@@ -214,21 +219,13 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(
         mini_protocols: Some(list(&v["mini_protocols"])),
         built_ms: clock::now_ms(),
     };
-    let builds = home.builds();
-    std::fs::create_dir_all(&builds).map_err(io(builds.display().to_string()))?;
-    let (tmp, ()) =
-        files::temporary(&builds, commit, |tmp| std::fs::create_dir(tmp)).map_err(io(builds.display().to_string()))?;
+    let tmp = builds.join(format!(".tmp-{commit}"));
     if let Err(e) = stage(&tmp, io_dir, &m, made) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
     if let Err(e) = std::fs::rename(&tmp, builds.join(commit)) {
         let _ = std::fs::remove_dir_all(&tmp);
-        // Another build of this commit finished its rename first.
-        if manifest(home, commit).is_some_and(|existing| existing.commit == commit) {
-            let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
-            return Ok(());
-        }
         return Err(io(tmp.display().to_string())(e));
     }
     let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
