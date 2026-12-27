@@ -359,7 +359,7 @@ def entries():
 
 
 def settled():
-    return [x["n"] for x in card()["review"]["raised"] if x["resolved"]]
+    return [x["n"] for x in card()["review"]["raised"] if x.get("resolved")]
 
 
 def passing():
@@ -377,7 +377,7 @@ def passing():
 
     def passes():
         ruled("pass", "review-pass", ['test "$(wc -l < two.txt)" = 2', f"mork ctl resolve {REVIEW} 2"])
-        return card()["review"]["finished"]["clean"], card()["review"]["finished"]
+        return card()["review"]["finished"].get("clean"), card()["review"]["finished"]
 
     cleaned("the clean review's end", passes)
     a_day_passes()
@@ -423,7 +423,7 @@ def bare():
     review("bare")
     wait("its second run", lambda: card(this)["run"] == 2 and card(this)["stage"] == "done")
     check("the same branch reviewed again ends with no container and no turn",
-          card(this)["review"]["finished"]["clean"] and len(results("container.named")) == named, card(this)["run"])
+          card(this)["review"]["finished"].get("clean") and len(results("container.named")) == named, card(this)["run"])
 
 
 def host():
