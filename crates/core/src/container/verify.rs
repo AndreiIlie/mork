@@ -4,7 +4,7 @@
 use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::Config;
 use mork_types::container::{Container, Phase};
-use mork_types::review::Verdict;
+use mork_types::review::{Contents, Verdict};
 use mork_types::work::{FinalRun, Purpose};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
@@ -58,7 +58,8 @@ fn made_for<'a>(state: &'a State, card: &Card, k: &Candidate) -> Option<&'a Cont
     state.containers.values().filter(|c| c.phase != Phase::Retiring).find(of)
 }
 
-/// The ID of the image that the candidate's runs are made in: its container's, or the project's as the candidate was made.
+/// The candidate's current verification image ID: its live container's, else the latest run's image once one has run
+/// (or the project's image when the candidate was made).
 pub(super) fn image<'a>(state: &'a State, card: &'a Card) -> Option<&'a str> {
     let k = candidate(card)?;
     let there = made_for(state, card, k).filter(|c| c.phase != Phase::Gone).and_then(|c| c.image_id.as_deref());
@@ -184,24 +185,27 @@ pub(crate) fn image_ran(c: &mut Card, k: &mut Candidate, purpose: &Purpose, run:
     }
 }
 
-/// Whether a verification container's candidate has no checks result yet for the image its suite ran in.
+/// Whether a verification container's candidate has no standing failed-check output, so its caller tests whether a
+/// checks pass still stands and rechecks if not.
 pub(crate) fn needs_recheck(c: &Card) -> bool {
     serves(c) && c.checks_output.is_none()
 }
 
-/// Clears a container review's prior approvals on its candidate's files when a post-suite recheck fails or when checks
-/// fail in a different image than the latest passed round weighed, so a new round weighs that check output.
+/// Clears a container review's prior approvals and kept empty changes when a post-suite recheck fails or when checks
+/// fail in a different image than the latest passed or failed round weighed, so a new round weighs the check output.
 pub(crate) fn clear_approvals(p: &mut Poster<'_>, c: &mut Card, k: &mut Candidate) {
     let recheck = std::mem::take(&mut k.recheck);
     if !serves(c) {
         return;
     }
-    if recheck {
-        k.review_changes = None;
-    }
     let Some(r) = c.review.as_deref_mut() else { return };
     let passed = r.current().rev().find(|round| round.verdict == Some(Verdict::Passed));
-    if recheck || passed.is_some_and(|round| round.image != k.image) {
+    let failed = r.last_read().filter(|round| round.verdict == Some(Verdict::Failed));
+    let failed_changed = failed.is_some_and(|round| round.image != k.image);
+    if recheck || (failed_changed && k.review_changes.as_ref().is_some_and(Contents::is_empty)) {
+        k.review_changes = None;
+    }
+    if recheck || failed_changed || passed.is_some_and(|round| round.image != k.image) {
         r.approved.retain(|path, _| !k.contents.contains_key(path));
         p.put_card(c.clone());
     }
