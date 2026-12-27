@@ -222,9 +222,9 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 
 ### container
 
-In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report and full cards a Docker container of its own: the foreman or builder, its researchers and their direct-message seats.
+In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards, full cards and branch reviews a Docker container of its own: the foreman or builder, its reviewers and researchers and their direct-message seats.
 It is an early stage, for a disposable project: with live accounts two report cards have run, one on Claude and one on Codex.
-Everything else has been shown only with made-up accounts at a stand-in provider, and full cards only with stand-ins for both CLIs.
+Everything else has been shown only with made-up accounts at a stand-in provider, and full cards and branch reviews only with stand-ins for both CLIs.
 Nothing changes in a project without the section.
 
 ```toml
@@ -237,16 +237,18 @@ Mork never pulls one.
 A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
-Report cards, and full cards with the reviews of their branches.
+Report cards, full cards with the reviews of their branches, and reviews of any other branch (`review.branch`).
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
 Its review's foreman and reviewers have containers of their own.
-On the host Git alone works for it, in Mork's own repository and at the landing.
+A branch's review has them too, and the project's commands run for it in a verification container that no seat has, as "A branch review's verification" below says.
+On the host Git alone works for these cards, in Mork's own repository, for the candidate and at the landing.
 A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, in Mork's own project, and for a visual card or one whose last run was visual.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
+`review.branch` is refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above, and while a review of that branch that began on the host is live.
 `preview`, `demo` and `visual` are refused for one that runs.
-`review`, `review.merge`, `review.branch`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
-No seat of a container card runs on the host instead, and nothing of a full one does, even if the section is removed while the card lives.
+`review`, `review.merge`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
+No seat of a container card runs on the host instead, and nothing of a full one or of a branch review does but Git, even if the section is removed while the card lives.
 A card already live when the section is added goes on as it was.
 A report card's clone and `install` are still made on the host, where no container sees them.
 Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
@@ -288,7 +290,7 @@ WORKDIR /home/node
 Its exit code 0 doesn't show that a signed-in account's WebSocket works: without a login that check ends in a warning.
 It exits with 1 whenever it doesn't, so a proxy, a firewall or DNS fails it as well as a missing bundle, and its detail tells them apart.
 
-For full cards the image needs `git` and `tar` too, and the folder `/work/<project>`, which its user owns or can make.
+For full cards and branch reviews the image needs `git` and `tar` too, and the folder `/work/<project>`, which its user owns or can make.
 The image above needs `git` among its packages for them and, before `USER`, a line `RUN install -d -o node /work/<project>`.
 The project's dependencies may already be in that folder, as long as the repository ignores them.
 A Git repository of the image's own there, or a file that the repository neither tracks nor ignores, fails the clone with a red ask that names it.
@@ -327,8 +329,8 @@ Commits are made under the project's configured author.
 A newer base comes into the builder's clone as `origin/<base>`, and a newer commit of the builder's into the others' as `origin/<branch>`.
 No file or branch of a seat's own is moved, and the seat's prompt names the newer commit.
 
-**Its review's clones.**
-Each review seat has a clone of its own at the round's commit, on a detached head and with no remote.
+**A review's clones.**
+Each seat of a full card's review, or of a branch's, has a clone of its own at the round's commit, on a detached head and with no remote.
 `origin/<branch>` is that commit, `origin/<base>` the round's base, `refs/rounds/<n>` the round before, and `refs/rounds/<n>-on-base` that round as it would be on a base that moved since.
 The foreman's is made when a round opens, and the round is asked once it is there.
 A reviewer's is made when its next turn is due.
@@ -337,7 +339,7 @@ When files can't be cleaned away, or a script writes new ones meanwhile, a red a
 Mork takes the findings that its seat wrote from such a clone and nothing else: no commit, no other file, and nothing when its container goes.
 It installs nothing there: the seat's prompt names the project's install, checks and test commands.
 
-**Its review's findings.**
+**A review's findings.**
 Each finding is a folder that its author writes in its own clone, `.git/mork/findings/new/<name>/`, any short name.
 Its `finding.md`, UTF-8 text of at most 64 KiB, has the lines `file: <path>`, `line: <a whole number from 1>` and `summary: <the problem>`, and then its proof.
 A script that shows the finding is its `index.sh`, with whatever it needs beside it.
@@ -354,6 +356,7 @@ The request to fix puts every accepted finding still open into the builder's clo
 Either runs its script from the clone's root, `sh .git/mork/findings/existing/<n>/index.sh`: Mork never does.
 One that the verdict doesn't name stays with its author and the foreman, and can be accepted later; a settled one leaves every clone.
 On the host each version is a folder in `findings/<review card>/` under Mork home, named by its content's hash, until the first daily clean-up after the review ended.
+Those of a branch's review stay while any of its findings is unsettled, since its next review hands them to the new seats, and a new finding is numbered past every one before.
 
 Mork's own work on a clone runs in its container, never on the host: `mork container-work`, started like a turn, with no login and no input.
 Such work and the seat's turns take turns, one at a time in each container.
@@ -386,7 +389,7 @@ Its review's round, which starts beside the suite once the checks have passed, g
 
 Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
 The checks stand only while the commit, command kind and text, and image all stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
-The host's checks folder isn't read for such a card, and no dependency snapshot is used.
+The host's checks folder isn't read for a container card, and no dependency snapshot is used.
 Plain checks fail on any ordinary non-zero exit (including silent runs, 134 and 139) and hold behind a red ask on launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits`.
 Legacy table checks that write no valid report also hold behind a red ask with the command's last lines, as do settings that no container can run them under any more.
 A container made before plain checks were added runs an older `mork` binary that refuses a plain checks order, so replace that container before switching its project to a plain command.
@@ -400,6 +403,23 @@ A run cut short otherwise, as when the machine goes down, isn't tried again by i
 
 These runs catch mistakes, not malice: a builder can change a tool or fake a result in its own container.
 A process that a suite leaves in a process group of its own goes on after it.
+
+**A branch review's verification.**
+Its candidate, the branch with the base merged in, is made on the host by Git alone, as every candidate is.
+Mork then makes one container for it from the project's image, with a clone at that commit on the branch and `origin/<base>` beside it.
+No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
+The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
+What they leave beside the tracked files is no fault, and a failed suite's whole log stays in its job's folder on the host.
+The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the branch's candidate is made anew.
+With no checks configured and a suite's pass remembered, none is made.
+
+Results name the commit, the image's ID and the command, and say that they come from "its verification container".
+A suite's pass is remembered for its tree, command and image; the checks run for every candidate.
+A run that moves the commit or changes a tracked file, checks that can't be trusted, a container that Docker lost or couldn't make, and a run cut short hold the review behind a red ask.
+`resume` runs it again in a new container at the same commit, never on the host.
+
+`review.branch` during a review keeps the seats and their containers, and the new candidate gets a verification container of its own.
+All containers go when the review ends; a later review of the branch keeps its seats, their open findings and scripts, and starts new sessions in new containers.
 
 **Git in the operator's checkout.**
 In a project with this section, and for a container card that outlives it, Mork runs Git in the checkout at `repo` with its hooks and its file-system monitor off: a landing's fetch and merge, the backup push after it, their retries and the look after a crash.
@@ -1950,7 +1970,8 @@ It only reports: nothing lands the branch.
 Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
-Refused for an unknown project or one with a `container` section, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
+In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.
+Refused for an unknown project, one with that section that lists `copy` files or whose `checks` no container can run, a live review of the branch that began on the host before the section was there (`done` it first), the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
 
 Example: `mork ctl review.branch web feature/reader --difficulty 3.0`
 

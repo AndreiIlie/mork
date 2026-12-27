@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
-# a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card or, with
-# DEMO_BUILDER=1, a full card to its landing; on a host taken offline, a report card with the real ones that
-# REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
+# a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card, with
+# DEMO_BUILDER=1 a full card to its landing or, with DEMO_REVIEW=1, a branch's reviews; on a host taken offline, a
+# report card with the real ones that REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 REAL_CLIS="${REAL_CLIS:-}"
 DEMO_BUILDER="${DEMO_BUILDER:-}"
+DEMO_REVIEW="${DEMO_REVIEW:-}"
+# Both have clones in their containers, and need no other build.
+clones="$DEMO_BUILDER$DEMO_REVIEW"
 # A clone needs an image with Git.
-BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$DEMO_BUILDER" ] || echo -slim)}"
+BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$clones" ] || echo -slim)}"
 # The commit that the scenario's repository gives the other build: the same in every run.
 OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -23,7 +26,8 @@ missing() {
     exit 1
 }
 
-[ -z "$REAL_CLIS" ] || [ -z "$DEMO_BUILDER" ] || missing "the builder's run has stand-in CLIs only" "unset REAL_CLIS"
+[ -z "$DEMO_BUILDER" ] || [ -z "$DEMO_REVIEW" ] || missing "one run is made at a time" "unset DEMO_BUILDER or DEMO_REVIEW"
+[ -z "$REAL_CLIS" ] || [ -z "$clones" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
 for tool in docker git tar python3 bwrap systemctl "$MORK_BIN"; do
     command -v "$tool" >/dev/null 2>&1 || missing "$tool not found" "install it, or set MORK_BIN=/path/to/mork for Mork"
 done
@@ -42,7 +46,7 @@ if [ -z "${DOCKER_HOST:-}" ]; then
     [ -n "${XDG_RUNTIME_DIR:-}" ] || missing "XDG_RUNTIME_DIR is unset" "log in as the user that runs rootless Docker"
     DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 fi
-[ -z "$DEMO_BUILDER" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
+[ -z "$clones" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
 made_for="$("${OTHER_MORK_BIN:-false}" version --json 2>/dev/null \
     | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || made_for=none
 [ -z "$OTHER_COMMIT" ] || [ "$made_for" = "$OTHER_COMMIT" ] || missing "OTHER_MORK_BIN must name a second build, made for $OTHER_COMMIT" \
@@ -141,9 +145,9 @@ offline() {
     [ -z "$reached" ] || missing "a container reaches ${reached//$'\n'/, }" "take this host offline"
 }
 
-# The builder's image has the project's folder, with dependencies that the repository ignores, owned by its user.
+# An image for clones has the project's folder, with dependencies that the repository ignores, owned by its user.
 folder=true
-[ -z "$DEMO_BUILDER" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
+[ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
 if [ -n "$DEMO_BUILDER" ]; then
@@ -173,13 +177,15 @@ else
     for file in bin/claude bin/codex lib/steps.js; do
         docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
     done
-    scenario="$([ -n "$DEMO_BUILDER" ] && echo builder.py || echo run.py)"
+    scenario=run.py
+    [ -z "$DEMO_BUILDER" ] || scenario=builder.py
+    [ -z "$DEMO_REVIEW" ] || scenario=review.py
 fi
 docker commit "${own[@]}" "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null
 draft=""
 
-[ -z "$DEMO_BUILDER" ] || docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
+[ -z "$clones" ] || docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
     || missing "the image $BASE_IMAGE has no git for its user" "set BASE_IMAGE to one that has"
 
 echo "Docker $version, rootless, $DOCKER_HOST"

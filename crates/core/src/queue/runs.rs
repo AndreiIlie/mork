@@ -334,7 +334,8 @@ fn in_container(
     let weighed = clones::by_builder(&c) && run.install.is_none();
     let void = contained::void(&run.before, &run.after, &run.head).filter(|_| weighed);
     if let (Some(checks), Some(found)) = (&run.checks, found) {
-        contained::checked(p, &c, checks, found);
+        let same = k.commit.as_ref().zip(k.tree.as_ref()).is_none_or(|(at, tree)| unchanged(run, at, tree).is_ok());
+        contained::checked(p, &c, checks, found, verify::serves(&c) && !same);
         if clones::by_builder(&c) && *found == Ok(Found::Passed) && void.is_none() {
             crate::lifecycle::gates::keep_pass(&mut c, checks, &k.on);
         }

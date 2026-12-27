@@ -60,6 +60,11 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - **Upgrading to state version 86.**
   Checks passes recorded before version 86 lack the typed pass stamp, so live cards run their checks once more after reload.
   A container made before this build holds an older `mork` binary that refuses a plain `checks` order: replace such containers before switching their project to a plain `checks` command.
+- **Upgrading to state version 87.**
+  Nothing recorded is rewritten, and live work may go on.
+  A project with a `container` section takes `review.branch` from then on, each review with a verification container of its own.
+  A review of one of its branches that began on the host ends there: `done` it before asking for the branch's next one.
+  Older builds can't open the state afterwards.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

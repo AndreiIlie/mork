@@ -1,5 +1,5 @@
-//! The install, checks and suite that Mork runs in a container card's builder's container, or its verification container: which settings its
-//! checks can run under, what a result is tied to, and what makes it count for nothing.
+//! The install, checks and suite that Mork runs in a card's builder's container, or in its verification container: which
+//! settings its checks can run under, what a result is tied to, and what makes it count for nothing.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -158,12 +158,19 @@ pub(crate) fn suite_uncounted(p: &mut Poster<'_>, card: &Card, purpose: &Purpose
     }
 }
 
-/// Records what a container card's checks ended as, and says in its room that they passed.
-pub(crate) fn checked(p: &mut Poster<'_>, card: &Card, run: &CheckRun, verdict: &Result<Found, String>) {
+/// Records what a container card's checks ended as, and says in its room that they passed. `discarded` says that the
+/// whole run counts for nothing.
+pub(crate) fn checked(
+    p: &mut Poster<'_>,
+    card: &Card,
+    run: &CheckRun,
+    verdict: &Result<Found, String>,
+    discarded: bool,
+) {
     let Some(tied) = checks_tied(card, run) else { return };
     let (image, command) = run.folder_commit.split_once(' ').unwrap_or_default();
     let (result, findings) = match verdict {
-        _ if run.void.is_some() => ("void", 0),
+        _ if discarded || run.void.is_some() => ("void", 0),
         Ok(Found::Passed) => ("passed", 0),
         Ok(Found::Findings(n)) => ("findings", *n),
         Ok(Found::Failed(_)) => ("failed", 0),
