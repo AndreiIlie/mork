@@ -74,10 +74,15 @@ def under_way(name, commit):
 
 
 def gone(box):
-    """Whether nothing is left of a container, in Docker or in Mork's records."""
-    return within(f"{box['name']} to go", lambda: all(c["name"] != box["name"] for c in entities("container"))
-                  and docker("container", "inspect", box["id"], ok=False).returncode != 0
-                  and not os.path.exists(f"{HOME}/containers/{box['name']}"))
+    """Whether nothing is left of a container, in Docker or in Mork's records, also while a run is held."""
+    left = lambda: (any(c["name"] == box["name"] for c in entities("container"))
+                    or docker("container", "inspect", box["id"], ok=False).returncode == 0
+                    or os.path.exists(f"{HOME}/containers/{box['name']}"))
+    try:
+        return wait(f"{box['name']} to go", lambda: not left(), 20, losing=True)
+    except TimeoutError as e:
+        print(e)
+        return False
 
 
 def commit(at, branch, message, **files):
@@ -342,20 +347,10 @@ def entries():
     return card()["review"]["registry"]["entries"]
 
 
-def closing():
-    scene("6. `close` during the verification leaves nothing")
+def passing():
+    scene("6. The corrected branch passes, and its findings' folders go")
     commit("repo", BRANCH, "Correct two files", two="two\ntoo\n", three="3\n")
     common.PLACES.clear()
-    review()
-    at, _ = candidate()
-    under_way("install", at)
-    common.PLACES[VERIFY] = REVIEW
-    cleaned("`close`", lambda: ctl("close", REVIEW, "only its start was wanted"))
-    common.PLACES.clear()
-
-
-def passing():
-    scene("7. The corrected branch passes, and its findings' folders go")
     review()
     box = candidate()[1]
     let("install", "checks", "test")
@@ -374,7 +369,7 @@ def passing():
 
 
 def remembering():
-    scene("8. A suite's pass is remembered for its tree, command and image")
+    scene("7. A suite's pass is remembered for its tree, command and image")
     before = len(results("suite.result"))
     review()
     at, box = candidate()
@@ -383,6 +378,18 @@ def remembering():
     check("the same commit's checks run again, its suite and its round don't",
           results("checks.result")[-1]["head"] == at and len(results("suite.result")) == before
           and gone(box) and not entities("container"), len(results("suite.result")) - before)
+
+
+def closing():
+    scene("8. `close` during the verification leaves nothing")
+    commit("repo", BRANCH, "Change one.txt", one="other\n")
+    common.PLACES.clear()
+    review()
+    at, _ = candidate()
+    under_way("install", at)
+    common.PLACES[VERIFY] = REVIEW
+    cleaned("`close`", lambda: ctl("close", REVIEW, "only its start was wanted"))
+    common.PLACES.clear()
 
 
 def bare():
@@ -422,9 +429,9 @@ def run():
     refusals()
     verifying()
     superseding(*distrusting(failing()))
-    closing()
     passing()
     remembering()
+    closing()
     bare()
     host()
 

@@ -159,9 +159,9 @@ Each of the project's commands waits until the script lets it go on, so that it 
   The same seats, in new containers and sessions, have their findings as they were written, and the reviewer runs its script on the fix.
 - A new commit during that review has a verification container of its own, and the seats keep theirs.
   Its round's new finding is numbered past all the others.
-- `close` during an install leaves nothing.
 - The last correction passes, every finding is settled, and the clean-up takes their folders.
 - The same commit reviewed once more has its checks run again and its suite remembered, and in a project without checks no container is made at all.
+- `close` during an install leaves nothing.
 
 The host runs nothing but the Git jobs that make the candidates.
 
