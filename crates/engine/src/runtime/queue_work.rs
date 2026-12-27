@@ -9,8 +9,10 @@ use mork_core::decide::JobEnd;
 use mork_core::lifecycle::gates::report_verdict;
 use mork_core::queue::failing;
 use mork_core::queue::suite_log;
+use mork_types::checks::{Checks, ChecksBy};
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
+use mork_types::state::Job;
 use mork_types::work::{CheckRun, Checkout, Failing, FinalRun, Purpose};
 use mork_types::{CardId, Sha};
 use serde_json::Value;
@@ -39,11 +41,11 @@ fn train_plan(
         return Err("not a train's run".into());
     };
     let target = cargo_target.as_ref().map(|project| home.train_target(project));
-    let k = p.checks.clone().filter(|_| *checks);
+    let k = p.active_checks().filter(|_| *checks);
     let order = Order::Final {
         expect: commit.0.clone(),
         install: p.install.clone(),
-        checks: k.as_ref().map(|k| FinalChecks { command: k.command.clone(), base: on.0.clone() }),
+        checks: k.map(|k| FinalChecks::of(k, on.as_str(), true)),
         // The command the job was made with, whatever a reload set since (M4.11).
         test: test.clone(),
         cargo: target.as_ref().map(|t| CargoInputs { target: t.display().to_string(), copies: p.copy.clone() }),
@@ -58,11 +60,19 @@ fn train_plan(
         pl = pl.rw(target.display().to_string());
         pl.cargo_target = Some(target);
     }
-    if let Some(k) = k {
-        pl = pl.ro(k.folder);
+    if let Some(folder) = k.and_then(Checks::folder) {
+        pl = pl.ro(folder.to_owned());
     }
-    pl.files.insert("work.json".into(), json_of(&order)?);
+    pl.checks_by = k.map(Checks::by);
+    pl.files.insert("work.json".into(), exact(json_of(&order)?, k)?);
     Ok(pl)
+}
+
+/// An order's text whose plain checks command stays as written: a job's files have each `{io}` replaced by a folder.
+pub(super) fn exact(order: String, checks: Option<&Checks>) -> Result<String, String> {
+    let Some(Checks::Plain(command)) = checks.filter(|k| k.command().contains("{io}")) else { return Ok(order) };
+    let written = serde_json::to_string(command).map_err(|e| e.to_string())?;
+    Ok(order.replace(&written, &written.replace("{io}", "\\u007bio}")))
 }
 
 // A failed suite's failing tests, read from its whole output a line at a time (fac-970);
@@ -96,6 +106,8 @@ pub(super) struct Judge {
     /// The ID of the image its container was made from.
     pub image: String,
     pub secrets: Secrets,
+    /// What its checks were planned with, if it runs them.
+    pub checks: Option<ChecksBy>,
     /// The review's findings that the operator resolved.
     pub resolved: Vec<u64>,
 }
@@ -118,7 +130,7 @@ impl Worktree {
         let Some(Work::Run(Order::Final { checks: ran, .. })) = handed.map(|h| h.work) else {
             return Err("the order it ran by is gone".into());
         };
-        let command = ran.map(|k| k.command).unwrap_or_default();
+        let command = ran.as_ref().map(FinalChecks::command).unwrap_or_default();
         let (head, checks) = match purpose {
             Purpose::Check { head, .. } => (head, true),
             // An install that failed first left them unrun.
@@ -126,7 +138,7 @@ impl Worktree {
             _ => return Err("not a run in a container".into()),
         };
         let mut run = run_result(head, j, None)?;
-        run.checks = checks.then(|| self.checks_in_container(&run, &command, j, io, by)).transpose()?;
+        run.checks = checks.then(|| self.checks_in_container(&run, command, j, io, by)).transpose()?;
         if let (Purpose::Check { .. }, Some(checks)) = (purpose, &run.checks) {
             return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
         }
@@ -145,6 +157,12 @@ impl Worktree {
         io: &Path,
         by: &Judge,
     ) -> Result<CheckRun, String> {
+        let made = by.checks.clone().map(|b| ChecksBy { image: Some(by.image.clone()), ..b });
+        let folder_commit = contained::supplied(&by.image, command);
+        let void = contained::void(&run.before, &run.after, &run.head);
+        if let Some(plain) = made.clone().filter(|b| b.plain) {
+            return Ok(CheckRun { folder_commit, void, ..plain_run(&run.head, j, plain, &by.secrets) });
+        }
         let report = read_report(io, REPORT);
         let places: Vec<(&str, i64)> = findings(report.as_ref());
         let m = mirror::ensure(&self.home, &self.card.project)?;
@@ -157,13 +175,34 @@ impl Worktree {
             head: run.head.clone(),
             exit,
             failure_output: failed.then(|| by.secrets.mask(words)),
-            folder_commit: contained::supplied(&by.image, command),
+            folder_commit,
             folder_dirty: false,
             folder_moved: false,
             located,
             report,
-            void: contained::void(&run.before, &run.after, &run.head),
+            void,
+            by: made,
+            signal: None,
         })
+    }
+}
+
+// A plain command's run as `final.json` tells it: its exit or signal, and unless it passed, the end of its output.
+fn plain_run(head: &Sha, j: &Value, by: ChecksBy, secrets: &Secrets) -> CheckRun {
+    let exit = exit_of(&j["checks_exit"]);
+    let words = j["checks_output"].as_str().unwrap_or_default().trim();
+    CheckRun {
+        head: head.clone(),
+        exit,
+        report: None,
+        failure_output: (exit != Some(0) && !words.is_empty()).then(|| secrets.mask(words)),
+        folder_commit: String::new(),
+        folder_dirty: false,
+        located: Vec::new(),
+        folder_moved: false,
+        void: None,
+        by: Some(by),
+        signal: exit_of(&j["checks_signal"]),
     }
 }
 
@@ -204,53 +243,76 @@ impl Engine {
         let c = self.card(card)?;
         let mut p = self.project(&c.project)?;
         // The folder the run mounts: the checks' checkout (fac-165).
-        if let Some(k) = p.checks.as_mut() {
-            k.folder = self.checks_mount(&k.folder);
+        let by = p.active_checks().map(Checks::by);
+        if let Some(Checks::Legacy { folder, .. }) = p.checks.as_mut() {
+            *folder = self.checks_mount(folder);
         }
         let dir = self.train_dir(card, *clone).display().to_string();
         let restore = self.snapshot_restore(purpose);
-        train_plan(purpose, (c.project.as_str(), &p), self.work_argv(), dir, &self.opts.home, restore)
+        let mut pl = train_plan(purpose, (c.project.as_str(), &p), self.work_argv(), dir, &self.opts.home, restore)?;
+        // Credited to the folder as it is set, not to the checkout around it that the wall shows.
+        pl.checks_by = pl.checks_by.and(by);
+        Ok(pl)
     }
 
-    pub(super) fn train_result(
-        &self,
-        job: &str,
-        purpose: &Purpose,
-        io: &Path,
-        started: Option<&str>,
-    ) -> Result<JobEnd, String> {
+    pub(super) fn train_result(&mut self, job: &Job, purpose: &Purpose, io: &Path) -> Result<JobEnd, String> {
         let Purpose::TrainRun { card, commit, clone, .. } = purpose else { return Err("not a train's run".into()) };
         let j = read_report(io, "final.json").ok_or("it wrote no final.json")?;
         let dir = self.train_dir(card, *clone);
-        let checks = exit_of(&j["checks_exit"]).map(|code| {
-            let report = read_report(io, "final-checks.json");
-            let mut run = self.final_checks(card, commit, &dir, code, report, started);
-            self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
-            run
-        });
+        let plain = job.checks_by.clone().filter(|by| by.plain);
+        let checks = match (plain, exit_of(&j["checks_exit"])) {
+            (Some(by), _) => (j["checks_ran"] == true).then(|| plain_run(commit, &j, by, &self.settings_secrets())),
+            (None, Some(code)) => {
+                let report = read_report(io, "final-checks.json");
+                let mut run = self.final_checks(card, commit, &dir, code, report, job);
+                self.keep_checks_failure(&mut run, j["checks_output"].as_str().unwrap_or_default());
+                Some(run)
+            }
+            (None, None) => None,
+        };
         let mut run = run_result(commit, &j, checks)?;
         // Its log's copies (fac-164).
         if tell_failure(&mut run, io) {
-            run.logs = self.suite_logs(&self.card(card)?, io, job);
+            run.logs = self.suite_logs(&self.card(card)?, io, job.id.as_str());
         }
         Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
+    }
+
+    /// The submitted head's plain checks, in the card's own clone: they count for the head alone, though what they write
+    /// beside its files is theirs to leave, as in a candidate's clone.
+    pub(super) fn plain_check(&self, head: &Sha, io: &Path, by: ChecksBy) -> Result<JobEnd, String> {
+        let j = read_report(io, "final.json").ok_or("it wrote no final.json")?;
+        let run = run_result(head, &j, None)?;
+        let after = Checkout { clean: run.after.tracked_clean, ..run.after };
+        let void = contained::void(&run.before, &after, head);
+        let checks = CheckRun { void, ..plain_run(head, &j, by, &self.settings_secrets()) };
+        Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?))
     }
 
     // Judged by the gate's rules (4.7.5): their exit, their report, its findings located in the
     // candidate's clone, the folder's commit read at the launch and refused when it moved since (M3.12).
     pub(super) fn final_checks(
-        &self,
+        &mut self,
         card: &CardId,
         head: &Sha,
         clone: &Path,
         code: i32,
         report: Option<Value>,
-        started: Option<&str>,
+        job: &Job,
     ) -> CheckRun {
         let places = findings(report.as_ref());
         let located = places.into_iter().map(|(file, line)| super::locate::locate(clone, file, line)).collect();
-        let (now, folder_dirty) = self.checks_folder(card);
-        let folder_commit = started.map_or_else(|| now.clone(), str::to_owned);
+        // The folder it ran from, whatever the settings name now.
+        let ran_from = job.checks_by.as_ref().and_then(|by| by.folder.as_deref());
+        let (now, folder_dirty) = match ran_from {
+            Some(folder) => self.folder_state(card, folder),
+            None => self.checks_folder(card),
+        };
+        let folder_commit = job.checks_at.clone().unwrap_or_else(|| now.clone());
+        if folder_commit == now {
+            self.folder_seen(card, &now);
+        }
+        let by = job.checks_by.clone().map(|by| ChecksBy { folder_commit: Some(folder_commit.clone()), ..by });
         CheckRun {
             head: head.clone(),
             exit: Some(code),
@@ -261,6 +323,8 @@ impl Engine {
             folder_dirty,
             located,
             void: None,
+            by,
+            signal: None,
         }
     }
 
@@ -288,6 +352,8 @@ impl Engine {
             located: Vec::new(),
             folder_moved: false,
             void: None,
+            by: None,
+            signal: None,
         };
         let run = FinalRun {
             head: head.clone(),

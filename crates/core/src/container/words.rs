@@ -91,8 +91,8 @@ fn review_words(place: &str) -> String {
 
 fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
     let Some(p) = project else { return String::new() };
-    let checks = p.checks.as_ref().map(|c| c.command.as_str());
-    let test = Some(p.test.as_str()).filter(|t| !t.is_empty());
+    let checks = p.active_checks().map(mork_types::config::Checks::command);
+    let test = Some(p.test.as_str()).filter(|t| !t.trim().is_empty());
     let named: Vec<String> = [("install", p.install.as_deref()), ("checks", checks), ("test", test)]
         .into_iter()
         .filter_map(|(what, command)| command.map(|c| format!("{what} `{c}`")))

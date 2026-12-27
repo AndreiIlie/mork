@@ -209,7 +209,7 @@ pub struct CheckRun {
     pub exit: Option<i32>,
     /// `io/checks.json`, when it was written.
     pub report: Option<serde_json::Value>,
-    /// The diagnostic tail for exit 1 with no reported findings.
+    /// The diagnostic tail for exit 1 with no reported findings, or for a plain command that didn't pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_output: Option<String>,
     /// What supplied the checks: their folder's commit, or a container's image ID and the command run in it.
@@ -224,6 +224,19 @@ pub struct CheckRun {
     /// Why a run in a container counts for nothing: its clone wasn't the head alone before or after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void: Option<String>,
+    /// What it was made with, kept since its launch; none on a run an older build launched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::checks::ChecksBy>,
+    /// The signal that ended a plain command, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
+}
+
+impl CheckRun {
+    /// Whether a plain command ran, judged by its exit alone.
+    pub fn is_plain(&self) -> bool {
+        self.by.as_ref().is_some_and(|by| by.plain)
+    }
 }
 
 /// A train's candidate as its clone made it (fac-68): the paths its merges conflicted in; else the

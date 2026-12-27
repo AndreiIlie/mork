@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::ProjectConfig;
+use mork_types::config::{Checks, ProjectConfig};
 use mork_types::lease::{Lease, LeaseKind};
 use mork_types::reply::Role;
 use mork_types::state::Sender;
@@ -114,7 +114,7 @@ pub fn lease(state: &State, from: &Sender, kind: &str, command: &[String], ctx: 
     // A project with no checks: nothing to run, no slot taken (4.7, M5.34).
     let what = (kind == LeaseKind::Checks).then(|| checks_run(state, key, &project, ctx));
     if kind == LeaseKind::Checks
-        && let Some(config) = ctx.config.projects.get(&project).filter(|p| p.checks.is_none())
+        && let Some(config) = ctx.config.projects.get(&project).filter(|p| p.active_checks().is_none())
     {
         let mut message = format!("{project} has no separate checks command configured.");
         let test = config.test.trim();
@@ -172,7 +172,10 @@ fn checks_run(state: &State, key: &AgentKey, project: &str, ctx: Ctx<'_>) -> ser
     json!({
         "base": config.map(|p| p.base.clone()),
         "fork": fork_of(state, key),
-        "checks": config.and_then(|p| p.checks.as_ref()).map(|k| json!({"command": k.command, "folder": k.folder})),
+        "checks": config.and_then(|p| p.active_checks().map(|k| match k {
+            Checks::Plain(command) => json!({"command": command, "plain": true, "infra_exits": p.infra_exits}),
+            Checks::Legacy { command, folder } => json!({"command": command, "folder": folder}),
+        })),
         "internals": hide_for(state, key, ctx),
     })
 }
@@ -201,12 +204,16 @@ fn merge(answer: &mut serde_json::Value, what: Option<&serde_json::Value>) {
 fn argv(project: Option<&ProjectConfig>, kind: LeaseKind, command: &[String]) -> Vec<String> {
     let sh = |cmd: &str| vec!["sh".to_owned(), "-c".to_owned(), format!("{cmd} \"$@\""), "sh".to_owned()];
     match (kind, project) {
+        (LeaseKind::Checks, Some(p)) if p.active_checks().is_some_and(Checks::is_plain) => {
+            let command = p.active_checks().map(Checks::command).unwrap_or_default();
+            vec!["sh".to_owned(), "-c".to_owned(), command.to_owned()]
+        }
         // The engine's checks stage, exactly (gates.rs, plan_check): no paths, the branch point the
         // client reads for `{fork}` (fac-165).
         (LeaseKind::Checks, Some(p)) => {
             // A project with none is answered before a slot (M5.34): `false` is never reached.
-            let checks = p.checks.as_ref().map_or_else(|| "false".to_owned(), |c| c.command.clone());
-            let mut v = sh(&checks);
+            let checks = p.active_checks().map_or("false", Checks::command);
+            let mut v = sh(checks);
             v.extend(["--base".to_owned(), "{fork}".to_owned(), "--json".to_owned(), "{io}/checks.json".to_owned()]);
             v
         }
@@ -412,7 +419,7 @@ fn start_waiting(p: &mut Poster<'_>, ctx: Ctx<'_>) {
             crate::lifecycle::gates::start_checks(p, c, ctx);
             continue;
         }
-        start_job(p, purpose, ctx);
+        super::runs::start_owed(p, purpose, ctx);
     }
 }
 

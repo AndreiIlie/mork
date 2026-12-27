@@ -17,7 +17,7 @@ use crate::messages::requests::{ask_agent, primary, tell_agent};
 use crate::post::Poster;
 
 pub fn has_checks(card: &Card, ctx: Ctx<'_>) -> bool {
-    ctx.config.projects.get(&card.project).is_some_and(|p| p.checks.is_some())
+    ctx.config.projects.get(&card.project).is_some_and(|p| p.active_checks().is_some())
 }
 
 /// Accepts the latest bundle, taking a new head or refreshing its ancestry before submission.
@@ -298,21 +298,6 @@ fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {
     super::fixes::send_back(p, card, &words);
 }
 
-/// The checks passed on the card's head, with their folder at the commit it is now (4.7.7, R13), or a container card's
-/// in the image and with the command they would run with now; none to pass with no checks.
-pub fn checks_stand(p: &Poster<'_>, card: &Card, ctx: Ctx<'_>) -> bool {
-    if !has_checks(card, ctx) {
-        return true;
-    }
-    let Some((head, then)) = &card.gates.checked else { return false };
-    if crate::container::clones::owns(card) {
-        let now = runs::supplies(p.state, card, ctx.config);
-        return card.head.as_ref() == Some(head) && now.as_ref() == Some(then);
-    }
-    let now = p.state.world.checks_folders.get(&card.project);
-    card.head.as_ref() == Some(head) && now.is_none_or(|now| now == then)
-}
-
 /// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652).
 pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let Some(head) = card.head.clone() else { return };
@@ -333,18 +318,35 @@ pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     crate::queue::leases::start_job(p, Purpose::Check { card: id, head, fork }, ctx);
 }
 
-/// Why a checks run can't be trusted (4.7.5), or its findings' count.
-pub(crate) fn verdict(run: &CheckRun) -> Result<usize, String> {
+/// What a run of the checks says of its commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Found {
+    Passed,
+    /// The findings its report names.
+    Findings(usize),
+    /// A plain command's exit.
+    Failed(i32),
+}
+
+/// What a checks run found, or why it can't be trusted (4.7.5).
+pub(crate) fn verdict(run: &CheckRun, project: &str, ctx: Ctx<'_>) -> Result<Found, String> {
+    if run.is_plain() {
+        return crate::queue::run_faults::plain(run, project, ctx);
+    }
     if run.folder_dirty {
         return Err("the checks folder has uncommitted changes".into());
     }
     if run.folder_moved {
         return Err("the checks folder moved while they ran".into());
     }
-    report_verdict(run.exit, run.report.as_ref(), &run.located).map_err(|why| match &run.failure_output {
-        Some(words) => format!("{why}\n{words}"),
-        None => why,
-    })
+    match report_verdict(run.exit, run.report.as_ref(), &run.located) {
+        Ok(0) => Ok(Found::Passed),
+        Ok(n) => Ok(Found::Findings(n)),
+        Err(why) => Err(match &run.failure_output {
+            Some(words) => format!("{why}\n{words}"),
+            None => why,
+        }),
+    }
 }
 
 /// Why a checks run's exit and report can't be trusted (4.7.5), or its findings' count: the gate's,
@@ -390,13 +392,10 @@ pub(crate) fn secret_found(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose
     }
 }
 
-/// Keeps what the head's passed checks are credited to, and their report with the base they ran against.
+/// Keeps what the head's passed checks are credited to, and their report.
 pub(crate) fn keep_pass(card: &mut Card, run: &CheckRun, base: &Sha) {
-    card.gates.checked = Some((run.head.clone(), run.folder_commit.clone()));
-    card.checks_output = run.report.clone().map(|mut report| {
-        report["base"] = serde_json::json!(base);
-        report.to_string()
-    });
+    card.gates.pass = super::check_pass::earned(run, base);
+    card.checks_output = run.report.as_ref().map(Value::to_string);
 }
 
 /// A checks run ended (4.7.3–4.7.6).
@@ -407,18 +406,28 @@ pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha
     }
     card.gates.checking = None;
     let id = card.id.clone();
-    let found = verdict(&run);
+    let found = verdict(&run, card.project.as_str(), ctx);
     runs::checked(p, &card, &run, &found);
     let tied = runs::checks_tied(&card, &run);
     if let Some(why) = &run.void {
         return super::fixes::send_back(p, card, &runs::void_words("the checks", why, tied));
     }
     match found {
-        Ok(0) => {
+        Ok(Found::Passed) => {
             keep_pass(&mut card, &run, fork);
+            // The settings changed while they ran: what they would be now runs instead.
+            if !super::check_pass::head_stands(p, &card, ctx) {
+                return start_checks(p, card, ctx);
+            }
             passed(p, card, ctx);
         }
-        Ok(n) => {
+        Ok(Found::Failed(code)) => {
+            p.put_card(card.clone());
+            let tied = runs::ran_there("\n\nThey", tied, ".");
+            let failed = super::fixes::failed_text(&run, code);
+            super::fixes::send_back(p, card, &format!("Fix what fails the checks\n\n{failed}{tied}"));
+        }
+        Ok(Found::Findings(n)) => {
             p.put_card(card.clone());
             let tied = runs::ran_there("\n\nThey", tied, ".");
             let found = super::fixes::findings_text(&run);

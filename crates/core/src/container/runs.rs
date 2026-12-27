@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::clones::{builder, owns};
 use super::of_seat;
+use crate::lifecycle::gates::Found;
 use crate::post::Poster;
 use crate::state::State;
 
@@ -43,12 +44,22 @@ fn names(command: &str, path: &Path) -> bool {
 
 /// Why the project's checks can't run in its containers, by the paths as its settings write them.
 pub fn unfit(project: &ProjectConfig) -> Option<String> {
-    let k = project.checks.as_ref()?;
-    let (repo, folder) = (plain(Path::new(&project.repo)), plain(Path::new(&k.folder)));
+    let k = project.active_checks()?;
+    let repo = plain(Path::new(&project.repo));
+    let Some(set) = k.folder() else {
+        return names(k.command(), &repo).then(|| {
+            format!(
+                "`checks` names {}, and no container has that folder. Have the command name paths inside the clone, where \
+                 it runs",
+                repo.display()
+            )
+        });
+    };
+    let folder = plain(Path::new(set));
     let fault = if !folder.starts_with(&repo) {
-        format!("`checks.folder` is {}, outside the project's checkout {}", k.folder, project.repo)
+        format!("`checks.folder` is {set}, outside the project's checkout {}", project.repo)
     } else {
-        let named = [&folder, &repo].into_iter().find(|path| names(&k.command, path))?;
+        let named = [&folder, &repo].into_iter().find(|path| names(k.command(), path))?;
         format!("`checks.command` names {}", named.display())
     };
     Some(format!(
@@ -73,12 +84,6 @@ pub(crate) fn image<'s>(state: &'s State, card: &Card) -> Option<&'s str> {
 /// What a container's run of the checks is credited to, beside its commit.
 pub fn supplied(image: &str, command: &str) -> String {
     format!("{image} {command}")
-}
-
-/// What a container card's checks would be credited to now; none while its builder has no container.
-pub(crate) fn supplies(state: &State, card: &Card, config: &Config) -> Option<String> {
-    let k = config.projects.get(&card.project)?.checks.as_ref()?;
-    image(state, card).map(|image| supplied(image, &k.command))
 }
 
 /// Why a run on `head` counts for nothing, by the builder's clone before and after it.
@@ -144,13 +149,14 @@ pub(crate) fn suite_uncounted(p: &mut Poster<'_>, card: &Card, purpose: &Purpose
 }
 
 /// Records what a container card's checks ended as, and says in its room that they passed.
-pub(crate) fn checked(p: &mut Poster<'_>, card: &Card, run: &CheckRun, verdict: &Result<usize, String>) {
+pub(crate) fn checked(p: &mut Poster<'_>, card: &Card, run: &CheckRun, verdict: &Result<Found, String>) {
     let Some(tied) = checks_tied(card, run) else { return };
     let (image, command) = run.folder_commit.split_once(' ').unwrap_or_default();
     let (result, findings) = match verdict {
         _ if run.void.is_some() => ("void", 0),
-        Ok(0) => ("passed", 0),
-        Ok(n) => ("findings", *n),
+        Ok(Found::Passed) => ("passed", 0),
+        Ok(Found::Findings(n)) => ("findings", *n),
+        Ok(Found::Failed(_)) => ("failed", 0),
         Err(_) => ("untrusted", 0),
     };
     let data = json!({"head": run.head, "image": image, "command": command, "result": result, "findings": findings});

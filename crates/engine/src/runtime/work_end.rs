@@ -5,6 +5,7 @@ use std::path::Path;
 
 use mork_core::decide::{Event, JobEnd};
 use mork_types::card::{Card, Mode};
+use mork_types::checks::Checks;
 use mork_types::job::ExitRecord;
 use mork_types::mini::Said;
 use mork_types::state::Job;
@@ -64,7 +65,9 @@ impl Engine {
                 }
                 // No end at all: its supervisor died, and the job is cut (1.4.6, M3.10).
                 (None, None) => JobEnd::Cut { session: mork_core::decide::SessionSeen::default(), lost: None },
-                (Some(e), None) => failed(e.error.clone().or(e.lost.clone()).unwrap_or_else(|| self.words(&dir))),
+                (Some(e), None) => {
+                    failed(e.error.clone().or(e.lost.clone()).unwrap_or_else(|| self.ended_words(e, &dir)))
+                }
             }
         };
         if self.read_review_threads(job, &end) {
@@ -77,6 +80,15 @@ impl Engine {
         self.pipe.review_threads.remove(&job.id);
         self.apply(&Event::JobEnded { id: job.id.clone(), end });
         self.live.remove(&job.id);
+    }
+
+    // A job that no exit ended: its own last words, or the signal that ended it when it had none.
+    fn ended_words(&self, exit: &ExitRecord, dir: &crate::jobs::folder::JobDir) -> String {
+        let silent = std::fs::read_to_string(dir.err()).unwrap_or_default().trim().is_empty();
+        match exit.signal.filter(|_| silent) {
+            Some(signal) => format!("signal {signal} ended it with no words"),
+            None => self.words(dir),
+        }
     }
 
     pub(super) fn words(&self, dir: &crate::jobs::folder::JobDir) -> String {
@@ -110,7 +122,7 @@ impl Engine {
         }
         let r = match purpose {
             Purpose::Check { card, head, .. } => {
-                return self.check_result(card, head, io, (code, words), job.checks_at.as_deref());
+                return self.check_result(card, head, io, (code, words), job);
             }
             Purpose::SeatClone { .. } | Purpose::Opening { .. } => {
                 return failed("a container's work is read on its worker".into());
@@ -133,7 +145,7 @@ impl Engine {
                 Ok(done())
             }
             Purpose::Candidate { .. } => Err("a candidate is read on its worker".into()),
-            Purpose::TrainRun { .. } => self.train_result(job.id.as_str(), purpose, io, job.checks_at.as_deref()),
+            Purpose::TrainRun { .. } => self.train_result(job, purpose, io),
             Purpose::Build { .. } => Ok(done()),
         };
         r.unwrap_or_else(failed)
@@ -171,29 +183,44 @@ impl Engine {
         by_operator.filter_map(|e| e.3["n"].as_u64()).collect()
     }
 
-    fn check_result(
-        &self,
-        card: &CardId,
-        head: &Sha,
-        io: &Path,
-        (code, words): (i32, &str),
-        started: Option<&str>,
-    ) -> JobEnd {
+    fn check_result(&mut self, card: &CardId, head: &Sha, io: &Path, (code, words): (i32, &str), job: &Job) -> JobEnd {
+        if let Some(by) = job.checks_by.clone().filter(|by| by.plain) {
+            // Its own exit is in what the run wrote: this one is of the work around it.
+            let end = if code == 0 { self.plain_check(head, io, by) } else { Err(words.to_owned()) };
+            return end.unwrap_or_else(failed);
+        }
         let report = read_report(io, "checks.json");
-        let mut run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, started);
+        let mut run = self.final_checks(card, head, &self.clone_dir(card.as_str()), code, report, job);
         self.keep_checks_failure(&mut run, words);
         finished(serde_json::to_value(run).unwrap_or_default())
     }
 
-    /// The checks folder's commit, and whether it has uncommitted changes (4.7.2).
+    /// The checks folder's commit as a run read it. The poller's own read finds none in a subfolder or a linked worktree,
+    /// and a pass compared with none never stands.
+    pub(super) fn folder_seen(&mut self, card: &CardId, commit: &str) {
+        let Some(project) = self.state.cards.get(card).map(|c| c.project.clone()) else { return };
+        if !commit.is_empty() && self.state.world.checks_folders.get(&project).map(String::as_str) != Some(commit) {
+            self.apply(&Event::ChecksFolderSeen { project, commit: commit.to_owned() });
+        }
+    }
+
+    /// The checks folder's commit, and whether it has uncommitted changes (4.7.2); neither for a plain command.
     pub(super) fn checks_folder(&self, card: &CardId) -> (String, bool) {
         let Some(p) = self.card(card).ok().and_then(|c| self.project(&c.project).ok()) else {
             return (String::new(), false);
         };
-        let Some(checks) = &p.checks else { return (String::new(), false) };
+        let Some(folder) = p.active_checks().and_then(Checks::folder) else { return (String::new(), false) };
+        self.folder_state(card, folder)
+    }
+
+    /// The commit of `folder`, one that the card's project had for its checks, and whether it has uncommitted changes.
+    pub(super) fn folder_state(&self, card: &CardId, folder: &str) -> (String, bool) {
+        let Some(p) = self.card(card).ok().and_then(|c| self.project(&c.project).ok()) else {
+            return (String::new(), false);
+        };
         let read = |args: &[&str]| {
             let args = git::checkout::reading(&p, args);
-            git::git(&self.opts.home, Path::new(&checks.folder), &args, std::time::Duration::from_secs(30))
+            git::git(&self.opts.home, Path::new(folder), &args, std::time::Duration::from_secs(30))
         };
         let commit = read(&["rev-parse", "HEAD"]).unwrap_or_default();
         (commit, read(&["status", "--porcelain"]).map_or(true, |s| !s.is_empty()))

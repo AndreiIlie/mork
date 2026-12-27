@@ -84,8 +84,8 @@ impl Engine {
             env.insert("MORK_CLONE".into(), clone_s);
         }
         let project = self.ctx.config.projects.get(&card.project);
-        // The checks folder's checkout, read-only, for `mork test --checks` (4.9.1, fac-165).
-        read_only.extend(project.and_then(|p| p.checks.as_ref()).map(|k| self.checks_mount(&k.folder)));
+        // The checks folder's checkout, when they have one, read-only, for `mork test --checks` (4.9.1, fac-165).
+        read_only.extend(project.and_then(|p| p.active_checks()?.folder()).map(|folder| self.checks_mount(folder)));
         if let Some(port) = card.port {
             env.insert("MORK_PORT".into(), port.to_string());
         }

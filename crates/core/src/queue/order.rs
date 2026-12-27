@@ -28,7 +28,7 @@ pub fn landing(c: &Card) -> bool {
 /// was admitted.
 pub fn place(c: &Card) -> i64 {
     match &c.landing {
-        Some(Landing::Queued { at } | Landing::Fetch { at }) => *at,
+        Some(Landing::Queued { at } | Landing::Fetch { at, .. }) => *at,
         Some(Landing::Prepare(k) | Landing::Test(k) | Landing::Review(k) | Landing::Passed(k)) => k.at,
         _ => i64::MIN,
     }
@@ -60,7 +60,9 @@ pub fn base_on(p: &Poster<'_>, project: &str) -> Option<Sha> {
 
 /// Whether a card is in its merge queue (fac-375): verified and waiting, landing, or made again at its front.
 pub fn in_queue(c: &Card) -> bool {
-    landing(c) || matches!(c.landing, Some(Landing::Passed(_))) || candidate(c).is_some_and(|k| k.queue)
+    landing(c)
+        || matches!(c.landing, Some(Landing::Passed(_) | Landing::Fetch { queue: true, .. }))
+        || candidate(c).is_some_and(|k| k.queue)
 }
 
 /// How many cards of its merge queue are before this one; all of them before one still verified, and none before a

@@ -69,8 +69,8 @@ fn project(name: &str, p: &ProjectConfig) -> ConfigSection {
     let mut fields = vec![
         text("colleague_review", review, "standard"),
         text("slots", p.slots, config::default_slots()),
-        text("checks.command", checks.map_or("", |c| &c.command), ""),
-        text("checks.folder", checks.map_or("", |c| &c.folder), ""),
+        text("checks.command", checks.map_or("", |c| c.command()), ""),
+        text("checks.folder", checks.and_then(|c| c.folder()).unwrap_or_default(), ""),
     ];
     for read in Read::ALL {
         let pass = p.passes.get(&read).cloned().unwrap_or_default();

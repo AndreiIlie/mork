@@ -258,7 +258,10 @@ impl Worktree {
             None => None,
         };
         let branch = c.branch.clone().unwrap_or_else(|| card.as_str().to_owned());
+        let dest = c.review.as_ref().and_then(|r| r.dest.clone()).filter(|dest| *dest != p.base);
         let order = Order::Candidate {
+            tracked: std::iter::once(p.base.clone()).chain(dest).collect(),
+            local_base: local_base(c, &branch, &p.base),
             head: head_in,
             on: on_in,
             pushed: pushed_in,

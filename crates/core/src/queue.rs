@@ -16,7 +16,7 @@ pub mod pr;
 pub mod pr_merged;
 pub mod recovery;
 pub mod refresh;
-mod run_faults;
+pub mod run_faults;
 pub mod runs;
 pub mod suite_log;
 pub mod suite_news;

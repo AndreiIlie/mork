@@ -333,7 +333,7 @@ fn send_chosen(
         if c.paused {
             c.gates.checks_waiting = c.head.clone();
             p.put_card(c);
-        } else if crate::lifecycle::gates::checks_stand(p, &c, ctx) {
+        } else if crate::lifecycle::check_pass::head_stands(p, &c, ctx) {
             crate::lifecycle::gates::passed(p, c, ctx);
         } else {
             crate::lifecycle::gates::start_checks(p, c, ctx);

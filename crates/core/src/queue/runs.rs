@@ -8,15 +8,17 @@ use mork_types::landing::HeldRound;
 use mork_types::lease::Pass;
 use mork_types::review::test_changes::TestChanges;
 use mork_types::suites::SuiteNews;
-use mork_types::work::{FinalRun, Purpose};
+use mork_types::work::{CheckRun, FinalRun, Purpose};
 use mork_types::{CardId, Sha};
 
-use super::candidates::stale;
+use super::candidates::{current, stale};
 use super::members::{hold, say};
 use super::run_faults::{infra, unchanged};
 use super::train::maintain;
 use crate::container::{clones, runs as contained};
-use crate::decide::Ctx;
+use crate::decide::{Ctx, Intent};
+use crate::lifecycle::check_pass::{earned, stands};
+use crate::lifecycle::gates::{Found, has_checks, verdict};
 use crate::post::Poster;
 use crate::reviews::gate;
 use crate::state::{Change, State};
@@ -35,15 +37,14 @@ pub fn pr_entry(c: &Card) -> bool {
 /// Its candidate made: its checks run, unless the candidate is its head and they passed on it.
 pub(crate) fn run(p: &mut Poster<'_>, c: Card, k: Candidate, on: Sha, ctx: Ctx<'_>) {
     let Some(commit) = k.commit.clone() else { return };
-    let report: Option<serde_json::Value> = c.checks_output.as_deref().and_then(|s| serde_json::from_str(s).ok());
-    let stand = report.as_ref().is_some_and(|r| r["base"].as_str() == Some(on.as_str()))
-        && c.head.as_ref() == Some(&commit)
-        && crate::lifecycle::gates::checks_stand(p, &c, ctx);
-    if k.checked || stand || !crate::lifecycle::gates::has_checks(&c, ctx) {
-        let flags = test_changes(report.as_ref().filter(|_| stand));
-        return checked(p, c, k, &on, flags, ctx);
+    // The submitted head's own pass counts when the candidate is that head and it was checked against the same base.
+    let pass = c.gates.pass.clone().filter(|x| x.base == on);
+    if !stands(p, &c, pass.as_ref(), &commit, ctx) {
+        return start(p, c, k, on, true, None, ctx);
     }
-    start(p, c, k, on, true, None, ctx);
+    let saved = c.checks_output.as_deref().filter(|_| pass.is_some());
+    let report: Option<serde_json::Value> = saved.and_then(|s| serde_json::from_str(s).ok());
+    checked(p, c, Candidate { pass, ..k }, &on, test_changes(report.as_ref()), ctx);
 }
 
 fn test_changes(report: Option<&serde_json::Value>) -> TestChanges {
@@ -58,6 +59,41 @@ fn test_changes(report: Option<&serde_json::Value>) -> TestChanges {
     TestChanges { flags, keys }
 }
 
+/// Whether nothing its candidate's checks ran with has changed since they passed, or the project has none.
+pub(super) fn checks_stand(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>) -> bool {
+    k.commit.as_ref().is_some_and(|commit| stands(p, c, k.pass.as_ref(), commit, ctx))
+}
+
+// Its checks passed with something else than what they would run with now: they run again, on the host in a clone made
+// anew, since the last run's output may still be in the old one.
+fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: Sha, ctx: Ctx<'_>) {
+    let k = Candidate { checked: false, pass: None, ..k };
+    let Some(commit) = k.commit.clone() else { return };
+    if clones::owns(&c) {
+        return start(p, c, k, on, true, None, ctx);
+    }
+    let (card, clone) = (c.id.clone(), k.clone);
+    c.landing = Some(Landing::Test(k));
+    let run = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target: None };
+    let again = super::members::fresh_train_retry(p, &mut c, &run);
+    p.put_card(c);
+    if let Some(purpose) = again {
+        p.intent(Intent::StartJob { purpose });
+    }
+}
+
+/// Starts a run of a candidate that was held or waited for a slot, or goes on past checks that the project no longer has.
+pub(super) fn start_owed(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
+    if let Purpose::TrainRun { card, on, checks: true, test: None, .. } = &purpose
+        && let Some(mut c) = p.card(card).filter(|c| current(c, &purpose) && !has_checks(c, ctx))
+        && let Some(Landing::Test(k)) = c.landing.clone()
+    {
+        c.gates.slot_wait = None;
+        return checked(p, c, k, on, TestChanges::default(), ctx);
+    }
+    super::leases::start_job(p, purpose, ctx);
+}
+
 // A run of its candidate: its checks against `on`, or its suite, walled.
 pub(super) fn start(
     p: &mut Poster<'_>,
@@ -69,6 +105,9 @@ pub(super) fn start(
     ctx: Ctx<'_>,
 ) {
     let Some(commit) = k.commit.clone() else { return };
+    if checks && !has_checks(&c, ctx) {
+        return checked(p, c, k, &on, TestChanges::default(), ctx);
+    }
     let (card, clone) = (c.id.clone(), k.clone);
     let cargo_target = cargo_target(p, &c, &k);
     job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target }, ctx);
@@ -224,24 +263,27 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     let Some(Landing::Test(mut k)) = c.landing.clone() else { return };
     let (Some(commit), Some(tree)) = (k.commit.clone(), k.tree.clone()) else { return };
     // Checks that can't be trusted first: with their folder dirty nothing ran at all (4.7.2).
-    let checks = run.checks.as_ref().map(crate::lifecycle::gates::verdict);
+    let checks = run.checks.as_ref().map(|r| verdict(r, c.project.as_str(), ctx));
     let Some(mut c) = in_container(p, c, &k, purpose, &run, checks.as_ref(), ctx) else { return };
     let checks_tied = run.checks.as_ref().and_then(|r| contained::checks_tied(&c, r));
     if let Some(Err(why)) = &checks {
         let tied = contained::ran_there(". They", checks_tied, "");
         let words = format!("the checks on {} can't be trusted: {why}{tied}", commit.short());
-        return hold(p, c, purpose.clone(), AskKind::Checks, &words);
+        let again = plain_again(p, &mut c, purpose, &run);
+        return hold(p, c, again, AskKind::Checks, &words);
     }
     if !clones::owns(&c)
         && let Err(why) = unchanged(&run, &commit, &tree)
     {
-        return hold(p, c, purpose.clone(), AskKind::Error, &format!("its run's result is discarded: {why}"));
+        let again = plain_again(p, &mut c, purpose, &run);
+        return hold(p, c, again, AskKind::Error, &format!("its run's result is discarded: {why}"));
     }
     let report = run.checks.as_ref().and_then(|r| r.report.as_ref());
     let mut failures = Vec::new();
-    if let (Some(Ok(n)), Some(report)) = (&checks, report)
-        && *n > 0
-    {
+    if let (Some(Ok(Found::Failed(code))), Some(checks)) = (&checks, &run.checks) {
+        let tied = contained::ran_there("\n\nThey", checks_tied, ".");
+        failures.push(format!("{}{tied}", crate::lifecycle::fixes::failed_text(checks, *code)));
+    } else if let (Some(Ok(Found::Findings(n))), Some(report)) = (&checks, report) {
         // The round selects its bar when asked, so keep the entry's complete report until then.
         let tied = contained::ran_there("\n\nThey", checks_tied, ".");
         let found = format!("The checks found {n}:\n{report}{tied}");
@@ -265,6 +307,13 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     maintain(p, project.as_str(), ctx);
 }
 
+// What `/resume` runs after a held run of a plain command, whose leftovers would make the next one's clone unclean.
+fn plain_again(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose, run: &FinalRun) -> Purpose {
+    let plain = !clones::owns(c) && run.checks.as_ref().is_some_and(CheckRun::is_plain);
+    let again = if plain { super::members::fresh_train_retry(p, c, purpose) } else { None };
+    again.unwrap_or_else(|| purpose.clone())
+}
+
 // A container card's run: its checks are recorded, and a void one sends the card back, which leaves nothing to weigh:
 // only its builder can clean its clone. A host card's is weighed as it is.
 fn in_container(
@@ -273,7 +322,7 @@ fn in_container(
     k: &Candidate,
     purpose: &Purpose,
     run: &FinalRun,
-    found: Option<&Result<usize, String>>,
+    found: Option<&Result<Found, String>>,
     ctx: Ctx<'_>,
 ) -> Option<Card> {
     if !clones::owns(&c) {
@@ -283,7 +332,7 @@ fn in_container(
     let void = contained::void(&run.before, &run.after, &run.head).filter(|_| run.install.is_none());
     if let (Some(checks), Some(found)) = (&run.checks, found) {
         contained::checked(p, &c, checks, found);
-        if *found == Ok(0) && void.is_none() {
+        if *found == Ok(Found::Passed) && void.is_none() {
             crate::lifecycle::gates::keep_pass(&mut c, checks, &k.on);
         }
     }
@@ -336,7 +385,12 @@ fn dispatch_run(
     match (failures.is_empty(), purpose) {
         // Its checks passed: its review round and its suite are next, side by side (fac-375).
         (true, Purpose::TrainRun { on, test: None, .. }) if !k.checked => {
-            checked(p, c, k, on, flags, ctx);
+            let k = Candidate { pass: run.checks.as_ref().and_then(|r| earned(r, on)), ..k };
+            if checks_stand(p, &c, &k, ctx) {
+                checked(p, c, k, on, flags, ctx);
+            } else {
+                recheck(p, c, k, on.clone(), ctx);
+            }
         }
         // An entry's checks found something: its round weighs what they say, or the operator's approval (fac-356).
         // A failed install never ran checks, so it fails verification instead of entering `checked()` (fac-998).
@@ -393,10 +447,9 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
             held.tip = Some(k.on).or_else(|| super::order::base_on(p, c.project.as_str()));
             crate::reviews::triage::leave_for_triage(p, c, held, &reason, ctx);
         }
-        // Its image or their command changed since its checks passed.
-        None if k.failure.is_none() && clones::owns(&c) && !crate::lifecycle::gates::checks_stand(p, &c, ctx) => {
+        None if k.failure.is_none() && !checks_stand(p, &c, &k, ctx) => {
             let on = k.on.clone();
-            start(p, c, Candidate { checked: false, ..k }, on, true, None, ctx);
+            recheck(p, c, k, on, ctx);
         }
         None if k.failure.is_none() => {
             let declined = gate::declined(p, &c, &k.on, &k.contents);

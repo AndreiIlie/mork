@@ -157,7 +157,7 @@ impl Engine {
             let result = match check {
                 Some((base, head, ctx, plan)) => {
                     plan.map_or_else(&mut prepare, |plan| plan.map_err(PreparationError::Failed)).and_then(|plan| {
-                        if work.project.checks.is_some() {
+                        if work.project.active_checks().is_some() {
                             scan(&ctx, &keys, &work.card.project, &base, &head)?;
                         }
                         Ok(plan)

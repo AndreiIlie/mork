@@ -336,8 +336,9 @@ pub struct Gates {
     /// This head's untrusted checks wait for `resume` (fac-484); absent until they fail or carry over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks_waiting: Option<crate::ids::Sha>,
-    /// The checks passed on this head, with the checks folder at this commit.
-    pub checked: Option<(crate::ids::Sha, String)>,
+    /// The checks passed on this head. One recorded before version 86 is absent: they run once more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<crate::checks::CheckPass>,
     /// This head passed its gates, its checks or none configured: what verification and the merge queue admit.
     pub passed: Option<crate::ids::Sha>,
     /// The operator's approval stands on this head (Bitbucket, 4.11.1), approved at this time.

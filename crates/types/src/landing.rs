@@ -10,7 +10,12 @@ pub enum Landing {
     /// Admitted at this time, when its gates passed, waiting for the train's window.
     Queued { at: i64 },
     /// At the train's front with no candidate: the base fetched first.
-    Fetch { at: i64 },
+    Fetch {
+        at: i64,
+        /// It keeps its place in the merge queue: its checks' pass went stale at the front.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        queue: bool,
+    },
     /// A PR merged outside Mork, its merge commit not yet in the mirror: fetched, then its
     /// PR read again, whatever the fetch says of the head (M5.3).
     HandMerged,
@@ -88,6 +93,9 @@ pub struct Candidate {
     /// Its checks ran: its run under way is its suite (fac-111).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checked: bool,
+    /// What its checks passed with; none when they found something, didn't run or passed before version 86.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<crate::checks::CheckPass>,
     /// The failing tests its suite named, for the comment of a failed PR run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failing: Vec<crate::work::Failing>,

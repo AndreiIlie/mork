@@ -14,7 +14,7 @@ pub fn recover(p: &mut Poster<'_>) {
 fn trains(p: &mut Poster<'_>) {
     let cards: Vec<Card> = p.state.cards.values().filter(|c| c.stage.is_live()).cloned().collect();
     for mut c in cards {
-        if let (Some(Landing::Fetch { at }), Stage::Merging) = (&c.landing, c.stage) {
+        if let (Some(Landing::Fetch { at, .. }), Stage::Merging) = (&c.landing, c.stage) {
             c.landing = Some(Landing::Queued { at: *at });
             p.put_card(c);
         }

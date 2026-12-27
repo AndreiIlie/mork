@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::container::clones::{self, Work as Place};
 use mork_core::decide::{Event, JobEnd};
+use mork_types::checks::Checks;
 use mork_types::job::{InContainer, JobKind, WallMode};
 use mork_types::state::Job;
 use mork_types::work::Purpose;
@@ -87,7 +88,7 @@ impl Engine {
             Purpose::SeatClone { card, round: Some(_), .. } => self.operator_resolved(card),
             _ => Vec::new(),
         };
-        let by = Judge { job: job.id.to_string(), image, secrets, resolved };
+        let by = Judge { job: job.id.to_string(), image, secrets, checks: job.checks_by.clone(), resolved };
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
@@ -260,7 +261,12 @@ impl Worktree {
             _ => return Err("nothing of a container card runs on the host".into()),
         };
         let order = Order { dir: clones::place(&self.card.project), work };
-        pl.files.insert(ORDER.into(), serde_json::to_string(&order).map_err(|e| e.to_string())?);
+        let checks = self.project.active_checks();
+        if matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { checks: true, .. }) {
+            pl.checks_by = checks.map(Checks::by);
+        }
+        let order = serde_json::to_string(&order).map_err(|e| e.to_string())?;
+        pl.files.insert(ORDER.into(), super::queue_work::exact(order, checks)?);
         Ok(pl)
     }
 
@@ -273,8 +279,8 @@ impl Worktree {
         test: Option<String>,
     ) -> Result<RunOrder, String> {
         let checks = base.map(|base| {
-            let k = self.project.checks.as_ref().ok_or("the project has no checks any more")?;
-            Ok::<_, String>(FinalChecks { command: k.command.clone(), base: base.to_string() })
+            let k = self.project.active_checks().ok_or("the project has no checks any more")?;
+            Ok::<_, String>(FinalChecks::of(k, base.as_str(), false))
         });
         let (expect, checks) = (expect.to_string(), checks.transpose()?);
         Ok(RunOrder::Final { expect, install, checks, test, cargo: None, restore: None })

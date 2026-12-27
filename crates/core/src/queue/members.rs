@@ -4,7 +4,7 @@
 use mork_types::action::{Action, ActionStatus};
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, FixImport, Landing, Stage};
-use mork_types::state::{MessageKind, Sender};
+use mork_types::state::{Job, MessageKind, Sender};
 use mork_types::suites::Told;
 use mork_types::work::{Purpose, TrainRetry};
 use mork_types::{CardId, Sha};
@@ -111,7 +111,7 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
             p.intent(Intent::StartJob { purpose: purpose.clone() });
         }
         Purpose::TrainRun { .. } if current(&c, purpose) => {
-            super::leases::start_job(p, purpose.clone(), ctx);
+            super::runs::start_owed(p, purpose.clone(), ctx);
         }
         // A run no longer its card's is no one's: the train runs only its current candidates.
         Purpose::Suite { .. }
@@ -239,11 +239,15 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
         false if untrusted => AskKind::Checks,
         false => AskKind::Error,
     };
-    let retry = if cut { fresh_train_retry(p, &mut c, purpose) } else { None };
+    // A plain command that never told its end may have left its clone unclean, where no run starts again.
+    let ran_plain = |j: &Job| j.purpose.as_ref() == Some(purpose) && j.checks_by.as_ref().is_some_and(|by| by.plain);
+    let plain = !crate::container::clones::owns(&c) && p.state.jobs.values().any(ran_plain);
+    let retry = if cut || plain { fresh_train_retry(p, &mut c, purpose) } else { None };
     hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
 }
 
-fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
+/// The same run in a clone made anew, the old one released: what a held run left there can't stop the next.
+pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
     let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
     let Some(Landing::Test(k)) = &mut c.landing else { return None };
     release(p, card, *clone);

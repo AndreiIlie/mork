@@ -12,6 +12,7 @@ mod sandbox;
 mod seats;
 pub mod view;
 
+pub use crate::checks::Checks;
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
 pub use container::ContainerConfig;
@@ -312,14 +313,6 @@ impl Default for Statuses {
     }
 }
 
-/// `checks`: the checks' command and their folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Checks {
-    pub command: String,
-    pub folder: String,
-}
-
 /// `[tunnels.<name>]`: an SSH web forward (fac-721).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -395,6 +388,8 @@ pub struct ProjectConfig {
     /// after `install` in a wall of its own, `MORK_PORT` its card's port; none, no preview.
     #[serde(default)]
     pub preview: Option<String>,
+    /// The whole suite's shell command; empty, the project has none.
+    #[serde(default)]
     pub test: String,
     /// The command `mork test --file <path>…` runs, the paths appended to it as the checks' are
     /// (fac-154); none, and `--file` is refused. The merge train never uses it.
@@ -435,6 +430,11 @@ pub struct ProjectConfig {
 }
 
 impl ProjectConfig {
+    /// The checks to run; none when the setting is absent or its command is blank.
+    pub fn active_checks(&self) -> Option<&Checks> {
+        self.checks.as_ref().filter(|k| !k.command().trim().is_empty())
+    }
+
     pub fn wake_configured(&self) -> bool {
         self.orchestrator_session.is_some() || self.orchestrator_waits
     }
@@ -448,7 +448,7 @@ impl ProjectConfig {
 /// The keys each table must have (1.14, 4.1): the table, then its keys.
 pub const REQUIRED: &[(&str, &[&str])] = &[("mork", &[]), ("git", &["author"])];
 /// A project's required keys.
-pub const PROJECT_REQUIRED: &[&str] = &["repo", "board", "test"];
+pub const PROJECT_REQUIRED: &[&str] = &["repo", "board"];
 
 fn d_true() -> bool {
     true

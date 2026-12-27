@@ -469,6 +469,9 @@ pub struct Job {
     pub outcomes: Vec<crate::reply::Outcome>,
     /// A check run's checks folder, at the commit read when it was launched (4.7.7).
     pub checks_at: Option<String>,
+    /// What a check run was planned with, so that no later settings are credited with its result.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks_by: Option<crate::checks::ChecksBy>,
     /// The messages delivered into it while it ran (fac-389), by seq.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delivered: Vec<u64>,

@@ -287,7 +287,7 @@ fn same_review_diff(c: &Call, mirror: &Path, change: &HeadChange, project: &Proj
     // A new commit can introduce a secret in its history even if its final tree matches.
     equal
         && integrates()
-        && (project.checks.is_none()
+        && (project.active_checks().is_none()
             || matches!(
                 mirror::added_secret(&c.home, mirror, change.base.as_str(), change.head.as_str(), &c.secrets()),
                 Ok(None)

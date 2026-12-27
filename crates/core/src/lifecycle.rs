@@ -4,6 +4,7 @@
 pub mod branches;
 pub mod brief;
 pub mod carried;
+pub mod check_pass;
 pub mod facts;
 pub(crate) mod fix_rating;
 pub mod fixes;

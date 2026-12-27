@@ -5,7 +5,7 @@ use mork_types::Sha;
 use mork_types::card::{Candidate, Card, Landing};
 use serde_json::{Value, json};
 
-use super::candidates::{jobs_of, reset, start_on};
+use super::candidates::{drop_candidate, jobs_of, reset, start_on};
 use super::order::{candidate, cards, in_queue, landing};
 use crate::decide::{Ctx, Intent};
 use crate::post::Poster;
@@ -58,22 +58,36 @@ fn step(p: &mut Poster<'_>, c: Card, busy: bool, ctx: Ctx<'_>) -> bool {
             // A run held for `/resume` holds the card, none of the others.
             let held = super::order::is_train(c.failed_job.as_ref());
             if !owed && running.is_empty() && !held {
-                fetch(p, c, at);
+                fetch(p, c, at, false);
             }
             false
         }
         Some(Landing::Passed(k)) if !busy => {
-            super::landing::publish(p, c, k, ctx);
+            if super::runs::checks_stand(p, &c, &k, ctx) {
+                super::landing::publish(p, c, k, ctx);
+            } else {
+                remake(p, c, k.at);
+            }
             true
         }
         _ => false,
     }
 }
 
-// Its verification starts on the base's tip, fetched first.
-fn fetch(p: &mut Poster<'_>, mut c: Card, at: i64) {
+// Its checks would run with something else than what they passed with: the queue makes its candidate again on the base's
+// tip, in its place, since checking the old one again would be for nothing once the base moved.
+fn remake(p: &mut Poster<'_>, mut c: Card, at: i64) {
+    let text = "What the project's checks run with changed since they passed on its candidate: the merge queue makes the \
+                candidate again and runs them on it.";
+    super::members::say(p, &c.id, "its checks run again", text);
+    drop_candidate(p, &mut c);
+    fetch(p, c, at, true);
+}
+
+// Its verification starts on the base's tip, fetched first; `queue`, for a card that keeps its place in the queue.
+fn fetch(p: &mut Poster<'_>, mut c: Card, at: i64, queue: bool) {
     let project = c.project.clone();
-    c.landing = Some(Landing::Fetch { at });
+    c.landing = Some(Landing::Fetch { at, queue });
     p.put_card(c);
     p.fetch(project.as_str());
 }
@@ -116,11 +130,11 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, v: &Value, ctx: Ctx<'_>) {
     }
     let Some(tip) = v.get("base_tip").and_then(Value::as_str).map(Sha::new) else { return };
     for c in cards(p, project) {
-        if matches!(c.landing, Some(Landing::Fetch { .. }))
+        if let Some(Landing::Fetch { queue, .. }) = c.landing
             && !c.paused
             && let Some(on) = super::entries::on(&c, &tip, v, ctx)
         {
-            start_on(p, c, on, false);
+            start_on(p, c, on, queue);
         }
     }
     maintain(p, project, ctx);

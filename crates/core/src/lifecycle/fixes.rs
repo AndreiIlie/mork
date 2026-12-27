@@ -50,6 +50,14 @@ pub fn listed(findings: &[Finding]) -> String {
         .join("\n\n")
 }
 
+/// A plain command's failure: its exit and the end of its output, which may be nothing.
+pub(crate) fn failed_text(run: &CheckRun, code: i32) -> String {
+    match &run.failure_output {
+        Some(words) => format!("The checks failed (exit {code}). The end of their output:\n{words}"),
+        None => format!("The checks failed (exit {code}) with no output."),
+    }
+}
+
 /// The checks' findings, as their fix request lists them.
 pub(super) fn findings_text(run: &CheckRun) -> String {
     let none = Vec::new();

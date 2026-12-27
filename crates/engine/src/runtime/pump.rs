@@ -105,6 +105,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         limits_at: 0,
         head: None,
         checks_at: None,
+        checks_by: None,
         seen: None,
         checkout_writer: false,
         outcomes: Vec::new(),

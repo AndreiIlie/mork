@@ -16,6 +16,9 @@ pub(super) struct CheckCompletion {
     pub root: PathBuf,
     pub report: PathBuf,
     pub hidden: bool,
+    /// The project's `infra_exits`, for a plain command, judged by its exit alone; none for one that writes a report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain: Option<Vec<u8>>,
 }
 
 pub(super) enum CheckLog<'a> {
@@ -58,29 +61,43 @@ pub(super) fn run(mut link: Link, args: &[String], paths: &[String], own: &str, 
     };
     let base = answer["base"].as_str().unwrap_or_default();
     let fork = merge_base(&root, base, answer["fork"].as_str());
-    let (head, fork) = match (git(Some(&root), &["rev-parse", "HEAD"]), fork) {
-        (Ok(h), Ok(f)) => (h, f),
-        (Err(e), _) | (_, Err(e)) => return fail(&e, 2),
+    let head = match git(Some(&root), &["rev-parse", "HEAD"]) {
+        Ok(h) => h,
+        Err(e) => return fail(&e, 2),
     };
+    let checks = &answer["checks"];
+    let plain = checks["plain"] == true;
     let extra = if dirty { ", with the uncommitted changes and new files" } else { "" };
-    println!("mork test --checks: whole committed diff, {fork}..{head}{extra}");
+    let fork = match fork {
+        Ok(f) => {
+            println!("mork test --checks: whole committed diff, {f}..{head}{extra}");
+            Some(f)
+        }
+        // A plain command is given no base, so only the scan of the commit messages goes without one.
+        Err(e) if plain => {
+            println!("mork test --checks: {head}{extra}; the commit messages aren't scanned: {e}");
+            None
+        }
+        Err(e) => return fail(&e, 2),
+    };
     if !paths.is_empty() {
         println!("  the paths given are ignored: {}", paths.join(" "));
     }
-    let checks = &answer["checks"];
+    let fork = fork.as_deref();
     match checks["command"].as_str() {
+        Some(command) if plain => println!("  checks, from {}: {command}", root.display()),
         Some(command) => {
             let at = &checks["at"];
             let state = if at["dirty"].as_bool() == Some(true) { "with uncommitted changes" } else { "clean" };
             let commit = at["commit"].as_str().filter(|c| !c.is_empty()).unwrap_or("unknown");
-            println!("  checks: {command} --base {fork}, from {}", root.display());
+            println!("  checks: {command} --base {}, from {}", fork.unwrap_or_default(), root.display());
             println!("    the checks folder {} at {commit}, {state}", checks["folder"].as_str().unwrap_or_default());
         }
         None => println!("  {}", answer["no_checks"].as_str().unwrap_or("No separate checks command is configured.")),
     }
-    let hidden = hide_scan(&root, &fork, &answer["internals"]);
+    let hidden = fork.is_some_and(|fork| hide_scan(&root, fork, &answer["internals"]));
     match answer["lease"]["id"].as_str() {
-        Some(lease) => checks_stage(link, lease, &answer, (&root, &fork), own, full, hidden),
+        Some(lease) => checks_stage(link, lease, &answer, (&root, fork.unwrap_or_default()), own, full, hidden),
         None => i32::from(hidden),
     }
 }
@@ -119,11 +136,16 @@ fn checks_stage(
         return 2;
     }
     let io = io_dir();
+    let checks = &answer["checks"];
+    let plain =
+        (checks["plain"] == true).then(|| serde_json::from_value(checks["infra_exits"].clone()).unwrap_or_default());
+    // A plain command runs as written, whatever it holds.
+    let filled = |s: &str| if plain.is_some() { s.to_owned() } else { s.replace("{io}", &io).replace("{fork}", fork) };
     let argv: Vec<String> = answer["lease"]["argv"]
         .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.replace("{io}", &io).replace("{fork}", fork)).collect())
+        .map(|a| a.iter().filter_map(Value::as_str).map(filled).collect())
         .unwrap_or_default();
-    let checks = CheckCompletion { root: root.to_owned(), report: Path::new(&io).join("checks.json"), hidden };
+    let checks = CheckCompletion { root: root.to_owned(), report: Path::new(&io).join("checks.json"), hidden, plain };
     let _ = std::fs::remove_file(&checks.report);
     let log = if full { None } else { Log::open("checks") };
     let code = run_leased(link, lease, &argv, Some(root), own, log.as_ref(), Purpose::Checks(&checks)).code();
@@ -132,6 +154,9 @@ fn checks_stage(
 
 pub(super) fn finish(checks: &CheckCompletion, code: i32, log: Option<CheckLog<'_>>) -> i32 {
     println!("checks: exit {code}");
+    if let Some(infra_exits) = &checks.plain {
+        return finish_plain(code, infra_exits, checks.hidden, log);
+    }
     let report = std::fs::read_to_string(&checks.report).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
     // The seat's folder outlives the turn (fac-654): no later run reads this one's report.
     let _ = std::fs::remove_file(&checks.report);
@@ -155,6 +180,21 @@ pub(super) fn finish(checks: &CheckCompletion, code: i32, log: Option<CheckLog<'
             1
         }
     }
+}
+
+// A plain command's exit is its whole result, sorted as the gate sorts it.
+fn finish_plain(code: i32, infra_exits: &[u8], hidden: bool, log: Option<CheckLog<'_>>) -> i32 {
+    if let Some(log) = log {
+        log.tell(code == 0);
+    }
+    if code == 0 {
+        return i32::from(hidden);
+    }
+    if mork_core::queue::run_faults::no_result(code, infra_exits) {
+        return fail(&format!("checks: the gate would hold exit {code} as no result for the code"), 2);
+    }
+    println!("checks: failed");
+    1
 }
 
 fn print_findings(findings: &[Value]) {

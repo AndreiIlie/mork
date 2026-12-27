@@ -77,6 +77,11 @@ pub enum Order {
         branch: String,
         base: String,
         exclude: Vec<String>,
+        /// The branches whose `origin/<name>` is `on`: the base, and a PR's destination when it is another.
+        #[serde(default)]
+        tracked: Vec<String>,
+        #[serde(default)]
+        local_base: Option<String>,
     },
     /// The merge train's run in a candidate's clone (fac-10, fac-68): the install, the checks, the
     /// suite.

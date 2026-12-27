@@ -55,7 +55,7 @@ impl Engine {
                 self.pipe.slots.held.insert(lease.into(), conn.id);
             }
             if let (Command::TestLease { .. }, Sender::Agent(key)) = (&cmd, &from)
-                && v.get("checks").is_some_and(Value::is_object)
+                && v.pointer("/checks/folder").is_some()
             {
                 let mut v = v.clone();
                 v["checks"]["at"] = self.folder_of(key);

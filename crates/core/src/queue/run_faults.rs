@@ -2,9 +2,10 @@
 // suite or an install that couldn't run.
 
 use mork_types::Sha;
-use mork_types::work::FinalRun;
+use mork_types::work::{CheckRun, FinalRun};
 
 use crate::decide::Ctx;
+use crate::lifecycle::gates::Found;
 
 // The suite's last lines, joined, for a red ask.
 fn tail(output: &str) -> String {
@@ -12,10 +13,40 @@ fn tail(output: &str) -> String {
     last.into_iter().rev().collect::<Vec<_>>().join(" / ")
 }
 
+fn listed<'a>(project: &str, ctx: Ctx<'a>) -> &'a [u8] {
+    ctx.config.projects.get(project).map(|x| x.infra_exits.as_slice()).unwrap_or_default()
+}
+
+// What a shell exits with once a hangup, an interrupt, a quit, a kill or a termination ended the command it ran. A crash's
+// own exits (134, 139) are left out: the code may have earned them.
+const SHELL_ENDED: [i32; 5] = [129, 130, 131, 137, 143];
+
+/// Whether a plain checks command's exit is no result for the code: it couldn't run, or may have been ended from outside.
+pub fn no_result(exit: i32, infra_exits: &[u8]) -> bool {
+    matches!(exit, 126 | 127)
+        || SHELL_ENDED.contains(&exit)
+        || u8::try_from(exit).is_ok_and(|e| infra_exits.contains(&e))
+}
+
+// A plain checks command's result by its exit alone. A held one names what was seen, never a cause.
+pub(crate) fn plain(run: &CheckRun, project: &str, ctx: Ctx<'_>) -> Result<Found, String> {
+    let seen = match (run.exit, run.signal) {
+        (Some(0), _) => return Ok(Found::Passed),
+        (Some(code), _) if !no_result(code, listed(project, ctx)) => return Ok(Found::Failed(code)),
+        (Some(code), _) => format!("exit {code} is held as no result for the code"),
+        (None, Some(signal)) => format!("signal {signal} ended them"),
+        (None, None) => "they ended with no exit".to_owned(),
+    };
+    Err(match &run.failure_output {
+        Some(words) => format!("{seen}: {}", tail(words)),
+        None => format!("{seen}, with no output"),
+    })
+}
+
 // Why a run's suite, or the install before it, couldn't run, when it couldn't: a runtime missing, a signal, or an
 // exit the project calls its infrastructure's, which is no defect of the code (decision 14).
 pub(super) fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<String> {
-    let listed = ctx.config.projects.get(project).map(|x| x.infra_exits.as_slice()).unwrap_or_default();
+    let listed = listed(project, ctx);
     let (what, exit, output) = match &run.install {
         Some(i) => ("install", i.exit, i.output.as_str()),
         None if run.ran => ("suite", run.exit, run.output.as_str()),

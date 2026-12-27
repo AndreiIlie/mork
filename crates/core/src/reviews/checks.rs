@@ -11,6 +11,10 @@ pub fn output(saved: &str, bar: ColleagueReview) -> String {
     let Some(findings) = report.get_mut("findings").and_then(Value::as_array_mut) else {
         return saved.to_owned();
     };
+    // A failure that names no finding says so in its own words: counting none would read as a pass.
+    if findings.is_empty() {
+        return saved.to_owned();
+    }
     if bar == ColleagueReview::Full {
         return format!("The checks found {}:\n{saved}", findings.len());
     }

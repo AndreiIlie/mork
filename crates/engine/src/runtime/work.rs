@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::decide::{Event, JobEnd, SessionSeen};
 use mork_types::card::Card;
+use mork_types::checks::{Checks, ChecksBy};
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
 use mork_types::state::Job;
@@ -14,7 +15,9 @@ use mork_types::{AgentKey, CardId, JobId};
 use serde_json::{Value, json};
 
 use super::Engine;
+use super::queue_work::exact;
 use crate::jobs::context::Context;
+use crate::jobs::runner::FinalChecks;
 use crate::jobs::wall::WallPlaces;
 use crate::jobs::work::Order;
 use crate::{clock, random};
@@ -40,6 +43,8 @@ pub(super) struct Plan {
     pub docker: bool,
     /// It works in the container of this name.
     pub container: Option<String>,
+    /// What the checks it runs are, as this plan reads them.
+    pub checks_by: Option<ChecksBy>,
 }
 
 impl Engine {
@@ -94,6 +99,8 @@ impl Engine {
             located: Vec::new(),
             folder_moved: false,
             void: None,
+            by: None,
+            signal: None,
         };
         Some(finished(serde_json::to_value(checks).unwrap_or_default()))
     }
@@ -145,7 +152,7 @@ impl Engine {
         let io = self.opts.home.job(id.as_str()).join("io");
         let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
         let card_home = plan.home.clone().or(card_home);
-        let (docker, container) = (plan.docker, plan.container.clone());
+        let (docker, container, checks_by) = (plan.docker, plan.container.clone(), plan.checks_by.clone());
         let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
             Err(e) => {
@@ -154,6 +161,7 @@ impl Engine {
             }
         };
         job.purpose = Some(purpose.clone());
+        job.checks_by = checks_by;
         if docker {
             super::sandboxes::on_host(&mut job);
         }
@@ -161,7 +169,9 @@ impl Engine {
             super::container_work::in_container(&mut job, name);
         } else if let Purpose::Check { card, .. } | Purpose::TrainRun { card, checks: true, .. } = purpose {
             // The checks folder's commit as the run starts: the run counts for it alone (4.7.7, M3.12).
-            job.checks_at = Some(self.checks_folder(card).0);
+            let commit = self.checks_folder(card).0;
+            self.folder_seen(card, &commit);
+            job.checks_at = Some(commit);
         }
         self.apply(&Event::JobRecorded { job: Box::new(job) });
         if self.state.jobs.contains_key(&id) {
@@ -241,27 +251,40 @@ impl Engine {
     fn plan_check(&self, card: &CardId, fork: &str) -> Result<Plan, String> {
         let c = self.card(card)?;
         let p = self.project(&c.project)?;
-        let checks = p.checks.clone().ok_or("the project has no checks")?;
+        let checks = p.active_checks().ok_or("the project has no checks")?;
         let dir = self.clone_dir(card.as_str()).display().to_string();
+        let head = c.head.clone().unwrap_or_else(|| mork_types::Sha::new(fork));
+        let purpose = Purpose::Check { card: card.clone(), head: head.clone(), fork: mork_types::Sha::new(fork) };
+        let Checks::Legacy { command, folder } = checks else {
+            let order = Order::Final {
+                expect: head.to_string(),
+                install: None,
+                checks: Some(FinalChecks::of(checks, fork, false)),
+                test: None,
+                cargo: None,
+                restore: None,
+            };
+            let mut pl = plan(&purpose, JobKind::Check, self.work_argv(), &dir, &c.project).rw(dir.clone());
+            pl.checks_by = Some(checks.by());
+            pl.files.insert("work.json".into(), exact(json_of(&order)?, Some(checks))?);
+            return Ok(pl.in_clone(dir));
+        };
         let argv = vec![
             "sh".into(),
             "-c".into(),
-            format!("{} \"$@\"", checks.command),
+            format!("{command} \"$@\""),
             "sh".into(),
             "--base".into(),
             fork.to_owned(),
             "--json".into(),
             "{io}/checks.json".into(),
         ];
-        let purpose = Purpose::Check {
-            card: card.clone(),
-            head: c.head.clone().unwrap_or_else(|| mork_types::Sha::new(fork)),
-            fork: mork_types::Sha::new(fork),
-        };
         // The clone read-write (checks write caches and build output in it), the checks' checkout
         // read-only (1.4.11.1, M3.28, fac-165).
-        let mount = self.checks_mount(&checks.folder);
-        Ok(plan(&purpose, JobKind::Check, argv, &dir, &c.project).rw(dir.clone()).ro(mount).in_clone(dir))
+        let mount = self.checks_mount(folder);
+        let mut pl = plan(&purpose, JobKind::Check, argv, &dir, &c.project).rw(dir.clone()).ro(mount);
+        pl.checks_by = Some(checks.by());
+        Ok(pl.in_clone(dir))
     }
 }
 
@@ -360,6 +383,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         home: None,
         docker: false,
         container: None,
+        checks_by: None,
     }
 }
 

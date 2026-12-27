@@ -150,7 +150,7 @@ impl Engine {
             .config
             .projects
             .iter()
-            .filter_map(|(n, p)| p.checks.as_ref().map(|k| (n.clone(), k.folder.clone())))
+            .filter_map(|(n, p)| p.active_checks()?.folder().map(|folder| (n.clone(), folder.to_owned())))
             .collect();
         for (project, folder) in folders {
             let Some(commit) = crate::git::head_of(std::path::Path::new(&folder)) else { continue };

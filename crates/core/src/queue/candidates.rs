@@ -43,6 +43,7 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         contents: Default::default(),
         review_changes: None,
         checked: false,
+        pass: None,
         failing: Vec::new(),
         round: None,
         queue,
