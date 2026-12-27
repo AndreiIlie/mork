@@ -369,9 +369,9 @@ Two more things about Git in the project's checkout on the host were tried in th
 
 ### A branch's review
 
-**On a disposable host** [its run](#the-branch-reviews-run) passed all 45 checks twice in a row at `9fc0a169` and again after PR reviews were added at `0f6a7835` on 2026-12-27, with no failures or skips, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+**On a disposable host** [its run](#the-branch-reviews-run) passed all 45 checks twice in a row at `9fc0a169`, again after PR reviews were added at `0f6a7835`, and again at `9e0d167b` on 2026-12-27, with no failures or skips, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
 In each run the host ran only the Git jobs that made the candidates, of 67 jobs in all, and no container, network, image or folder was left.
-The builder's run passed its 64 checks there too at `f64c3d16` and again at `0f6a7835`, with unmodified release binaries.
+The builder's run passed its 64 checks there too at `f64c3d16`, at `0f6a7835` and at `9e0d167b`, with unmodified release binaries.
 
 Only the build sandbox shows these, without Docker or with a stand-in that refuses to make a container:
 
@@ -384,8 +384,9 @@ Only the build sandbox shows these, without Docker or with a stand-in that refus
 
 ### A pull request's review
 
-**On the same disposable host** [its run](#the-pr-reviews-run) passed all 56 checks on 2026-12-27 at `b67fc573`, with no failures or skips, reusing the temporary patched release binaries built at `0f6a7835` (only `pr.py` changed between them) against the local simulated GitHub server and stand-in CLIs.
-Of all 89 `demo` PR review jobs, the host ran only the Git jobs that made the candidates, and no container, network, Mini-Mork, image or folder was left.
+**On the same disposable host** [its run](#the-pr-reviews-run) passed all 61 checks on 2026-12-27 at `e0cf71f5`, with no failures or skips, reusing the three temporary patched release binaries built with the command block above at `9e0d167b` (only `pr.py` changed between them) against the local simulated GitHub server and stand-in CLIs.
+Of all 89 `demo` PR review jobs, the host ran only the Git jobs that made the candidates; no container, network, Mini-Mork, image or container folder was left, and `clones/pr-legacy-1` kept only its retained host proof `.git/mork/proofs/round-1/1-check.sh`.
+Two standalone probes on the same host at `9e0d167b` also passed (5 checks each): a verification run held on exit 127 in one image followed by `resume` running both checks and suite in a newer image before finishing cleanly, and a completed host `review.merge` reloaded with containers and reopened contained when its destination branch moved.
 
 Not shown in that run: a real forge (GitHub or Bitbucket), Bitbucket's PR endpoints, `stop` during a verification run, and slot contention between verification containers.
 

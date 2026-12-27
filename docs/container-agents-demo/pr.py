@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -1222,9 +1223,10 @@ def files_under(path):
         prefix = "" if rel_base == "." else f"{rel_base}/"
         for name in dirs:
             if os.path.islink(os.path.join(base, name)):
-                found.append(f"{prefix}{name}")
+                found.append(f"{prefix}{name}?")
         for name in files:
-            found.append(f"{prefix}{name}")
+            st = os.lstat(os.path.join(base, name))
+            found.append(f"{prefix}{name}" if stat.S_ISREG(st.st_mode) else f"{prefix}{name}?")
         if not dirs and not files and rel_base != ".":
             found.append(prefix)
     return sorted(found)
