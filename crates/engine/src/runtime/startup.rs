@@ -161,21 +161,33 @@ pub(super) fn forward(rx: Receiver<sockets::Incoming>, tx: std::sync::mpsc::Send
     });
 }
 
-fn open_state(home: &Home, build: &str) -> Result<Store, String> {
-    match Store::open(&home.state_db(), build) {
-        Ok(s) => Ok(s),
+fn open_state(home: &Home, build: &str) -> Result<(Store, mork_core::state::State), String> {
+    if home.state_db().exists()
+        && let Ok(ro) = Store::open_read_only(&home.state_db())
+        && let Ok(state) = ro.load()
+    {
+        builds::check_startup_minis(home, build, &state)?;
+    }
+    let store = match Store::open(&home.state_db(), build) {
+        Ok(s) => s,
         Err(StoreError::Version { found, oldest, newest }) => {
             let readers = builds::readers_of(home, found);
             let names = if readers.is_empty() { "none here".to_owned() } else { readers.join(", ") };
-            Err(format!(
+            return Err(format!(
                 "the state is at version {found}; this build reads {oldest} to {newest}. Builds that read it: {names}"
-            ))
+            ));
         }
-        Err(StoreError::Live { found, what }) => Err(builds::live_reason(home, build, found, &what)),
+        Err(StoreError::Live { found, what }) => return Err(builds::live_reason(home, build, found, &what)),
         Err(e) => {
-            Err(format!("{e}; the latest backup: {}", builds::latest_backup(home).unwrap_or_else(|| "none".into())))
+            return Err(format!(
+                "{e}; the latest backup: {}",
+                builds::latest_backup(home).unwrap_or_else(|| "none".into())
+            ));
         }
-    }
+    };
+    let state = store.load().map_err(|e| e.to_string())?;
+    builds::check_startup_minis(home, build, &state)?;
+    Ok((store, state))
 }
 
 fn telemetry() -> std::collections::BTreeMap<String, String> {
@@ -267,13 +279,11 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
     t.step("sockets");
     // Its probe runs while the state opens and loads (fac-336), its lock held.
     let choosing = jobs::slice::choosing(opts.home.root(), &config.slice);
-    let store = open_state(&opts.home, &opts.commit)?;
+    let (store, state) = open_state(&opts.home, &opts.commit)?;
     *shared.state_version.lock() = Some(store.version);
     t.step("open_state");
     let reload_note = builds::finish_reload(&opts)?;
     t.step("finish_reload");
-    let state = store.load().map_err(|e| e.to_string())?;
-    t.step("store.load");
     let (ctx, fallback) = context(&opts, config, choosing, skills);
     let engine = Engine {
         routing: super::routing::Cache::open(&store)?,

@@ -343,11 +343,7 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::Snapshot { .. } => return,
         Purpose::Check { card, .. } => (card.clone(), Some(LeaseKind::Checks)),
         // A PR's train checks take no slot, so its round starts while suites hold them (fac-356).
-        Purpose::TrainRun { card, checks: true, test: None, .. }
-            if p.card_ref(card).is_some_and(super::runs::pr_entry) =>
-        {
-            (card.clone(), None)
-        }
+        Purpose::TrainRun { card, .. } if slotless_checks(p, &purpose) => (card.clone(), None),
         Purpose::TrainRun { card, .. } => (card.clone(), Some(LeaseKind::Suite)),
         Purpose::Clone { .. }
         | Purpose::Install { .. }
@@ -381,7 +377,7 @@ fn lease_job(p: &mut Poster<'_>, c: &mork_types::card::Card, kind: LeaseKind, ct
     let id = engine_lease(&c.id);
     // A replacement may reuse its card's lease once the previous run stops using it.
     if live(p).contains_key(&id) {
-        return !running(p, |w| runs_of(w, &c.id));
+        return !running(p, |w| runs_of(p, w, &c.id));
     }
     if no_slot(p, &c.project, Some(&c.id), ctx).is_some() {
         return false;
@@ -444,13 +440,21 @@ fn cargo_busy(p: &Poster<'_>, purpose: &Purpose) -> bool {
     running(p, uses) || owed(p, uses)
 }
 
-fn runs_of(w: &Purpose, card: &CardId) -> bool {
-    matches!(w, Purpose::Check { card: c, .. } | Purpose::TrainRun { card: c, .. } if c == card)
+fn slotless_checks(p: &Poster<'_>, w: &Purpose) -> bool {
+    matches!(
+        w,
+        Purpose::TrainRun { card, checks: true, test: None, .. } if p.card_ref(card).is_some_and(super::runs::pr_entry)
+    )
+}
+
+fn runs_of(p: &Poster<'_>, w: &Purpose, card: &CardId) -> bool {
+    !slotless_checks(p, w)
+        && matches!(w, Purpose::Check { card: c, .. } | Purpose::TrainRun { card: c, .. } if c == card)
 }
 
 pub(crate) fn release_job_lease(p: &mut Poster<'_>, card: &CardId) -> bool {
     let id = engine_lease(card);
-    let of_card = |w: &Purpose| runs_of(w, card);
+    let of_card = |w: &Purpose| runs_of(p, w, card);
     if !live(p).contains_key(&id) || running(p, of_card) || owed(p, of_card) {
         return false;
     }

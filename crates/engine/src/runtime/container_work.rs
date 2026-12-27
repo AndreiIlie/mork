@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use mork_core::container::clones::{self, Work as Place};
+use mork_core::container::verify;
 use mork_core::decide::{Event, JobEnd};
 use mork_types::checks::Checks;
 use mork_types::job::{InContainer, JobKind, WallMode};
@@ -31,9 +32,10 @@ use crate::jobs::mini::Folder;
 use crate::jobs::runner::FinalChecks;
 use crate::jobs::work::{BundleIn, Order as RunOrder, REBASED};
 
+// The largest JSON header line a container work result may carry.
+const HEADER_MOST: u64 = 1 << 20;
 // The largest pack of a removed container's unfinished work.
 const KEPT_MOST: u64 = 1 << 30;
-const HEADER_MOST: u64 = 1 << 20;
 // The largest report of a project's checks.
 const REPORT_MOST: u64 = 16 << 20;
 
@@ -92,10 +94,12 @@ impl Engine {
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
+        let verify = verify::serves(&work.card) && matches!(purpose, Purpose::TrainRun { .. });
         let (job, purpose, out, io, tx) = (job.id.clone(), purpose.clone(), dir.out(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
-            let end = received(&out, &io).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
+            let end =
+                received(&out, &io, verify).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
             // The whole result is in the job's `io/` now: its files aren't kept twice.
             if end.is_ok() {
                 let _ = File::create(&out);
@@ -144,25 +148,27 @@ pub(super) fn hand(to: &Path, job: &str, files: &Path) -> io::Result<()> {
 }
 
 // The most a file that leaves a container may hold; none for a name nothing brings out.
-fn most(name: &str) -> Option<u64> {
+// A verification container goes with its run, so its install or suite log leaves whole as on the host.
+fn most(name: &str, verify: bool) -> Option<u64> {
     match name {
         OUT => Some(import::MOST),
         KEPT => Some(KEPT_MOST),
         REPORT => Some(REPORT_MOST),
+        LOG if verify => Some(u64::MAX),
         LOG => Some(LOG_MOST),
         _ => None,
     }
 }
 
 // The work brings out one file, or a run's report and log.
-fn expected(files: &[(String, u64)]) -> bool {
+fn expected(files: &[(String, u64)], verify: bool) -> bool {
     let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
     let together = names.len() < 2 || names == [REPORT, LOG];
-    together && files.iter().all(|(name, len)| most(name).is_some_and(|m| *len <= m))
+    together && files.iter().all(|(name, len)| most(name, verify).is_some_and(|m| *len <= m))
 }
 
 /// Reads what the work brought out: its status, written to `io` beside the files it names.
-pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
+pub(super) fn received(out: &Path, io: &Path, verify: bool) -> Result<Value, String> {
     let words = |e: io::Error| format!("its result couldn't be read: {e}");
     let opened = File::open(out).map_err(words)?;
     // Emptied once it was read whole: a try before this one did.
@@ -175,7 +181,7 @@ pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
     let mut line = Vec::new();
     from.by_ref().take(HEADER_MOST).read_until(b'\n', &mut line).map_err(words)?;
     let header: Header = serde_json::from_slice(&line).map_err(|e| format!("its result isn't valid: {e}"))?;
-    if !expected(&header.files) {
+    if !expected(&header.files, verify) {
         return Err("its result names a file that isn't expected, or one that is too large".into());
     }
     for (name, len) in &header.files {
@@ -202,7 +208,8 @@ impl Worktree {
             }
             Purpose::SeatClone { round: Some(_), .. } => {
                 let seen = super::work_end::read_report(io, REBASED).unwrap_or(status["rebased"].clone());
-                Ok(finished(json!({"resolved": by.resolved, "rebased": seen})))
+                let imported = super::container_findings::import_host_findings(&self.home, &self.card, &by.job)?;
+                Ok(finished(json!({"resolved": by.resolved, "rebased": seen, "imported": imported})))
             }
             Purpose::SeatClone { .. } => Ok(done()),
             Purpose::Install { .. } => status["changed"].as_str().map_or(Ok(done()), |words| Err(words.to_owned())),
@@ -231,6 +238,9 @@ impl Worktree {
             Purpose::SeatClone { at, round: Some(n), .. } => {
                 Work::Clone(self.round_clone(&mut from, at, *n, within.stands.is_some())?)
             }
+            Purpose::SeatClone { agent, at, .. } if *agent == verify::key(&self.card.id) => {
+                Work::Clone(self.candidate_clone(&mut from, at)?)
+            }
             Purpose::SeatClone { agent, at, .. } => self.seat_clone(&mut from, within, agent, at)?,
             Purpose::Opening { .. } => {
                 Work::Read(Reading { past: None, fork_in: None, base_in: None, local_base: None })
@@ -256,7 +266,8 @@ impl Worktree {
             Purpose::Check { head, fork, .. } => Work::Run(self.run_order(head, Some(fork), None, None)?),
             Purpose::TrainRun { commit, on, checks, test, .. } => {
                 let base = checks.then_some(on);
-                Work::Run(self.run_order(commit, base, self.project.install.clone(), test.clone())?)
+                let order = self.run_order(commit, base, self.project.install.clone(), test.clone())?;
+                if verify::serves(&self.card) { Work::Verify(order) } else { Work::Run(order) }
             }
             _ => return Err("nothing of a container card runs on the host".into()),
         };
@@ -280,7 +291,7 @@ impl Worktree {
     ) -> Result<RunOrder, String> {
         let checks = base.map(|base| {
             let k = self.project.active_checks().ok_or("the project has no checks any more")?;
-            Ok::<_, String>(FinalChecks::of(k, base.as_str(), false))
+            Ok::<_, String>(FinalChecks::of(k, base.as_str(), verify::serves(&self.card)))
         });
         let (expect, checks) = (expect.to_string(), checks.transpose()?);
         Ok(RunOrder::Final { expect, install, checks, test, cargo: None, restore: None })
@@ -300,6 +311,18 @@ impl Worktree {
         // Only the builder stands on the branch: no other seat's commits are the card's.
         let own = (*agent == clones::builder(&self.card.id)).then_some(branch);
         self.fresh(from, at, own).map(Work::Clone)
+    }
+
+    // A candidate's clone in its verification container, on the branch and with the refs that its clone on the host has.
+    fn candidate_clone(&self, from: &mut Bundles<'_>, at: &Sha) -> Result<Fresh, String> {
+        let k = mork_core::queue::order::candidate(&self.card).ok_or("its candidate was given up")?;
+        let branch = self.card.branch.clone().ok_or("the card has no branch")?;
+        let start = from.add("start", at, format!("refs/remotes/origin/{branch}"))?;
+        let mut held = Beside::default();
+        let dest = self.card.review.as_deref().and_then(|r| r.dest.as_deref()).unwrap_or(&self.project.base);
+        from.beside(&mut held, at, ("base", &k.on), format!("refs/remotes/origin/{dest}"))?;
+        let (author, round) = (self.author.clone(), Some(held));
+        Ok(Fresh { start, branch: Some(branch), base: None, local_base: None, author, round })
     }
 
     fn own_local_base(&self) -> Option<String> {
@@ -322,7 +345,8 @@ impl Worktree {
         let branch = self.card.branch.as_deref().ok_or("the card has no branch")?;
         let start = from.add("start", at, format!("refs/remotes/origin/{branch}"))?;
         let mut held = Beside { again, ..Beside::default() };
-        from.beside(&mut held, at, ("base", &round.base), format!("refs/remotes/origin/{}", self.project.base))?;
+        let dest = self.card.review.as_deref().and_then(|r| r.dest.as_deref()).unwrap_or(&self.project.base);
+        from.beside(&mut held, at, ("base", &round.base), format!("refs/remotes/origin/{dest}"))?;
         let before = self.previous_round(round)?;
         if let Some((commit, into)) = &before.at {
             from.beside(&mut held, at, ("previous", commit), into.clone())?;

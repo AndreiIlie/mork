@@ -84,6 +84,7 @@ pub use pins::{
 };
 pub(crate) use prune::prune;
 pub use shortcut::{check_shortcut, ensure_shortcut, link_path};
+pub use spoken::check_startup_minis;
 
 pub const MANIFEST_FORMAT: u32 = 1;
 
@@ -382,7 +383,12 @@ pub fn finish(home: &Home, spec: &mork_types::job::JobSpec, exit_ok: bool, err: 
 /// versions (2.3.6).
 pub fn unsettled(state: &mork_core::state::State) -> mork_core::maintenance::reload::Unsettled {
     let relay = state.sandboxes.values().find_map(|s| s.relay);
-    let minis = state.containers.values().filter_map(|c| c.protocol).collect();
+    let minis = state
+        .containers
+        .values()
+        .filter(|c| !mork_core::container::upgrade_discardable(state, c))
+        .filter_map(|c| c.protocol)
+        .collect();
     let mut u = mork_core::maintenance::reload::Unsettled { relay, minis, ..Default::default() };
     for j in state.jobs.values().filter(|j| j.settled.is_none()) {
         u.formats.push(j.spec.format);

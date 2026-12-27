@@ -49,6 +49,8 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         queue,
         approved: approved.clone(),
         install_failed: false,
+        image: None,
+        recheck: false,
     };
     c.landing = Some(Landing::Prepare(k));
     // An approved head is the commit pushed last itself.
@@ -100,6 +102,7 @@ pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
         c.gates.slot_wait = None;
     }
     let Some(k) = candidate(c).cloned() else { return };
+    crate::container::verify::given_up(p, c);
     // A job asked for and not yet started never starts: its clone would outlive the release.
     let mine = |x: &Purpose| is_train(Some(x)) && x.card() == Some(&c.id);
     let pending = p.intents.iter().filter_map(|i| {
@@ -217,13 +220,13 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
     let (Some(commit), Some(tree)) = (m.commit, m.tree) else {
         return hold(p, c, purpose.clone(), AskKind::Error, "its candidate named no commit or tree");
     };
-    if clones::owns(&c) && c.head.as_ref() != Some(&commit) {
+    if clones::by_builder(&c) && c.head.as_ref() != Some(&commit) {
         release(p, &c.id, k.clone);
         rejoin(p, c, "the base moved", k.on, ctx);
         return maintain(p, project.as_str(), ctx);
     }
     (k.commit, k.tree, k.contents) = (Some(commit.clone()), Some(tree), m.contents);
-    k.cargo = m.cargo;
+    (k.cargo, k.image) = (m.cargo, m.image);
     k.review_changes = m.review_changes;
     if let Some(review) = c.review.as_deref_mut() {
         review.entry_size = m.diff_size;

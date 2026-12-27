@@ -6,15 +6,16 @@ use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::Recorded;
-use mork_types::state::{Agent, AgentStatus, Job, Settlement};
+use mork_types::state::{Agent, AgentStatus, Settlement};
 use serde_json::{Value, json};
 
-use super::{clones, of_seat, put, rounds};
+use super::{clones, of_seat, put, rounds, verify};
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
 use crate::post::Poster;
 use crate::state::{Change, State};
+use mork_types::card::{Card, Mode, Stage};
 
 fn waits(a: &Agent) -> bool {
     a.owed.is_some() && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
@@ -25,6 +26,9 @@ fn lives_for(p: &Poster<'_>, a: &Agent, c: &Container) -> bool {
 }
 
 pub(super) fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bool) {
+    if let Some(tag) = c.candidate {
+        return verify::held(p, &c.card, tag, words);
+    }
     clones::unrun(p, c, words);
     let Some(a) = p.agent(&c.agent) else { return };
     // A turn lost in it raises its own ask, and its end handles a gone container.
@@ -106,11 +110,82 @@ pub(crate) fn held(p: &mut Poster<'_>, mut a: Agent, words: &str, text: String) 
     asks::raise(p, r);
 }
 
-/// The engine started: each container is checked again before its seat's next turn.
+/// The engine started: each container is checked again before its seat's next turn, and stopped containers of
+/// completed PR reviews whose Mini-Mork protocol this build doesn't speak are discarded.
 pub(crate) fn started(p: &mut Poster<'_>) {
     let up: Vec<Container> = p.state.containers.values().filter(|c| c.up).cloned().collect();
     for c in up {
         put(p, Container { up: false, ..c });
+    }
+    let incompatible: Vec<Container> = p
+        .state
+        .containers
+        .values()
+        .filter(|c| upgrade_discardable(p.state, c))
+        .filter(|c| c.protocol.is_none_or(|proto| !mork_types::mini::PROTOCOLS.contains(&proto)))
+        .cloned()
+        .collect();
+    for c in incompatible {
+        remove(p, c);
+    }
+}
+
+fn is_parkable(card: Option<&Card>, agent: Option<&Agent>, c: &Container) -> bool {
+    if c.candidate.is_some() || c.id.is_none() || !matches!(c.phase, Phase::Live | Phase::Stopping | Phase::Stopped) {
+        return false;
+    }
+    if !agent.is_some_and(|a| a.retiring.is_none()) {
+        return false;
+    }
+    card.is_some_and(|k| {
+        k.run == c.run
+            && k.stage == Stage::Done
+            && k.mode == Mode::Review
+            && k.pr.is_some()
+            && crate::reviews::gate::subject_of(k).is_none()
+            && k.review.as_deref().is_some_and(|r| r.finished.is_some() && !r.pr_closed)
+    })
+}
+
+/// Whether a completed standalone PR review keeps this seat container stopped while its PR stays open.
+pub(super) fn parkable(state: &State, c: &Container) -> bool {
+    is_parkable(state.cards.get(&c.card), state.agents.get(&c.agent), c)
+}
+
+/// Whether an incompatible upgrade may discard this container instead of refusing: only a stopped seat container of a
+/// completed standalone PR review with nothing running or owed.
+pub fn upgrade_discardable(state: &State, c: &Container) -> bool {
+    c.phase == Phase::Stopped && !in_use(state, c) && !clones::working(state, &c.agent) && parkable(state, c)
+}
+
+/// Whether the card still has any kept seat container that isn't retiring.
+pub(crate) fn has_kept(state: &State, card: &CardId) -> bool {
+    state.containers.values().any(|c| c.card == *card && c.candidate.is_none() && c.phase != Phase::Retiring)
+}
+
+/// Carries a PR review's kept seat containers from `old_run` into `new_run`.
+pub(crate) fn carry(p: &mut Poster<'_>, card: &CardId, old_run: u32, new_run: u32) {
+    let kept: Vec<Container> = p
+        .state
+        .containers
+        .values()
+        .filter(|c| {
+            c.card == *card
+                && c.run == old_run
+                && c.candidate.is_none()
+                && matches!(c.phase, Phase::Live | Phase::Stopping | Phase::Stopped)
+                && p.remaining_agent(&c.agent).is_some_and(|a| crate::agents::closing::kept(&a))
+        })
+        .cloned()
+        .collect();
+    for mut c in kept {
+        c.run = new_run;
+        // A container caught mid-stop is wanted again for the new run, so it is no longer stopping.
+        if c.phase == Phase::Stopping {
+            c.phase = Phase::Live;
+            c.up = false;
+        }
+        put(p, c);
     }
 }
 
@@ -126,29 +201,40 @@ pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent, ctx: Ctx<'_>) {
 }
 
 fn in_use(state: &State, c: &Container) -> bool {
-    let within = |j: &Job| j.spec.container.as_ref().is_some_and(|x| x.name == c.name);
-    state.jobs.values().any(|j| j.settled.is_none() && (j.owner == c.agent || within(j)))
+    clones::busy(state, c) || state.jobs.values().any(|j| j.settled.is_none() && j.owner == c.agent)
 }
 
 // Whether its seat may still have a turn in it, or waits for `resume` to replace it.
 fn needed(p: &Poster<'_>, c: &Container) -> bool {
-    if in_use(p.state, c) || clones::working(p.state, &c.agent) {
+    if in_use(p.state, c) {
         return true;
     }
-    let Some(a) = p.agent(&c.agent) else { return false };
+    if let Some(tag) = c.candidate {
+        return verify::needed(p, c, tag);
+    }
+    if clones::working(p.state, &c.agent) {
+        return true;
+    }
+    let Some(a) = p.remaining_agent(&c.agent) else { return false };
     p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()))
 }
 
-/// Retires each container whose seat has ended, or whose run has, its closing turn over.
+/// Stops completed PR reviews' idle seat containers and retires every other container whose seat, run or candidate has ended.
 pub(crate) fn retire(p: &mut Poster<'_>) {
-    let done: Vec<Container> =
+    let idle: Vec<Container> =
         p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
-    for c in done {
-        remove(p, c);
+    for c in idle {
+        if is_parkable(p.card_ref(c.card.as_str()), p.remaining_agent(&c.agent).as_ref(), &c) {
+            if c.phase == Phase::Live {
+                put(p, Container { phase: Phase::Stopping, up: false, ..c });
+            }
+        } else {
+            remove(p, c);
+        }
     }
 }
 
-fn remove(p: &mut Poster<'_>, c: Container) {
+pub(super) fn remove(p: &mut Poster<'_>, c: Container) {
     let keep = clones::kept(p, &c);
     let (card, name, recorded) = (c.card.clone(), c.name.clone(), Recorded::of(&c));
     let what = ActionWhat::RemoveContainer { card, name, recorded, keep };

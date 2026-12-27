@@ -51,15 +51,21 @@ pub fn open_prs(state: &State, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) -> D
     d
 }
 
-// A live PR review card whose PR left the open list: its PR read, each poll until it ends, says merged
-// or declined; one asked to merge is read every poll already (fac-161).
+// A PR review card whose PR left the open list: live ones (unless `review.merge` already polls them) and ended ones
+// still holding kept seat containers are read so merge or closure ends them or drops their containers (fac-161).
 fn left(p: &mut Poster<'_>, project: &str, prs: &[OpenPr]) {
     let asked = |c: &Card| c.review.as_ref().is_some_and(|r| r.merge);
+    let kept = |c: &Card| {
+        super::end::pr_card(c)
+            && !c.stage.is_live()
+            && c.review.as_ref().is_some_and(|r| !r.pr_closed)
+            && crate::container::has_kept(p.state, &c.id)
+    };
     let gone: Vec<CardId> = p
         .state
         .cards
         .values()
-        .filter(|c| c.project == project && super::end::ends_with_pr(c) && !asked(c))
+        .filter(|c| c.project == project && ((super::end::ends_with_pr(c) && !asked(c)) || kept(c)))
         .filter(|c| !prs.iter().any(|x| c.pr == Some(x.pr)))
         .map(|c| c.id.clone())
         .collect();
@@ -79,7 +85,7 @@ fn review_open(p: &mut Poster<'_>, project: &str, prs: &[OpenPr], ctx: Ctx<'_>) 
             continue;
         }
         let card = p.card(&super::cards::card_id(project, pr.pr));
-        let auto = !crate::container::selected(project, ctx)
+        let auto = crate::container::verify::startable(project, ctx).is_ok()
             && (reviews_itself(project, pr, ctx) || published(p, project, pr));
         match card {
             Some(c) if c.stage.is_live() => {

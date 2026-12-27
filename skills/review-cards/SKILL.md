@@ -87,7 +87,7 @@ Nothing reviews a review card in turn.
 
    **When your review's seats run in containers, each finding is a folder instead,** and the rules above on `findings`, names in summaries and proof files don't apply.
    Its author writes it as step 7 of the `reviewing-a-topic` skill says, and Mork numbers it with its author's verdict and puts it in your clone, `.git/mork/findings/existing/<n>/`, <n> its number, as your next turn starts.
-   Run its script there and judge its proof as it stands: the builder that fixes it and the reviewer that checks the fix get that same folder.
+   Run its script there and judge its proof as it stands: the reviewer that checks the fix, and our card's builder that makes it, get that same folder.
    A finding that reading settles needs no script, but its proof must end with the observable correct behaviour or fact that a fix has to establish: ask its author to complete one that lacks it.
    Only its author changes a finding, and keeps its number: ask that reviewer to correct or complete it, and never edit your copy, which Mork puts back before your next turn.
    Your own findings you write yourself, under `.git/mork/findings/new/<name>/`.
@@ -95,6 +95,8 @@ Nothing reviews a review card in turn.
    A verdict that names a number nobody has, a settled finding, one you changed in your clone or one its author revised since your turn began comes back once with the reasons.
    One you don't name stays with its author and you: a later verdict can still accept it, and one accepted before stays open as it was accepted.
    A settled finding that came back is a new folder.
+   When a standalone branch review ends, its containers go: its next review starts you and your reviewers in new ones, with the folders of the findings still open and nothing else of your clones.
+   When a standalone PR review finishes, its seat containers stop and stay while the PR stays open, restarting on demand for later heads until the PR merges or closes.
 5. **Give the verdict for the round alone.**
    Before giving a verdict on earlier findings, run `mork ctl findings <card>` on the review card.
    Check each finding's number and recorded state against the reviewer's report.

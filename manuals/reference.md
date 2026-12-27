@@ -222,9 +222,9 @@ Never use `sbx rm --all`, which takes every sandbox on the machine.
 
 ### container
 
-In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report and full cards a Docker container of its own: the foreman or builder, its researchers and their direct-message seats.
+In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards, full cards, and branch or PR reviews a Docker container of its own: the foreman or builder, its reviewers and researchers and their direct-message seats.
 It is an early stage, for a disposable project: with live accounts two report cards have run, one on Claude and one on Codex.
-Everything else has been shown only with made-up accounts at a stand-in provider, and full cards only with stand-ins for both CLIs.
+Everything else has been shown only with made-up accounts at a stand-in provider, and full cards and standalone reviews only with stand-ins for both CLIs.
 Nothing changes in a project without the section.
 
 ```toml
@@ -237,18 +237,20 @@ Mork never pulls one.
 A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
-Report cards, and full cards with the reviews of their branches.
+Report cards, full cards with the reviews of their branches, and standalone branch or PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews).
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
 Its review's foreman and reviewers have containers of their own.
-On the host Git alone works for it, in Mork's own repository and at the landing.
+A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
+On the host Git alone works for these cards, in Mork's own repository, for the candidate and at the landing, plus forge reads, thread reads and posting for a PR review.
 A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, and for a visual card or one whose last run was visual.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
+`review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
 `preview`, `demo` and `visual` are refused for one that runs.
-`review`, `review.merge`, `review.branch`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
-No seat of a container card runs on the host instead, and nothing of a full one does, even if the section is removed while the card lives.
-In Mork's own project that holds for the build that such a card's landing owes: `### build` says how one without the section is refused.
-A card already live when the section is added goes on as it was.
+`lookback` is refused with nothing made, automatic look-backs pass the project over, and fork PRs stay excluded.
+No seat of a container card runs on the host instead, and nothing of a full one or of a standalone review does but Git and a PR review's forge calls, even if the section is removed while the card lives.
+In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
+A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
 A report card's clone and `install` are still made on the host, where no container sees them.
 Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
 
@@ -289,7 +291,7 @@ WORKDIR /home/node
 Its exit code 0 doesn't show that a signed-in account's WebSocket works: without a login that check ends in a warning.
 It exits with 1 whenever it doesn't, so a proxy, a firewall or DNS fails it as well as a missing bundle, and its detail tells them apart.
 
-For full cards the image needs `git` and `tar` too, and the folder `/work/<project>`, which its user owns or can make.
+For full cards and standalone reviews the image needs `git` and `tar` too, and the folder `/work/<project>`, which its user owns or can make.
 The image above needs `git` among its packages for them and, before `USER`, a line `RUN install -d -o node /work/<project>`.
 The project's dependencies may already be in that folder, as long as the repository ignores them.
 A Git repository of the image's own there, or a file that the repository neither tracks nor ignores, fails the clone with a red ask that names it.
@@ -315,8 +317,9 @@ A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Doc
 It lives on through a reload, and Mork starts another when it ends.
 Everything of a container on the host is in `containers/<name>/` under Mork home.
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
-One that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
-The new one is empty for a report card's seat, and has a new clone for a full card's or its review's.
+A live container that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
+A stopped container of a completed standalone PR review that Docker no longer has is retired without an ask and recreated with a fresh session on the next commit.
+The new one is empty for a report card's seat, and has a new clone for a seat of a full card, its review, or a standalone branch or PR review.
 A changed `image` counts for containers made after it.
 
 **A full card's clones.**
@@ -328,9 +331,9 @@ Commits are made under the project's configured author.
 A newer base comes into the builder's clone as `origin/<base>`, and a newer commit of the builder's into the others' as `origin/<branch>`.
 No file or branch of a seat's own is moved, and the seat's prompt names the newer commit.
 
-**Its review's clones.**
-Each review seat has a clone of its own at the round's commit, on a detached head and with no remote.
-`origin/<branch>` is that commit, `origin/<base>` the round's base, `refs/rounds/<n>` the round before, and `refs/rounds/<n>-on-base` that round as it would be on a base that moved since.
+**A review's clones.**
+Each seat of a full card's review, or of a standalone branch or PR review, has a clone of its own at the round's commit, on a detached head and with no remote.
+`origin/<branch>` is that commit, `origin/<base>` (or `origin/<dest>` for a PR into another branch) the round's base, `refs/rounds/<n>` the round before, and `refs/rounds/<n>-on-base` that round as it would be on a base that moved since.
 The foreman's is made when a round opens, and the round is asked once it is there.
 A reviewer's is made when its next turn is due.
 A later round makes the same clone again in place: `.git/mork/` and the files that Git ignores stay, and every other file, commit, branch, hook and setting of the seat's goes.
@@ -338,7 +341,7 @@ When files can't be cleaned away, or a script writes new ones meanwhile, a red a
 Mork takes the findings that its seat wrote from such a clone and nothing else: no commit, no other file, and nothing when its container goes.
 It installs nothing there: the seat's prompt names the project's install, checks and test commands.
 
-**Its review's findings.**
+**A review's findings.**
 Each finding is a folder that its author writes in its own clone, `.git/mork/findings/new/<name>/`, any short name.
 Its `finding.md`, UTF-8 text of at most 64 KiB, has the lines `file: <path>`, `line: <a whole number from 1>` and `summary: <the problem>`, and then its proof.
 A script that shows the finding is its `index.sh`, with whatever it needs beside it.
@@ -355,6 +358,7 @@ The request to fix puts every accepted finding still open into the builder's clo
 Either runs its script from the clone's root, `sh .git/mork/findings/existing/<n>/index.sh`: Mork never does.
 One that the verdict doesn't name stays with its author and the foreman, and can be accepted later; a settled one leaves every clone.
 On the host each version is a folder in `findings/<review card>/` under Mork home, named by its content's hash, until the first daily clean-up after the review ended.
+Those of a standalone branch or PR review stay while any of its findings is unsettled, one that no verdict accepted included, since its next review hands them to the seats, and a new finding is numbered past every one before.
 
 Mork's own work on a clone runs in its container, never on the host: `mork container-work`, started like a turn, with no login and no input.
 Such work and the seat's turns take turns, one at a time in each container.
@@ -366,7 +370,7 @@ Otherwise nothing there moves, and a red ask or a held action says why.
 At the plan's approval the builder's checkout must be where Mork left it, with a clean tree.
 If it isn't, the builder is asked to save its work as patches in `.git/mork/handoff/` and put the checkout back, and the request to build follows once Mork has read it so.
 
-Before each turn a seat of a full card or its review is handed two read-only folders beside its login, a reviewer the first alone.
+Before each turn a seat of a full card, its review, or a standalone branch or PR review is handed two read-only folders beside its login, a reviewer the first alone.
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Links and special files aren't copied, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
@@ -387,7 +391,7 @@ Its review's round, which starts beside the suite once the checks have passed, g
 
 Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
 The checks stand only while the commit, command kind and text, and image all stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
-The host's checks folder isn't read for such a card, and no dependency snapshot is used.
+The host's checks folder isn't read for a container card, and no dependency snapshot is used.
 Plain checks fail on any ordinary non-zero exit (including silent runs, 134 and 139) and hold behind a red ask on launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits`.
 Legacy table checks that write no valid report also hold behind a red ask with the command's last lines, as do settings that no container can run them under any more.
 A container made before plain checks were added runs an older `mork` binary that refuses a plain checks order, so replace that container before switching its project to a plain command.
@@ -401,6 +405,26 @@ A run cut short otherwise, as when the machine goes down, isn't tried again by i
 
 These runs catch mistakes, not malice: a builder can change a tool or fake a result in its own container.
 A process that a suite leaves in a process group of its own goes on after it.
+
+**A standalone review's verification.**
+Its candidate, the branch or PR with its destination merged in, is made on the host by Git alone, as every candidate is.
+Mork then makes one container for it from the project's image, with a clone at that commit on the branch and `origin/<base>` (or `origin/<dest>` for a PR into another branch) beside it.
+No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
+The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
+For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.
+What they leave beside the tracked files is no fault, and a failed install's or suite's whole log stays in its job's folder on the host.
+The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the candidate is made anew.
+With no checks configured and a suite's pass remembered, none is made.
+
+Results name the commit, the image's ID and the command, and say that they come from "its verification container".
+A suite's pass is remembered for its tree, command and image; the checks run for every candidate.
+A run that moves the commit or changes a tracked file, checks that can't be trusted, a container that Docker lost or couldn't make, and a run cut short hold the review behind a red ask.
+`resume` runs it again in a new container at the same commit, never on the host.
+
+A new commit or `review.branch` during a live review keeps the seats and their containers, and the new candidate gets a verification container of its own.
+When a branch review ends, its seat containers go; a later review keeps its seats, their open findings and scripts, and starts new sessions in new containers.
+When a standalone PR review finishes posting and any closing turns end, its seat containers are stopped without removing them, with no live turn, login or Mini-Mork, and kept while the PR stays open: a later commit, retarget or moved-destination run starts only the seats it needs again, and a stopped container removed from Docker meanwhile is recreated with a fresh session.
+Once the forge reports the PR merged, declined or superseded, or Mork merges it, those stopped containers go.
 
 **Git in the operator's checkout.**
 In a project with this section, and for a container card that outlives it, Mork runs Git in the checkout at `repo` with its hooks and its file-system monitor off: a landing's fetch and merge, the backup push after it, their retries and the look after a crash.
@@ -483,7 +507,7 @@ It is asked up to three times, 5 seconds apart; another account ends the turn at
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
-Its CLI starts there in the image's own working folder, or in the clone for a seat of a full card or its review, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
+Its CLI starts there in the image's own working folder, or in the clone for a seat of a full card, its review, or a standalone branch or PR review, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
 Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts the CLI, gives it its task once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
 A lost link, Mini-Mork or engine loses nothing: another goes on from what those files hold, and the CLI is never given a task or a message twice.
@@ -517,12 +541,12 @@ A command and its files are at most 2 MiB, the command itself at most 1 MiB, and
 From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
 
 **How it ends.**
-The container, its network, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID.
+The container, its network, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID; a completed standalone PR review stops its seat containers instead and keeps them without a Mini-Mork until the PR merges or closes.
 Before a full card's builder's goes, Mork saves what its clone still holds in the project's records, at `handoffs/<card>-<run>/`: its `.git/mork/handoff/`, the commits Mork hasn't taken and the uncommitted changes, up to 1 GiB, and files the usual handoff note when there was any of it.
 If that can't be saved, the container stays and its removal is held.
 Nothing can be saved from a container that Docker no longer has.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
-While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol.
+While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol, except for stopped seat containers of completed standalone PR reviews: an otherwise valid upgrade discards only those whose protocol the target build can't speak, when the target build starts, and preserves compatible ones, while live cards, running agents, closing turns and containers still stopping still block incompatible upgrades.
 
 Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker: with stand-in CLIs, or with the real `claude` and `codex`, made-up accounts and a stand-in provider.
 `docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, how to pilot one full card with it, and what only a live account can show.
@@ -1355,7 +1379,7 @@ Moves the pin: the build Mork runs at its next start, or reloads to.
 
 Answers `{"pin": {"commit"}}`.
 The move is logged in `pins.log` with who made it; nothing reloads.
-Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox's relay or a container's Mini-Mork speaks a protocol the build doesn't take.
+Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox's relay or a container's Mini-Mork speaks a protocol the build doesn't take (stopped seat containers of completed standalone PR reviews excepted; the target build discards incompatible ones when it starts).
 With a living sandbox or container, omitted protocols ask the target binary first; an explicit list stays final, and an unknown or mismatched answer refuses.
 
 For the orchestrators: every pin, manual or automatic, also points `~/.local/bin/mork` at the pinned build.
@@ -1376,6 +1400,7 @@ If the file fails validation or the check cannot run, including on older builds 
 An incompatible unsettled reply schema can refuse reload before the target's config check runs.
 When that check runs, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
 A plain start of such a build on that state stops with the same reason and leaves the state untouched, until the previous build is pinned again and started.
+A plain start of a build that doesn't speak a live or active container's Mini-Mork protocol also stops before touching the state or moving the pin, naming the containers and any installed builds that speak that protocol, until one of those builds is pinned again and started.
 From Mork home, run `./builds/<commit>/mork pin <commit>` with the full commit of the build that wrote the state.
 Its own executable can read live records that the new build no longer recognises.
 
@@ -1935,7 +1960,8 @@ Nothing merges from a review alone.
 `--difficulty` is required: one bare rating from 1.0 to 5.9 of how hard the review is for its foreman, from which the engine chooses the review card foreman's model and effort at the command (see `pick`).
 An automatic PR review's foreman runs at the shipped `pr-review` difficulty, rated by nobody, and waits, asking nobody, while no candidate is open.
 Answers `{"review": {"card"}}`.
-Refused for a project with a local forge or a `container` section, a PR not open as last read, a GitHub fork PR, a review card already live, a missing or malformed difficulty, or no open candidate for it.
+In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.
+Refused for a project with a local forge, one with a `container` section that lists `copy` files or whose `checks` no container can run, a PR not open as last read, a GitHub fork PR, a review card already live, a missing or malformed difficulty, or no open candidate for it.
 
 Example: `mork ctl review web 42 --difficulty 3.5`
 
@@ -1968,7 +1994,8 @@ It only reports: nothing lands the branch.
 Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
-Refused for an unknown project or one with a `container` section, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
+In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.
+Refused for an unknown project, one with that section that lists `copy` files or whose `checks` no container can run, a live review of the branch that began on the host before the section was there (`done` it first), the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
 
 Example: `mork ctl review.branch web feature/reader --difficulty 3.0`
 
@@ -2115,7 +2142,7 @@ The engine never runs it by itself; a `built` of the same head runs nothing.
 Takes an optional `--difficulty`, one bare rating for the review card's foreman; without it the kept foreman's rating stands, and with neither it is refused.
 The engine chooses the foreman's model and effort again at that rating (see `pick`), unless the seat keeps a manual pick, which governs and is never refused.
 Answers `{"rereview": {"card", "review"}}`, `review` the PR's review card.
-Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, an ended one in a project with `[projects.<name>.container]`, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
+Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, an ended one in a project with `[projects.<name>.container]` that lists `copy` files or whose `checks` no container can run, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
 The card's own builder's on its own judgement, the operator's or an orchestrator's (buzz): anyone else's is buzzed.
 
 Example: `mork ctl rereview ex-260` or `mork ctl rereview ex-260 --difficulty 4.0`

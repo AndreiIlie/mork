@@ -122,6 +122,15 @@ fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers)
             }
             Ask::Serve { id, host_ports } => callers.serve(n, id, &host_ports, &out),
             Ask::Answer { n, said } => callers.answered(n, said),
+            Ask::Stop(c) => {
+                let said = keeper.stop(&c);
+                let parked = matches!(said, Said::Parked);
+                let told = say(&said);
+                if parked {
+                    std::process::exit(0);
+                }
+                told?;
+            }
             Ask::Retire(c) => {
                 let said = keeper.retire(&c);
                 let done = matches!(said, Said::Retired { .. });

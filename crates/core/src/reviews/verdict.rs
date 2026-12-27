@@ -80,8 +80,10 @@ fn apply_verdict(p: &mut Poster<'_>, mut rc: Card, r: &Reply, open: &Round, ctx:
     let raised = if passed { RaisedVerdict::default() } else { raise(&mut rc, open.n, r) };
     let fixer = (!passed).then(|| fixer_of(p, &rc)).flatten();
     // A failed round's report waits for its proofs' copy to end, and so does the round asked while it ran (fac-377).
-    // A container card's proofs are in its findings' folders, which the host has already.
-    let copies = fixer.clone().filter(|_| !rounds::reviews(&rc));
+    // A container builder gets findings straight from the host; a host fixer still needs them copied into its clone.
+    let copies = fixer
+        .clone()
+        .filter(|id| !rounds::reviews(&rc) || p.card(id).is_some_and(|c| !crate::container::clones::owns(&c)));
     let said =
         if raised.findings.is_empty() { format!("{}\n\n{}", r.hand.headline, r.hand.message) } else { String::new() };
     let Some(review) = rc.review.as_deref_mut() else { return };
@@ -268,7 +270,9 @@ fn raise_one(
         }
         return (x.n, first);
     }
-    let n = review.raised.last().map_or(1, |x| x.n + 1);
+    let max_raised = review.raised.iter().map(|x| x.n).max().unwrap_or_default();
+    let max_entry = review.registry.entries.iter().map(|e| e.n).max().unwrap_or_default();
+    let n = max_raised.max(max_entry) + 1;
     seen.insert(n);
     review.raised.push(new_raised(n, round, by, f));
     (n, true)
@@ -341,7 +345,9 @@ fn fixer_of(p: &Poster<'_>, rc: &Card) -> Option<CardId> {
 /// The fix request's line saying what became of round `round`'s own proofs, copied into the fixer's clone.
 pub fn proofs(rc: &Card, round: &Round) -> String {
     if rounds::reviews(rc) {
-        return format!("\n\n{}", super::registry::TO_FIX);
+        let how =
+            round.proofs.as_ref().map_or_else(|| super::registry::TO_FIX.to_owned(), super::registry::copied_to_host);
+        return format!("\n\n{how}");
     }
     let to = proofs_copy(round.n);
     let how = match &round.proofs {

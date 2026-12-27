@@ -66,6 +66,8 @@ pub(crate) struct Brought {
     // What the foreman's verdict accepts.
     accepted: Vec<u32>,
     settled: Vec<u32>,
+    // The highest number of an accepted finding: an earlier run on the host numbered its own, and kept no folders.
+    raised: u32,
 }
 
 /// Checks what a seat's turn brought and what its reply says of findings; none unless that is a verdict of the round
@@ -101,6 +103,7 @@ pub(crate) fn checked(
             revised: Vec::new(),
             accepted: Vec::new(),
             settled: review.raised.iter().filter(|x| x.resolved).map(|x| x.n).collect(),
+            raised: review.raised.iter().map(|x| x.n).max().unwrap_or_default(),
         };
         let altered = b.take(review, folders, &mut faults);
         if failed && by == FOREMAN {
@@ -183,7 +186,7 @@ impl Brought {
     }
 
     fn number(&mut self, name: &str, hash: &str, finding: &Finding) {
-        let n = self.registry.entries.last().map_or(1, |e| e.n + 1);
+        let n = self.registry.entries.iter().map(|e| e.n).max().unwrap_or_default().max(self.raised) + 1;
         let versions = vec![self.version(hash, finding)];
         let (by, name, current) = (self.by.clone(), name.to_owned(), hash.to_owned());
         self.registry.entries.push(Entry { n, by, name, versions, current, accepted: None });

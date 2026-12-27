@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
-# a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card or, with
-# DEMO_BUILDER=1, a full card to its landing, or, with DEMO_SELF_BUILD=1, Mork's builds of itself; on a host taken
-# offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
+# a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card, with
+# DEMO_BUILDER=1 a full card to its landing, with DEMO_REVIEW=1 a branch's reviews, with DEMO_PR=1 pull request
+# reviews and the upgrade exception against a simulated GitHub forge or, with DEMO_SELF_BUILD=1, Mork's builds of
+# itself; on a host taken offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider.
+# See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 REAL_CLIS="${REAL_CLIS:-}"
 DEMO_BUILDER="${DEMO_BUILDER:-}"
+DEMO_REVIEW="${DEMO_REVIEW:-}"
+DEMO_PR="${DEMO_PR:-}"
 DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
 BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
+# All four have clones in their containers; only the PR run reloads to the other builds.
+clones="$DEMO_BUILDER$DEMO_REVIEW$DEMO_PR$DEMO_SELF_BUILD"
 # A clone needs an image with Git.
-BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$DEMO_BUILDER" ] || echo -slim)}"
-# The commit that the scenario's repository gives the other build: the same in every run.
+BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$clones" ] || echo -slim)}"
+# The commits that the scenario's repository gives the other builds: the same in every run.
 OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
+INCOMPAT_COMMIT=f5b21f97ef7f4e43a080ba4deed5d9aad1af48e8
 here="$(cd "$(dirname "$0")" && pwd)"
 
 . "$here/docker-local-guard.sh"
@@ -25,18 +32,19 @@ missing() {
     exit 1
 }
 
+modes=0
+for m in "$DEMO_BUILDER" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_SELF_BUILD"; do [ -z "$m" ] || modes=$((modes + 1)); done
+[ "$modes" -le 1 ] || missing "one run is made at a time" \
+    "set at most one of DEMO_BUILDER, DEMO_REVIEW, DEMO_PR and DEMO_SELF_BUILD"
+[ -z "$REAL_CLIS" ] || [ -z "$clones" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
 if [ -n "$DEMO_SELF_BUILD" ]; then
-    [ -z "$DEMO_BUILDER" ] || missing "the builder's run and the self-builds' are two runs" "unset one of them"
     [ -n "$BASE_IMAGE_GIVEN" ] || missing "no image to build Mork in" \
         "set BASE_IMAGE to one with Mork's toolchain, made as docs/container-agents.md says"
     # The checkout whose last commit the last scene builds.
     DEMO_SOURCE="$(realpath "${DEMO_SOURCE:-$here/..}")"
     git -C "$DEMO_SOURCE" rev-parse --verify -q HEAD >/dev/null || missing "$DEMO_SOURCE is no checkout" "set DEMO_SOURCE"
     export DEMO_SOURCE
-    # Its card runs as the builder's does.
-    DEMO_BUILDER=1
 fi
-[ -z "$REAL_CLIS" ] || [ -z "$DEMO_BUILDER" ] || missing "a full card's run has stand-in CLIs only" "unset REAL_CLIS"
 for tool in docker git tar python3 bwrap systemctl "$MORK_BIN"; do
     command -v "$tool" >/dev/null 2>&1 || missing "$tool not found" "install it, or set MORK_BIN=/path/to/mork for Mork"
 done
@@ -55,12 +63,21 @@ if [ -z "${DOCKER_HOST:-}" ]; then
     [ -n "${XDG_RUNTIME_DIR:-}" ] || missing "XDG_RUNTIME_DIR is unset" "log in as the user that runs rootless Docker"
     DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 fi
-[ -z "$DEMO_BUILDER" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
+[ -n "$DEMO_PR" ] || [ -z "$clones" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
 made_for="$("${OTHER_MORK_BIN:-false}" version --json 2>/dev/null \
     | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || made_for=none
 [ -z "$OTHER_COMMIT" ] || [ "$made_for" = "$OTHER_COMMIT" ] || missing "OTHER_MORK_BIN must name a second build, made for $OTHER_COMMIT" \
     "MORK_BUILD_COMMIT=$OTHER_COMMIT cargo build --release -p mork-app, then copy it away from the first build"
 OTHER_MORK_BIN="$(command -v "$OTHER_MORK_BIN")"
+if [ -n "$DEMO_PR" ]; then
+    incompat_for="$("${INCOMPAT_MORK_BIN:-false}" version --json 2>/dev/null \
+        | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || incompat_for=none
+    [ "$incompat_for" = "$INCOMPAT_COMMIT" ] \
+        || missing "INCOMPAT_MORK_BIN must name a third build with another Mini-Mork protocol, made for $INCOMPAT_COMMIT" \
+            "see docs/container-agents.md under The PR review's run"
+    INCOMPAT_MORK_BIN="$(command -v "$INCOMPAT_MORK_BIN")"
+    export INCOMPAT_MORK_BIN INCOMPAT_COMMIT
+fi
 export MORK_BIN OTHER_MORK_BIN DOCKER_HOST
 
 facts="$(docker info --format '{{.ServerVersion}} {{.CgroupVersion}} {{.CgroupDriver}} {{.SecurityOptions}}' 2>&1)" \
@@ -164,13 +181,13 @@ offline() {
     [ -z "$reached" ] || missing "a container reaches ${reached//$'\n'/, }" "take this host offline"
 }
 
-# The builder's image has the project's folder, with dependencies that the repository ignores, owned by its user.
+# An image for clones has the project's folder, with dependencies that the repository ignores, owned by its user.
 folder=true
-[ -z "$DEMO_BUILDER" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
+[ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
-if [ -n "$DEMO_BUILDER" ]; then
-    # The seats of the project without containers run their stand-in on the host.
+if [ -n "$DEMO_BUILDER$DEMO_PR" ]; then
+    # The seats of a project without containers run their stand-in on the host.
     docker cp -L "$draft:$node" "$scratch/node" >/dev/null
     "$scratch/node" --version >/dev/null || missing "the image's Node doesn't run on this host" "install libstdc++6"
 fi
@@ -196,14 +213,17 @@ else
     for file in bin/claude bin/codex lib/steps.js; do
         docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
     done
-    scenario="$([ -n "$DEMO_BUILDER" ] && echo builder.py || echo run.py)"
+    scenario=run.py
+    [ -z "$DEMO_BUILDER" ] || scenario=builder.py
+    [ -z "$DEMO_REVIEW" ] || scenario=review.py
+    [ -z "$DEMO_PR" ] || scenario=pr.py
     [ -z "$DEMO_SELF_BUILD" ] || scenario=selfbuild.py
 fi
 docker commit "${own[@]}" "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null
 draft=""
 
-[ -z "$DEMO_BUILDER" ] || docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
+[ -z "$clones" ] || docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
     || missing "the image $BASE_IMAGE has no git for its user" "set BASE_IMAGE to one that has"
 
 [ -z "$DEMO_SELF_BUILD" ] || docker run --rm --network none "$image" sh -c 'cargo --version && cc --version && npm --version' >/dev/null \

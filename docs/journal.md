@@ -29,9 +29,9 @@ A board run's `card.start` records its `run`, `mode` and optional `fixes` with t
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite. One that ran in a container also has its `image`'s ID and its `command`.
-`suite.uncounted` records a suite that ran in a container and says nothing of the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when the clone wasn't that commit alone before or after it.
+`suite.uncounted` records a suite that ran in a container and says nothing of the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when the clone wasn't that commit alone before or after it, new files not counted in a standalone review's verification container.
 Older rows may also hold `phases` and `walled_only`, which said which of the retired walled and host runs of Mork's own suite the result covered.
-`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (0 for one in a container that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification; that run writes no `suite.result` row.
+`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (0 for one in a container that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification; one that ran in a container also has its `image`'s ID and its `command`, and that run writes no `suite.result` row.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.
@@ -60,14 +60,15 @@ A command relayed from the sandbox leaves the same rows as the builder's own `mo
 ## Containers
 
 A card started in a project with `[projects.<name>.container]` has these rows, each naming its container in `name` ([container/](../crates/core/src/container/mod.rs)).
-`container.named` comes before Docker is asked for it, with the seat it is for (`agent`), the `run` and the configured `image`.
+`container.named` comes before Docker is asked for it, with the seat it is for (`agent`), the `run` and the configured `image`. A standalone review's verification container has no seat: its `agent` is `<card>/verify`.
 `container.created` says Docker has it, not started yet; `adopted` is true when an interrupted creation had already made it.
 `container.live` follows each check that lets its seat use it, before a turn or during one whose container stopped; `started` is true when that check started it.
 `container.stopped` says a container in use stopped by itself or with Docker.
-`container.failed` holds the seat, with why in `words`; `gone` is true when Docker no longer has the container, or has another of that name.
+`container.parked` says a completed standalone PR review stopped its idle seat container and ended its Mini-Mork while the PR stays open.
+`container.failed` records a failed container check or stop with why in `words`, and `gone` true when Docker no longer has the container or has another of that name. For a live seat or verification container it holds the seat or run; for a failed stop or an externally removed stopped container of a completed standalone PR review, Mork retires the container without a hold.
 `container.away` says a running turn can't be followed, with why in `words`: once each time, after Docker brought nothing of it for 30 seconds or more. The turn stays unsettled.
-`container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it. For a seat of its review `round` is the round it was made for, and each later round adds a row.
-`checks.result` says how a full card's checks ended in its builder's container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `failed` for a plain command that exited with a failure, `untrusted`, or `void` when the clone wasn't that commit alone before or after them.
+`container.cloned` says a full card's seat (`agent`) has its clone, made at commit `at`, or with `given` true that the builder's newer commit `at` came into it. For a review seat `round` is the round it was made for, and a later round adds a row only when that seat's clone is made for it. A verification container has one row, `at` its candidate's commit.
+`checks.result` says how a full card's checks ended in its builder's container, or a standalone review's in its verification container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `failed` for a plain command that exited with a failure, `untrusted`, or `void` when the clone wasn't that commit alone before or after them, new files not counted in a verification container.
 `checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, that waited 10 minutes for a turn on the host to renew Codex's, or whose Codex has no ChatGPT sign-in, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with.

@@ -6,16 +6,16 @@ mod text;
 
 use mork_types::card::Card;
 use mork_types::reply::{Finding, Role};
-use mork_types::review::Review;
-use mork_types::review::registry::{Entry, Given, Handed, HandedFolder, Numbered};
+use mork_types::review::registry::{Entry, Given, Handed, HandedFolder, Numbered, Version};
+use mork_types::review::{Raised, Review};
 use mork_types::state::Agent;
 use mork_types::{AgentKey, CardId};
 use serde_json::Value;
 
 pub use brought::{Folder, Found, Place};
 pub(crate) use brought::{checked, together};
-pub(crate) use text::section;
-pub use text::{ACCEPT, TO_FIX, WRITE, finding};
+pub use text::{ACCEPT, TO_FIX, WRITE, finding, host_finding};
+pub(crate) use text::{copied_to_host, section};
 
 use crate::container::{clones, rounds};
 use crate::messages::places::card_of;
@@ -66,6 +66,13 @@ pub(crate) fn accepts(state: &State, a: &Agent) -> bool {
 // Verified fixed, declined, dropped or withdrawn: it changes no more, and one that came back is a new finding.
 fn settled(review: &Review, n: u32) -> bool {
     review.raised.iter().any(|x| x.n == n && x.resolved)
+}
+
+/// Whether the host still needs the folders of an ended review's findings: a later run of a standalone one goes on with
+/// those not settled.
+pub fn unsettled(card: &Card) -> bool {
+    let review = card.review.as_deref().filter(|_| super::gate::entry(card));
+    review.is_some_and(|r| r.registry.entries.iter().any(|e| !settled(r, e.n)))
 }
 
 /// What the seat's next turn finds in its clone; none for a seat whose clone holds no findings.
@@ -127,11 +134,78 @@ pub(super) fn accept(rc: &mut Card, round: u32, accepted: &[String]) -> (Vec<Fin
     (findings, numbers)
 }
 
+/// An open host finding that still needs a container finding folder, with the rounds that named it, newest first.
+pub struct HostImport<'a> {
+    pub raised: &'a Raised,
+    /// Each `(round, pos, named_count)` where the finding was named, 1-based `pos`, newest round first.
+    pub rounds: Vec<(u32, usize, usize)>,
+}
+
+/// Open host findings of a container review that do not yet have container finding folders.
+pub fn host_to_import(card: &Card) -> Vec<HostImport<'_>> {
+    let Some(r) = card.review.as_deref().filter(|_| rounds::reviews(card)) else { return Vec::new() };
+    r.open_findings()
+        .filter(|x| r.registry.entry(x.n).is_none())
+        .map(|raised| {
+            let mut rounds: Vec<(u32, usize, usize)> = r
+                .rounds
+                .iter()
+                .rev()
+                .filter_map(|round| {
+                    round.named.iter().position(|n| *n == raised.n).map(|i| (round.n, i + 1, round.named.len()))
+                })
+                .collect();
+            if rounds.is_empty() {
+                rounds.push((raised.round, 1, 0));
+            }
+            HostImport { raised, rounds }
+        })
+        .collect()
+}
+
+/// Records folders built from open host findings when a review moves into containers, keeping their original numbers.
+pub(crate) fn import_host(rc: &mut Card, imported: &[(u32, String)]) -> bool {
+    if imported.is_empty() || !rounds::reviews(rc) {
+        return false;
+    }
+    let Some(review) = rc.review.as_deref_mut() else { return false };
+    let mut changed = false;
+    for (n, hash) in imported {
+        if review.registry.entry(*n).is_some() {
+            continue;
+        }
+        let Some(x) = review.raised.iter().find(|x| x.n == *n && !x.resolved) else { continue };
+        let (_, finding) = text::host_finding(x);
+        let version = Version { hash: hash.clone(), round: x.round, finding };
+        let entry = Entry {
+            n: x.n,
+            by: x.by.clone(),
+            name: String::new(),
+            versions: vec![version],
+            current: hash.clone(),
+            accepted: Some(hash.clone()),
+        };
+        let at = review.registry.entries.partition_point(|e| e.n < x.n);
+        review.registry.entries.insert(at, entry);
+        changed = true;
+    }
+    changed
+}
+
+/// The open accepted findings of a container review, by number and content hash.
+pub fn open_accepted(card: &Card) -> Vec<Given> {
+    card.review.as_deref().map(open_accepted_of).unwrap_or_default()
+}
+
+fn open_accepted_of(r: &Review) -> Vec<Given> {
+    let open = r.registry.entries.iter().filter(|e| !settled(r, e.n));
+    open.filter_map(|e| e.accepted.clone().map(|hash| Given { n: e.n, hash })).collect()
+}
+
 /// The reviewed card's builder is asked for fixes: from its next turn on, it has every accepted finding still open.
 pub(super) fn give(p: &mut Poster<'_>, review: &CardId) {
     let Some(mut rc) = p.card(review).filter(rounds::reviews) else { return };
     let Some(r) = rc.review.as_deref_mut() else { return };
-    let open = r.registry.entries.iter().filter(|e| !settled(r, e.n));
-    r.registry.given = open.filter_map(|e| e.accepted.clone().map(|hash| Given { n: e.n, hash })).collect();
+    r.registry.given = open_accepted_of(r);
     p.put_card(rc);
 }

@@ -80,6 +80,8 @@ struct Kept {
     fed: File,
     // None for Mork's own work, which is given no input.
     feed: Option<Feed<File>>,
+    // A standalone review's verification container streams its full install or suite log out.
+    verify: bool,
     // Its output is more than any result of that work: the rest isn't kept, and it is ended.
     over: bool,
     // The findings that it brings out once it ended, and how much of them the link has sent.
@@ -157,7 +159,8 @@ impl Turn {
                 Some(feed)
             }
         };
-        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed, over: false, pack: None })
+        let verify = self.run.live.is_none() && mork_core::container::verify::is_key(&self.run.container.agent);
+        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed, verify, over: false, pack: None })
     }
 
     // What the input that was handed on already says: each CLI's lines name the message they bring in their own way.
@@ -361,14 +364,14 @@ impl Turn {
 impl Kept {
     // False when bytes before these are missing.
     fn keep(&mut self, said: &Told) -> io::Result<bool> {
-        let (file, len, at, data) = match said {
-            Told::Out { at, data } => (&mut self.out, &mut self.at.0, *at, data),
-            Told::Err { at, data } => (&mut self.err, &mut self.at.1, *at, data),
+        let (file, len, at, data, bounded) = match said {
+            Told::Out { at, data } => (&mut self.out, &mut self.at.0, *at, data, self.feed.is_none() && !self.verify),
+            Told::Err { at, data } => (&mut self.err, &mut self.at.1, *at, data, self.feed.is_none()),
             Told::Here | Told::Gap | Told::Found { .. } | Told::Ended(_) | Told::Lost(_) => return Ok(true),
         };
         let Some(bytes) = encoding::unbase64(data).filter(|_| at == *len) else { return Ok(false) };
         *len += bytes.len() as u64;
-        if self.feed.is_none() && *len > WORK_MOST {
+        if bounded && *len > WORK_MOST {
             self.over = true;
             return Ok(true);
         }

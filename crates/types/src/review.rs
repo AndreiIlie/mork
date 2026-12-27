@@ -34,6 +34,9 @@ pub struct Review {
     /// Opened by `review.merge`: approval merging remains enabled into the PR's destination.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub merge: bool,
+    /// Its PR was merged, declined or superseded on the forge: kept seat containers go.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pr_closed: bool,
     /// Started automatically: base PRs, or PRs titled with a project's configured `review_tag` (fac-269, fac-721).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto: bool,
@@ -200,6 +203,9 @@ pub struct Round {
     /// The commit its reviewers read, and the base its diff is against.
     pub commit: Sha,
     pub base: Sha,
+    /// The verification image ID that a standalone container review's round weighed; none on host or linked reviews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     #[serde(flatten)]
     pub test_changes: test_changes::TestChanges,
     /// Files reviewed as `commit` has them: an entry's source-head changes, otherwise unread, unapproved content.

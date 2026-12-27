@@ -183,7 +183,10 @@ impl Folder {
             return Err(io::Error::other("the container's Mini-Mork gave no greeting"));
         };
         if !PROTOCOLS.contains(&protocol) {
-            return Err(io::Error::other(format!("its Mini-Mork speaks protocol {protocol}, unknown to this build")));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("its Mini-Mork speaks protocol {protocol}, unknown to this build"),
+            ));
         }
         Ok((line, protocol))
     }
@@ -272,6 +275,12 @@ impl Asking {
         self.closed.store(true, Ordering::SeqCst);
         let _ = self.stream.shutdown(Shutdown::Both);
     }
+}
+
+/// Removes an owned container directly through Docker without opening its Mini-Mork: used for stopped containers of
+/// completed PR reviews whose Mini-Mork protocol this build doesn't speak.
+pub fn retire_direct(folder: &Folder, name: &str, recorded: &mork_types::mini::Recorded) -> Said {
+    keep::Keeper::new(folder.clone(), name.to_owned()).retire(recorded)
 }
 
 /// Writes one message as one line.

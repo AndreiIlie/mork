@@ -62,6 +62,11 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - **Upgrading to state version 86.**
   Checks passes recorded before version 86 lack the typed pass stamp, so live cards run their checks once more after reload.
   A container made before this build holds an older `mork` binary that refuses a plain `checks` order: replace such containers before switching their project to a plain `checks` command.
+- **Upgrading to state version 87.**
+  Nothing recorded is rewritten, and live work may go on (note: this build also raises Mini-Mork's protocol to 5, so live containers from protocol 4 block reload until their cards end).
+  A project with a `container` section takes standalone branch and PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews) from then on, each with a verification container of its own; completed standalone PR reviews keep their seat containers stopped until the PR merges or closes, and an otherwise valid upgrade discards only incompatible stopped ones when the target build starts.
+  A branch or PR review that began on the host ends there; `done` a live host branch review before asking for one in containers.
+  Older builds can't open the state afterwards.
 - **Upgrading to state version 88.**
   Older builds can't open the state afterwards: they would build on the host what a container card's landing owes to a container.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.

@@ -240,7 +240,7 @@ fn words_of(why: Unread) -> String {
 }
 
 // Keeps the content under its hash, on the disk and whole before it has that name.
-fn keep(kept: &Path, hash: &str, content: &Content, job: &str) -> io::Result<()> {
+pub(super) fn keep(kept: &Path, hash: &str, content: &Content, job: &str) -> io::Result<()> {
     let to = kept.join(hash);
     if to.exists() {
         return Ok(());
@@ -293,4 +293,179 @@ fn linked(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Builds finding folders on the host for open findings raised during an earlier host review so seats in containers
+/// see and revise them under their original numbers, with any saved host proofs beside `finding.md`.
+pub(super) fn import_host_findings(
+    home: &crate::paths::Home,
+    card: &mork_types::card::Card,
+    job: &str,
+) -> Result<Vec<(u32, String)>, String> {
+    let missing = registry::host_to_import(card);
+    if missing.is_empty() {
+        return Ok(Vec::new());
+    }
+    let kept = home.findings().join(card.id.as_str());
+    let mut cached: std::collections::BTreeMap<u32, super::review_proofs::HostRound> = Default::default();
+    let empty = super::review_proofs::HostRound { proofs: Vec::new(), skipped: Vec::new(), problem: None };
+    let mut out = Vec::new();
+    for item in missing {
+        let mut chosen = None;
+        for &(round, pos, count) in &item.rounds {
+            let entry =
+                cached.entry(round).or_insert_with(|| super::review_proofs::gather_host_round(home, &card.id, round));
+            if entry.has_any() {
+                chosen = Some((round, pos, count));
+                break;
+            }
+        }
+        let (pos, count, host_round) = match chosen {
+            Some((round, pos, count)) => (pos, count, cached.get(&round).unwrap_or(&empty)),
+            None => (1, 0, &empty),
+        };
+        let content = host_finding_content(item.raised, pos, count, host_round);
+        let hash = content.hash();
+        keep(&kept, &hash, &content, &format!("{job}-{}", item.raised.n))
+            .map_err(|e| format!("finding {} couldn't be kept: {e}", item.raised.n))?;
+        out.push((item.raised.n, hash));
+    }
+    Ok(out)
+}
+
+fn host_finding_content(
+    x: &mork_types::review::Raised,
+    pos: usize,
+    count: usize,
+    round: &super::review_proofs::HostRound,
+) -> Content {
+    let mut content = Content::default();
+    let (md, _) = registry::host_finding(x);
+    let mut total_bytes = md.len() as u64;
+    content.0.insert(FINDING.to_owned(), Entry::File { exec: false, bytes: md.into_bytes() });
+    let kept: Vec<&super::review_proofs::Proof> =
+        round.proofs.iter().filter(|p| !belongs_to_other(&p.rel, pos, count)).collect();
+    let single_sh = entry_script(&kept, pos);
+    let mut omitted: Vec<String> = round
+        .skipped
+        .iter()
+        .filter(|p| !belongs_to_other(p, pos, count))
+        .map(|p| format!("{}: not a plain file or folder", p.display()))
+        .collect();
+    if let Some(why) = &round.problem {
+        omitted.push(why.clone());
+    }
+    for (idx, p) in kept.into_iter().enumerate() {
+        let rel = if Some(idx) == single_sh { Some("index.sh".to_owned()) } else { plain_rel(&p.rel) };
+        match rel {
+            Some(rel) => add_proof_file(&mut content, &mut total_bytes, &rel, p, &mut omitted),
+            None => omitted.push(format!("{}: path isn't allowed in a finding folder", p.rel.display())),
+        }
+    }
+    if !omitted.is_empty() {
+        add_omitted_note(&mut content, &mut total_bytes, &omitted);
+    }
+    content
+}
+
+fn belongs_to_other(rel: &Path, pos: usize, count: usize) -> bool {
+    let Some(first) = rel.components().next().and_then(|c| c.as_os_str().to_str()) else { return false };
+    let Some((digits, _)) = first.split_once('-') else { return false };
+    if digits.starts_with('0') {
+        return false;
+    }
+    let Ok(n) = digits.parse::<usize>() else { return false };
+    n >= 1 && n != pos && (count == 0 || n <= count)
+}
+
+fn entry_script(kept: &[&super::review_proofs::Proof], pos: usize) -> Option<usize> {
+    if kept.iter().any(|p| p.rel == Path::new("index.sh")) {
+        return None;
+    }
+    let is_top_sh = |p: &super::review_proofs::Proof| {
+        p.rel.components().count() == 1 && p.rel.extension().and_then(|e| e.to_str()) == Some("sh")
+    };
+    let prefix = format!("{pos}-");
+    let prefixed: Vec<usize> = kept
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| is_top_sh(p) && p.rel.to_str().is_some_and(|s| s.starts_with(&prefix)))
+        .map(|(i, _)| i)
+        .collect();
+    (prefixed.len() == 1).then(|| prefixed[0])
+}
+
+fn plain_rel(rel: &Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for c in rel.components() {
+        let std::path::Component::Normal(os) = c else { return None };
+        let s = os.to_str().filter(|s| plain(s))?;
+        parts.push(s);
+    }
+    (!parts.is_empty() && parts.len() <= LEVELS).then(|| parts.join("/"))
+}
+
+fn add_proof_file(
+    content: &mut Content,
+    total_bytes: &mut u64,
+    rel: &str,
+    p: &super::review_proofs::Proof,
+    omitted: &mut Vec<String>,
+) {
+    if rel == FINDING {
+        omitted.push(format!("{}: reserved name `{FINDING}`", p.rel.display()));
+        return;
+    }
+    if content.0.contains_key(rel) {
+        omitted.push(format!("{}: collides with `{rel}`", p.rel.display()));
+        return;
+    }
+    let mut parents = Vec::new();
+    let mut prefix = String::new();
+    let parts: Vec<&str> = rel.split('/').collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        if !content.0.contains_key(&prefix) {
+            parents.push(prefix.clone());
+        }
+    }
+    let add_bytes = p.bytes.len() as u64;
+    // Reserve one entry for the finding folder itself and one for an omitted-files note if needed.
+    if content.0.len() + parents.len() + 3 > ENTRIES || *total_bytes + add_bytes > BYTES {
+        omitted.push(format!("{}: exceeds container finding limits", p.rel.display()));
+        return;
+    }
+    for dir in parents {
+        content.0.insert(dir, Entry::Folder);
+    }
+    *total_bytes += add_bytes;
+    content.0.insert(rel.to_owned(), Entry::File { exec: p.exec, bytes: p.bytes.clone() });
+}
+
+fn add_omitted_note(content: &mut Content, total_bytes: &mut u64, omitted: &[String]) {
+    let name =
+        if content.0.contains_key("omitted-proofs.txt") { "proof-import-omitted.txt" } else { "omitted-proofs.txt" };
+    if content.0.contains_key(name) || content.0.len() + 2 > ENTRIES {
+        return;
+    }
+    let mut text = String::from("Some saved proof files could not be imported into this finding folder:\n");
+    for line in omitted {
+        text.push_str("- ");
+        text.push_str(line);
+        text.push('\n');
+    }
+    let room = usize::try_from(BYTES.saturating_sub(*total_bytes)).unwrap_or(usize::MAX);
+    if room == 0 {
+        return;
+    }
+    let mut end = text.len().min(room);
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let bytes = text.as_bytes()[..end].to_vec();
+    *total_bytes += bytes.len() as u64;
+    content.0.insert(name.to_owned(), Entry::File { exec: false, bytes });
 }

@@ -34,12 +34,12 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
     }
 }
 
-// What a seat of a full card or its review finds in its container: its clone, what becomes of what it writes there, and
+// What a seat of a full card or review finds in its container: its clone, what becomes of what it writes there, and
 // what Mork put beside it.
 fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
     let place = clones::place(&c.project);
     let builds = a.key == clones::builder(&c.id);
-    let mut out = if rounds::reviews(c) { review_words(&place) } else { card_words(&place, builds) };
+    let mut out = if rounds::reviews(c) { review_words(&place, c) } else { card_words(&place, builds) };
     if a.role != Role::Reviewer {
         out.push_str(
             "`/run/mork/inputs/` holds a copy of what the project's orchestrator put in the card's `work/` folder, \
@@ -72,12 +72,19 @@ fn card_words(place: &str, builds: bool) -> String {
     own + use_of
 }
 
-fn review_words(place: &str) -> String {
+fn review_words(place: &str, c: &Card) -> String {
+    let base = if c.pr.is_some() { "`origin/<dest>` (the PR's destination)" } else { "`origin/<base>`" };
+    let after = if c.pr.is_some() && crate::reviews::gate::subject_of(c).is_none() {
+        "When this review finishes, its container stops and stays while the PR stays open (keeping `.git/mork/` and \
+         ignored files for later heads) until the PR closes, an incompatible upgrade discards it, or Docker loses it; \
+         Mork saves no `.git/mork/handoff/` from it."
+    } else {
+        "When the review ends, or Docker loses the container, all of it goes, `.git/mork/handoff/` too."
+    };
     format!(
         "Your clone is your own, at `{place}`, and your turns start there. It stands at the commit of the review's \
-         latest round, on no branch and with no remote: `origin/<branch>` is that commit, `origin/<base>` the round's \
-         base and `refs/rounds/<n>` the round before. No other seat sees it, and none of the host's own checkouts is \
-         here.\n\
+         latest round, on no branch and with no remote: `origin/<branch>` is that commit, {base} the round's base and \
+         `refs/rounds/<n>` the round before. No other seat sees it, and none of the host's own checkouts is here.\n\
          Mork takes no commit from it, only the folders of findings under `.git/mork/findings/`: your own go out with \
          your verdict, and the ones under `existing/` are put there as a turn starts. What an earlier round left under \
          `new/` goes out with your next verdict too: delete what no longer holds. A script in another seat's \
@@ -85,7 +92,7 @@ fn review_words(place: &str) -> String {
          Each new round makes the clone again in place at its own commit: what you keep under `.git/mork/` stays, but \
          for `existing/`, and so do the files that Git ignores, an earlier round's build output among them. Every \
          other file, commit, branch and setting of yours in it goes, so stop a script that writes there before your \
-         turn ends. When the review ends, or Docker loses the container, all of it goes, `.git/mork/handoff/` too.\n"
+         turn ends. {after}\n"
     )
 }
 

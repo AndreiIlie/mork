@@ -327,6 +327,13 @@ impl Store {
         Ok(out)
     }
 
+    /// A card's own record, whether or not the state holds it.
+    pub(crate) fn card(&self, card: &CardId) -> Result<Option<Card>> {
+        let mut stmt = self.conn.prepare("SELECT data FROM entities WHERE kind = 'card' AND id = ?1")?;
+        let mut rows = stmt.query_map(params![card.as_str()], |r| r.get::<_, String>(0))?;
+        rows.next().map(|row| Ok(serde_json::from_str(&row?)?)).transpose()
+    }
+
     // A card's records but its jobs.
     fn card_records(&self, card: &CardId) -> Result<Records> {
         let mut r = Records::default();

@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 
 use mork_core::decide::Event;
 // What a review clone's proofs can make the engine read, as a turn's findings can.
-use mork_core::reviews::registry::{BYTES, ENTRIES, LEVELS as DEPTH};
+use mork_core::reviews::registry::{self, BYTES, ENTRIES, EXISTING, FOLDER, LEVELS as DEPTH};
 use mork_core::reviews::verdict::{proofs_copy, proofs_round};
 use mork_types::CardId;
+use mork_types::review::registry::Given;
 
 use super::Engine;
 use super::work::fresh_dir;
@@ -21,18 +22,53 @@ const KEPT: &str = ".git/mork";
 impl Engine {
     /// Copies the round's own proofs folder to its fixer's clone, and decides what came of it (fac-377).
     pub(super) fn copy_proofs(&mut self, review: &CardId, card: &CardId, round: u32) {
-        let from = self.clone_dir(review.as_str());
-        let copied = gather_round(&from, round).and_then(|found| {
-            if !found.is_empty() {
-                place(&self.builder_dir(card), &proofs_copy(round), &found)?;
-            }
-            Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))
-        });
+        let container = self.state.cards.get(review).is_some_and(mork_core::container::rounds::reviews);
+        let copied = if container {
+            self.copy_container_findings(review, card)
+        } else {
+            let from = self.clone_dir(review.as_str());
+            gather_round(&from, round).and_then(|found| {
+                if !found.is_empty() {
+                    place(&self.builder_dir(card), &proofs_copy(round), &found)?;
+                }
+                Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))
+            })
+        };
         let result = copied.map_err(|e| e.to_string());
         if let Err(e) = &result {
             self.log(&format!("{review}'s round {round} proofs weren't copied to {card}: {e}"));
         }
         self.apply(&Event::ProofsCopied { review: review.clone(), round, result });
+    }
+
+    // Copies open accepted container finding folders into a host fixer's clone through `sys` beneath helpers.
+    fn copy_container_findings(&self, review: &CardId, card: &CardId) -> io::Result<u32> {
+        let open = self.state.cards.get(review).map(registry::open_accepted).unwrap_or_default();
+        let builder = self.builder_dir(card);
+        let existing = PathBuf::from(format!("{FOLDER}/{EXISTING}"));
+        if folder_at(&builder, &existing)? {
+            let trash = self.opts.home.proofs().join(format!(".replace-{card}"));
+            std::fs::remove_dir_all(&trash).or_else(absent)?;
+            let (base, name) = location(&trash)?;
+            let (root, rel) = location(base)?;
+            mork_sys::mkdir_beneath(root, rel)?;
+            mork_sys::move_dir_beneath(&builder, &existing, base, name)?;
+            std::fs::remove_dir_all(&trash).or_else(absent)?;
+        }
+        let findings_dir = self.opts.home.findings().join(review.as_str());
+        let mut files: usize = 0;
+        for Given { n, hash } in open {
+            if !folder_at(&findings_dir, Path::new(&hash))? {
+                return Err(io::Error::new(io::ErrorKind::NotFound, format!("finding {n}'s folder {hash} is missing")));
+            }
+            let scan = gather_in(&findings_dir, Path::new(&hash), (DEPTH, ENTRIES))?;
+            if let Some(why) = scan.problem {
+                return Err(io::Error::other(why));
+            }
+            place(&builder, &format!("{FOLDER}/{EXISTING}/{n}"), &scan.found)?;
+            files = files.saturating_add(scan.found.len());
+        }
+        Ok(u32::try_from(files).unwrap_or(u32::MAX))
     }
 }
 
@@ -107,10 +143,42 @@ fn absent(e: io::Error) -> io::Result<()> {
     if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) }
 }
 
-struct Proof {
-    rel: PathBuf,
-    bytes: Vec<u8>,
-    exec: bool,
+pub(super) struct Proof {
+    pub(super) rel: PathBuf,
+    pub(super) bytes: Vec<u8>,
+    pub(super) exec: bool,
+}
+
+pub(super) struct HostRound {
+    pub(super) proofs: Vec<Proof>,
+    pub(super) skipped: Vec<PathBuf>,
+    pub(super) problem: Option<String>,
+}
+
+impl HostRound {
+    pub(super) fn has_any(&self) -> bool {
+        !self.proofs.is_empty() || !self.skipped.is_empty() || self.problem.is_some()
+    }
+}
+
+/// Reads saved host proofs for `round` of `card`, checking the review's clone first and any set-aside folder second.
+pub(super) fn gather_host_round(home: &crate::paths::Home, card: &CardId, round: u32) -> HostRound {
+    let from_scan = |scan: Scan<'_>| HostRound { proofs: scan.found, skipped: scan.skipped, problem: scan.problem };
+    match gather_in(&home.clones().join(card.as_str()), Path::new(&proofs_round(round)), (DEPTH - 1, ENTRIES - 1)) {
+        Ok(scan) => {
+            let round = from_scan(scan);
+            if round.has_any() {
+                return round;
+            }
+        }
+        Err(e) => return HostRound { proofs: Vec::new(), skipped: Vec::new(), problem: Some(e.to_string()) },
+    }
+    let aside = home.proofs().join(card.as_str());
+    let rel = PathBuf::from(format!("proofs/round-{round}"));
+    match gather_in(&aside, &rel, (DEPTH - 1, ENTRIES - 1)) {
+        Ok(scan) => from_scan(scan),
+        Err(e) => HostRound { proofs: Vec::new(), skipped: Vec::new(), problem: Some(e.to_string()) },
+    }
 }
 
 // What reading a proofs folder leaves: the files found, what is left to read, and the first thing that kept
@@ -121,6 +189,7 @@ struct Scan<'a> {
     entries: usize,
     bytes: u64,
     problem: Option<String>,
+    skipped: Vec<PathBuf>,
     found: Vec<Proof>,
 }
 
@@ -135,7 +204,15 @@ fn gather_round(from: &Path, round: u32) -> io::Result<Vec<Proof>> {
 }
 
 fn gather_in<'a>(from: &'a Path, root: &Path, (depth, entries): (usize, usize)) -> io::Result<Scan<'a>> {
-    let mut scan = Scan { from, root: root.to_path_buf(), entries, bytes: BYTES, problem: None, found: Vec::new() };
+    let mut scan = Scan {
+        from,
+        root: root.to_path_buf(),
+        entries,
+        bytes: BYTES,
+        problem: None,
+        skipped: Vec::new(),
+        found: Vec::new(),
+    };
     let dir = match mork_sys::open_beneath(from, root) {
         Ok(dir) => dir,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(scan),
@@ -194,6 +271,8 @@ impl Scan<'_> {
                 self.enter(dir, &rel, &e.file_name(), depth);
             } else if meta.is_file() {
                 self.read(rel);
+            } else {
+                self.skipped.push(rel);
             }
         }
     }

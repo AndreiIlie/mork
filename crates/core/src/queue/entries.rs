@@ -176,8 +176,8 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
     super::candidates::release(p, &c.id, k.clone);
     let covered = c.review.as_ref().is_some_and(|r| r.covers(&k.contents));
     let waiting: Vec<String> = c.review.iter().flat_map(|r| r.open_findings()).map(|x| format!("#{}", x.n)).collect();
-    // Only an install failing before checks suppresses review output; reused rounds still set `checked` (fac-998).
-    let stopped_before_checks = k.install_failed && !k.checked;
+    // Only an install failing before checks suppresses review output; reused rounds and rechecks ran checks (fac-998).
+    let stopped_before_checks = k.install_failed && !k.checked && !k.recheck;
     let reviewed = !stopped_before_checks && covered && waiting.is_empty();
     finished(&mut c, &k, reviewed && failure.is_none(), failure.is_some());
     c.landing = None;

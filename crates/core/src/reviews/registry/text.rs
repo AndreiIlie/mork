@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use mork_types::card::Card;
 use mork_types::reply::Finding;
-use mork_types::review::Review;
 use mork_types::review::registry::Entry;
+use mork_types::review::{Proofs, Raised, Review};
 use mork_types::state::Agent;
 
 use super::{FOREMAN, shows, writer};
@@ -20,6 +20,68 @@ pub const ACCEPT: &str = "Your `review-fail` names the findings it accepts in `a
 
 /// What the builder is told of the folders of the findings it fixes.
 pub const TO_FIX: &str = "Each finding's folder, as its reviewer has it too, is in your clone from this turn on: `.git/mork/findings/existing/<n>/`, <n> its number. Its `finding.md` holds the text above. Where it has an `index.sh`, read that first, as it is another seat's program and would run as you, then run it from your clone's root against your fix, `sh .git/mork/findings/existing/<n>/index.sh`: it was written to fail on the bug and pass once fixed. A finding without one ends its proof with the behaviour or fact that your fix must establish. Mork puts these folders back as they were before each turn: keep work of your own elsewhere.";
+
+/// What a host builder is told when a container PR review's open finding folders were copied into its host clone.
+pub(crate) fn copied_to_host(status: &Proofs) -> String {
+    let to = format!("{}/{}/", super::FOLDER, super::EXISTING);
+    match status {
+        Proofs::Copied { files } => format!(
+            "Its open findings' folders, {files} file(s), were copied into your clone under `{to}<n>/`, where `<n>` is each finding's number. Read each `finding.md` and run its `index.sh` (if present) from your clone's root against your fix: it was written to fail on the bug and pass once fixed."
+        ),
+        Proofs::Empty => format!("Its open findings had no folders to copy into `{to}`."),
+        Proofs::Failed { why } => format!(
+            "Copying its open findings' folders to `{to}` failed: {why}. Some folders may be missing or partly copied."
+        ),
+        Proofs::Pending { .. } => format!("No copy of its open findings' folders to `{to}` is recorded."),
+    }
+}
+
+fn bound_utf8(s: String, max: usize) -> String {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].trim_end().to_owned()
+}
+
+/// Formats an open host finding as `finding.md` text and its matching `Finding`, bounded to `FINDING_MOST`.
+pub fn host_finding(x: &Raised) -> (String, Finding) {
+    let one = |s: &str| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut file = one(&x.file);
+    if file.is_empty() {
+        file = "?".to_owned();
+    }
+    let line = i64::from(u32::try_from(x.line).unwrap_or(1).max(1));
+    let mut summary = one(&x.summary);
+    if summary.is_empty() {
+        summary = "Open finding".to_owned();
+    }
+    let raw = x.proof.trim();
+    let mut proof = if raw.is_empty() { summary.clone() } else { raw.to_owned() };
+    let fixed = format!("file: \nline: {line}\nsummary: \n\n\n").len();
+    if fixed + file.len() + summary.len() + proof.len() > super::FINDING_MOST {
+        let budget = super::FINDING_MOST.saturating_sub(fixed);
+        // Reserve room for at least one non-empty UTF-8 character in each following field.
+        file = bound_utf8(file, budget.saturating_sub(8));
+        if file.is_empty() {
+            file = "?".to_owned();
+        }
+        summary = bound_utf8(summary, budget.saturating_sub(file.len() + 4));
+        if summary.is_empty() {
+            summary = "?".to_owned();
+        }
+        let room = budget.saturating_sub(file.len() + summary.len());
+        proof = bound_utf8(proof, room);
+        if proof.is_empty() {
+            proof = bound_utf8(summary.clone(), room);
+        }
+    }
+    let text = format!("file: {file}\nline: {line}\nsummary: {summary}\n\n{proof}\n");
+    (text, Finding { file, line, summary, proof })
+}
 
 /// Reads a finding's `finding.md`: three labelled lines, then its proof. An error names everything it lacks.
 pub fn finding(text: &str) -> Result<Finding, String> {

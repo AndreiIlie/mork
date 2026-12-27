@@ -1,4 +1,4 @@
-//! The clones of a full card whose seats run in containers, and of its review: one in each seat's container, made from a
+//! The clones of a full card or review whose seats run in containers: one in each seat's container, made from a
 //! known commit. The builder's alone is ever read back. Mork's own work there and the seat's turns take turns.
 
 use mork_types::ask::AskKind;
@@ -12,7 +12,7 @@ use mork_types::work::{CloneStatus, Purpose};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
 
-use super::{is_up, of_seat, put, rounds, runs};
+use super::{is_up, of_seat, put, rounds, runs, verify};
 use crate::agents::turns;
 use crate::decide::{Ctx, Intent};
 use crate::messages::places::card_of;
@@ -20,10 +20,15 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Whether the card's seats have clones of their own in their containers, and the host none: a full card's, and its
-/// review's.
+/// Whether the card's seats have clones of their own in their containers, and the host none: a full card's, its
+/// review's, or a standalone branch or PR review's.
 pub fn owns(card: &Card) -> bool {
     card.contained && matches!(card.mode, Mode::Full | Mode::Review)
+}
+
+/// Whether the project's commands for the card run in its builder's clone, which its builder alone can put right.
+pub(crate) fn by_builder(card: &Card) -> bool {
+    owns(card) && !verify::serves(card)
 }
 
 /// Why a full card can't start in a container project: what it needs would come from, or run on, the host.
@@ -70,7 +75,7 @@ fn seat_of(state: &State, w: &Purpose) -> Option<AgentKey> {
 }
 
 // Whether work `of` is asked for, by this decision too, owed or running.
-fn pending(p: &Poster<'_>, of: impl Fn(&Purpose) -> bool) -> bool {
+pub(super) fn pending(p: &Poster<'_>, of: impl Fn(&Purpose) -> bool) -> bool {
     crate::queue::refresh::pending(p, of)
 }
 
@@ -118,6 +123,7 @@ pub(crate) fn owe(p: &mut Poster<'_>, ctx: Ctx<'_>) {
     if !state.cards.values().any(owns) {
         return;
     }
+    verify::owe(p);
     let mut seats: Vec<&Agent> = turns::wanted(state, ctx).filter(|a| a.retiring.is_none()).collect();
     seats.extend(owed_seats(state).chain(rounds::asking(state)));
     for a in seats {
@@ -149,6 +155,9 @@ pub enum Work {
 pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     let card = w.card().and_then(|c| state.cards.get(c)).filter(|c| owns(c));
     let Some(card) = card.filter(|_| !matches!(w, Purpose::Candidate { .. })) else { return Work::Host };
+    if verify::does(card, w) {
+        return verify::work(state, config, card, w);
+    }
     let clone = matches!(w, Purpose::SeatClone { .. });
     let Some(key) = w.contained_seat().filter(|_| clone || !rounds::reviews(card)) else {
         return Work::Refused(format!("{} runs in containers, and nothing of it runs on the host", card.id));
@@ -167,12 +176,17 @@ pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     if let Some(why) = runs::refused(config, card, w) {
         return Work::Refused(why);
     }
-    let busy = |j: &Job| j.settled.is_none() && j.spec.container.as_ref().is_some_and(|x| x.name == c.name);
     let unmade = needs_clone && c.stands.is_none();
-    if !is_up(c) || unmade || state.jobs.values().any(busy) || behind_others(state, card, w) {
+    if !is_up(c) || unmade || busy(state, c) || behind_others(state, card, w) {
         return Work::Waits;
     }
     Work::In(c.name.clone())
+}
+
+/// Whether a job runs in the container.
+pub(super) fn busy(state: &State, c: &Container) -> bool {
+    let within = |j: &Job| j.spec.container.as_ref().is_some_and(|x| x.name == c.name);
+    state.jobs.values().any(|j| j.settled.is_none() && within(j))
 }
 
 // A run comes after what is still to be read from the clone or brought into it, and a check after the install.
@@ -207,6 +221,9 @@ pub(crate) fn started_at(p: &mut Poster<'_>, card: &mut Card, at: &Sha) {
 
 /// A seat's clone was made at `at`, or `at` was brought into it. The builder's new one gets the project's install.
 pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ctx: Ctx<'_>) {
+    if verify::serves(card) && *key == verify::key(&card.id) {
+        return verify::cloned(p, card, at);
+    }
     let new = p.state.agents.get(key).and_then(|a| of_seat(p.state, a)).is_some_and(|c| c.stands.is_none());
     stood(p, key, at);
     let installs = ctx.config.projects.get(&card.project).is_some_and(|x| x.install.is_some());
@@ -219,6 +236,9 @@ pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ct
 
 /// A seat's clone couldn't be made or brought up to date: the seat waits for `resume`.
 pub(crate) fn unmade(p: &mut Poster<'_>, key: &AgentKey, words: &str) {
+    if verify::unmade(p, key, words) {
+        return;
+    }
     // A container that failed under the work has raised the seat's ask already.
     let asked = p.all_asks().any(|a| a.open && a.kind == AskKind::Error && a.agent.as_ref() == Some(key));
     if let Some(a) = p.agent(key).filter(|a| !(a.paused && asked)) {

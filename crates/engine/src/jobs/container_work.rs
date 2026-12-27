@@ -25,7 +25,7 @@ pub const KEPT: &str = "kept.tar";
 /// The report of a run's checks, and the output of its suite or of the install that failed before it.
 pub const REPORT: &str = "final-checks.json";
 pub const LOG: &str = "suite.out";
-/// The most of that output that leaves the container: a longer one's end.
+/// The most of a builder's output that leaves the container: a longer one's end.
 pub const LOG_MOST: u64 = 64 << 20;
 /// In a clone: no turn has run in it yet, so its files are still Mork's to put back.
 pub const UNUSED: &str = ".git/mork/unused";
@@ -56,6 +56,8 @@ pub enum Work {
     Install(Install),
     /// The checks or the suite on one commit, as the merge queue runs them on the host.
     Run(super::work::Order),
+    /// The same in a clone made for them alone, by the rules of the host's own: what they leave beside its files is theirs.
+    Verify(super::work::Order),
 }
 
 /// The install's command, and the branch and the commit that a clone no turn has run in is put back to first.
@@ -129,7 +131,8 @@ fn done(job: &str) -> Result<i32, WorkError> {
             Ok(status) => (status, Vec::new()),
             Err(code) => return Ok(code),
         },
-        Work::Run(run) => ran(dir, run, job, &scratch.0)?,
+        Work::Run(run) => ran(dir, run, Some(job), &scratch.0)?,
+        Work::Verify(run) => ran(dir, run, None, &scratch.0)?,
     };
     sent(outcome).map(|()| 0)
 }
@@ -248,14 +251,15 @@ pub(super) fn changed((branch, head, dirty): &Found, now: &Found) -> Option<Stri
     })
 }
 
-// The run's own files are beside the clone; a failed one's log is copied into it, for its builder to read.
-fn ran(dir: &Path, order: &super::work::Order, job: &str, io: &Path) -> Result<Outcome, WorkError> {
-    super::runner::final_run(dir, io, order, true)?;
+// The run's own files are beside the clone; a failed one's log is copied into its builder's, for `job`, to read there.
+fn ran(dir: &Path, order: &super::work::Order, job: Option<&str>, io: &Path) -> Result<Outcome, WorkError> {
+    super::runner::final_run(dir, io, order, job.is_some())?;
     let status: Value = files::read_json(&io.join("final.json"))
         .map_err(io_err("the run's result"))?
         .ok_or_else(|| WorkError::Order("the run left no result".into()))?;
     let log = io.join(LOG);
-    if status["install"].is_object() || (status["ran"] == true && status["exit"] != 0) {
+    let failed = status["install"].is_object() || (status["ran"] == true && status["exit"] != 0);
+    if let Some(job) = job.filter(|_| failed) {
         let copy = dir.join(mork_core::queue::suite_log::copy(job));
         let to = copy.parent().unwrap_or(dir);
         let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(&log, &copy));
@@ -263,7 +267,8 @@ fn ran(dir: &Path, order: &super::work::Order, job: &str, io: &Path) -> Result<O
     }
     let mut files = vec![(REPORT, io.join(REPORT))];
     if log.exists() {
-        files.push((LOG, end_of(log).map_err(io_err("the run's log"))?));
+        let sent = if job.is_some() { end_of(log).map_err(io_err("the run's log"))? } else { log };
+        files.push((LOG, sent));
     }
     files.retain(|(_, path)| path.exists());
     Ok((status, files))

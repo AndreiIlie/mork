@@ -74,6 +74,12 @@ pub struct Renewals {
     behind: BTreeMap<AgentKey, Behind>,
 }
 
+impl Renewals {
+    pub(super) fn clear_copy(&mut self, container: &str) {
+        self.copies.insert(container.to_owned(), None);
+    }
+}
+
 // A container's turn that hasn't settled.
 struct Running {
     job: JobId,
@@ -150,10 +156,10 @@ impl Engine {
         let idle = |n: &&String| !used.contains(n.as_str()) && !matches!(self.links.logins.copies.get(*n), Some(None));
         for name in self.state.containers.keys().filter(idle).cloned().collect::<Vec<_>>() {
             let gone = Folder::of(&self.opts.home, &name).and_then(|f| container_login::take_back(&f.login()));
-            if let Err(e) = gone {
-                self.log(&format!("{name}: its turn's login couldn't be removed: {e}"));
+            match gone {
+                Ok(()) => drop(self.links.logins.copies.insert(name, None)),
+                Err(e) => self.log(&format!("{name}: its turn's login couldn't be removed: {e}")),
             }
-            self.links.logins.copies.insert(name, None);
         }
     }
 

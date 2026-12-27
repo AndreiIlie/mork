@@ -38,7 +38,7 @@ pub(super) fn review(state: &State, project: &str, n: u64, merge: bool, difficul
     if !cfg.forge.hosted() {
         return Decision::refused(format!("{project}'s forge is local: it has no PRs to review"));
     }
-    if let Err(why) = crate::container::refusal(project, "a review", ctx) {
+    if let Err(why) = crate::container::verify::startable(project, ctx) {
         return Decision::refused(why);
     }
     let Some(pr) = state.world.open_prs.get(project).and_then(|all| all.iter().find(|x| x.pr == n)).cloned() else {
@@ -76,6 +76,8 @@ pub(super) fn start(
     let (n, id) = (pr.pr, card_id(project, pr.pr));
     let prior = p.card(&id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
+    let contained = crate::container::selected(project, ctx);
+    let old_run = prior.as_ref().filter(|old| old.contained && contained).map(|old| old.run);
     let mut c = Card::new(id.clone(), project, &pr.title, Mode::Review, run, p.now);
     let mut review = match prior.and_then(|c| c.review) {
         Some(r) => Review { merge: review.merge || r.merge, auto: review.auto, dest: review.dest, ..carried(*r) },
@@ -87,11 +89,15 @@ pub(super) fn start(
     c.head = Some(pr.head.clone());
     c.branch = Some(pr.branch.clone());
     c.pr = Some(n);
+    c.contained = contained;
     c.first_seq = p.state.next_seq;
     let data = json!({"run": run, "mode": "review", "pr": n, "merge": review.merge, "auto": review.auto});
     c.review = Some(Box::new(review));
     p.put_card(c.clone());
     seat_foreman(p, &c, rating, ctx)?;
+    if let Some(old_run) = old_run {
+        crate::container::carry(p, &c.id, old_run, c.run);
+    }
     let open: Vec<mork_types::AskId> = p
         .all_asks()
         .filter(|a| a.open && a.kind == AskKind::NewPr && a.text.starts_with(&format!("new PR {n} ")))
@@ -147,9 +153,10 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     if branch.trim().is_empty() || branch == cfg.base {
         return Decision::refused(format!("`review.branch` reviews a branch other than {project}'s base"));
     }
-    if let Err(why) = crate::container::refusal(project, "a review", ctx) {
+    if let Err(why) = crate::container::verify::startable(project, ctx) {
         return Decision::refused(why);
     }
+    let contained = crate::container::selected(project, ctx);
     let id = branch_id(project, branch);
     if let Some(why) = bound(state, &id) {
         return Decision::refused(why);
@@ -170,6 +177,12 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
         if c.paused {
             return Decision::refused(format!("{id} is stopped: `resume {id}` first"));
         }
+        if contained && !c.contained {
+            return Decision::refused(format!(
+                "{id} began on the host, before {project} ran its seats in containers, and ends there: `done {id}` \
+                 first, and ask again for a review in containers"
+            ));
+        }
         if crate::queue::order::landing(&c) {
             return Decision::refused(format!("{id} is landing on {}: its review ends once it has", cfg.base));
         }
@@ -183,6 +196,7 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     let mut c = Card::new(id.clone(), project, &format!("Branch {branch}"), Mode::Review, run, ctx.now);
     c.description = format!("Branch {branch} (→ {})", cfg.base);
     c.branch = Some(branch.to_owned());
+    c.contained = contained;
     c.first_seq = p.state.next_seq;
     // An ended review of our card's branch, or of another branch of the same id, isn't this branch's: none is carried.
     let prior = prior.filter(|c| super::gate::subject_of(c).is_none() && c.branch.as_deref() == Some(branch));
@@ -211,6 +225,7 @@ fn bound(state: &State, id: &CardId) -> Option<String> {
 // findings not verified fixed; no run finished, and no round under way.
 fn carried(mut r: Review) -> Review {
     r.finished = None;
+    r.pr_closed = false;
     r.reword.clear();
     r.next = None;
     r.head_change = None;
@@ -222,15 +237,20 @@ fn carried(mut r: Review) -> Review {
 
 /// An ended PR card reopened as our card's gate (fac-375), a run after its last, whose clone removal then leaves the new
 /// clone; its rounds, findings and raisers carried, its kept seats resumed.
-pub(super) fn reopen(p: &mut Poster<'_>, prior: Card, base: &Sha, commit: &Sha, ctx: Ctx<'_>) -> Card {
+pub(super) fn reopen(p: &mut Poster<'_>, prior: Card, base: &Sha, commit: &Sha, contained: bool, ctx: Ctx<'_>) -> Card {
+    let old_run = (prior.contained && contained).then_some(prior.run);
     let mut c = Card::new(prior.id.clone(), prior.project.as_str(), &prior.title, Mode::Review, prior.run + 1, ctx.now);
     c.description = prior.description;
     c.branch = prior.branch;
     c.pr = prior.pr;
+    c.contained = contained;
     c.base_tip = Some(base.clone());
     c.first_seq = p.state.next_seq;
     c.review = prior.review.map(|r| Box::new(carried(*r)));
     p.put_card(c.clone());
+    if let Some(old_run) = old_run {
+        crate::container::carry(p, &c.id, old_run, c.run);
+    }
     made(p, &c.id, json!({"run": c.run, "mode": "review", "pr": c.pr}));
     crate::lifecycle::routing_input::base(p, &mut c, base, commit);
     c
@@ -298,7 +318,7 @@ pub(super) fn rereview(state: &State, card: &CardId, difficulty: Option<&str>, c
         }
         crate::queue::entries::moved(&mut p, rc.clone(), &head);
     } else {
-        if let Err(why) = crate::container::refusal(project.as_str(), "a review", ctx) {
+        if let Err(why) = crate::container::verify::startable(project.as_str(), ctx) {
             return Decision::refused(why);
         }
         let open = state.world.open_prs.get(project.as_str()).and_then(|all| all.iter().find(|x| x.pr == pr));

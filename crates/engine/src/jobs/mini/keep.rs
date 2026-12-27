@@ -231,6 +231,29 @@ impl Keeper {
         });
     }
 
+    pub fn stop(&self, c: &Recorded) -> Said {
+        let _step = self.step.lock();
+        self.watch.fetch_add(1, Ordering::SeqCst);
+        match self.stopped(c) {
+            Ok(()) => Said::Parked,
+            Err(e) => Said::Failed { words: e.words, gone: e.gone },
+        }
+    }
+
+    fn stopped(&self, c: &Recorded) -> Result<(), Unusable> {
+        let docker = connect(&c.docker, PATIENCE)?;
+        let Some(id) = &c.id else {
+            return Err(Unusable { words: "the container was never made".into(), gone: true });
+        };
+        let gone = || Unusable { words: format!("Docker no longer has the container {}", self.name), gone: true };
+        let found = docker.find(id)?.ok_or_else(gone)?;
+        self.own(&found)?;
+        if found.state.running {
+            docker.stop_container(id)?;
+        }
+        Ok(())
+    }
+
     pub fn retire(&self, c: &Recorded) -> Said {
         let _step = self.step.lock();
         self.watch.fetch_add(1, Ordering::SeqCst);

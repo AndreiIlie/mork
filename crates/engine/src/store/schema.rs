@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 88 may hold a build that a container card owes, which an older build would run on the host. No older state
-/// holds one, so nothing is rewritten. Version 87 is left to the review containers of another branch.
+/// Version 88 may hold a build that a container card owes, which an older build would run on the host. A version 87 state
+/// holds none, so nothing is rewritten.
 pub const NEWEST: u32 = 88;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
