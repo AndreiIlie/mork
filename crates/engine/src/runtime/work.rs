@@ -120,7 +120,7 @@ impl Engine {
             return;
         }
         let now = clock::now_ms();
-        if let Purpose::Build { commit } = purpose {
+        if let Purpose::Build { commit, .. } = purpose {
             if let Err(e) = self.start_build(commit.as_str(), Some(purpose)) {
                 self.work_refused(purpose, &e.message, now);
             }

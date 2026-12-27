@@ -292,10 +292,8 @@ def refusals():
     scene("1. A project with containers refuses what it can't run in them")
     made = lambda: (rows("select kind, id from entities where kind in ('card', 'agent', 'container')"), turns())
     before = made()
-    for words in (["start", "demo-2", "--mode", "full", "--difficulty", "2.0"], ["lookback", "demo"]):
-        ok, said = ctl(*words)
-        check(f"`{words[0]}` of a {'full card' if words[0] == 'start' else 'look-back'} is refused, nothing made",
-              not ok and "container" in said and made() == before, said)
+    ok, said = ctl("lookback", "demo")
+    check("a look-back is refused, nothing made", not ok and "container" in said and made() == before, said)
 
 
 def opening():

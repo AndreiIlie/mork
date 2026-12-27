@@ -14,6 +14,8 @@ use super::rootless::SLICE;
 
 /// The label holding the container's name in Mork's state.
 pub const LABEL: &str = "mork.container";
+/// The label holding the name of a container that builds Mork, which no state records.
+pub const BUILD_LABEL: &str = "mork.build";
 /// Where the seat's socket folder is mounted.
 pub const SOCKET_DIR: &str = "/run/mork";
 /// Where the container's copy of the build is mounted.
@@ -35,6 +37,15 @@ pub struct Spec<'a> {
     pub host_ports: &'a [Ports],
 }
 
+/// What the container of one build of Mork is made of.
+#[derive(Debug, Clone, Copy)]
+pub struct Build<'a> {
+    pub name: &'a str,
+    pub image_id: &'a str,
+    pub script: &'a str,
+    pub env: &'a [String],
+}
+
 #[derive(Deserialize)]
 struct Network {
     #[serde(rename = "Id")]
@@ -46,8 +57,8 @@ struct Network {
 }
 
 impl Network {
-    fn is_owned(&self, name: &str) -> bool {
-        self.name == name && self.labels.as_ref().and_then(|l| l.get(LABEL)).is_some_and(|l| l == name)
+    fn is_owned(&self, name: &str, label: &str) -> bool {
+        self.name == name && self.labels.as_ref().and_then(|l| l.get(label)).is_some_and(|l| l == name)
     }
 }
 
@@ -87,17 +98,18 @@ impl DockerClient {
     }
 
     // Whether Docker has the network made for container `name`. Another's of that name is never used.
-    fn has_network(&self, name: &str) -> Result<bool, AttachError> {
+    fn has_network(&self, name: &str, label: &str) -> Result<bool, AttachError> {
         match self.network(name)? {
             None => Ok(false),
-            Some(found) if found.is_owned(name) => Ok(true),
+            Some(found) if found.is_owned(name, label) => Ok(true),
             Some(_) => Err(AttachError::Protocol(format!("Docker's network {name} isn't the one Mork made"))),
         }
     }
 
-    /// Makes the network of container `name`, on which nothing else ever is, unless an earlier try made it.
-    pub fn ensure_network(&self, name: &str) -> Result<(), AttachError> {
-        if self.has_network(name)? {
+    /// Makes the network of container `name`, on which nothing else ever is, unless an earlier try made it. `label`
+    /// marks it as Mork's, [`LABEL`] or [`BUILD_LABEL`].
+    pub fn ensure_network(&self, name: &str, label: &str) -> Result<(), AttachError> {
+        if self.has_network(name, label)? {
             return Ok(());
         }
         let first = first_range(name);
@@ -108,7 +120,7 @@ impl DockerClient {
                 "Driver": "bridge",
                 "EnableIPv6": false,
                 "IPAM": {"Config": [{"Subnet": subnet(first.wrapping_add(tries))}]},
-                "Labels": {LABEL: name},
+                "Labels": {label: name},
             });
             let r = self.call("POST", "/networks/create", Some(&body))?;
             if matches!(r.status, 200 | 201) {
@@ -116,7 +128,7 @@ impl DockerClient {
             }
             let refused = docker_http_error(r.status, &r.body);
             // An earlier try's network came to be meanwhile.
-            if r.status == 409 && self.has_network(name)? {
+            if r.status == 409 && self.has_network(name, label)? {
                 return Ok(());
             }
             tries += 1;
@@ -128,8 +140,8 @@ impl DockerClient {
 
     /// Removes the network of container `name`, when Docker has it, and leaves another's of that name alone. The
     /// container goes first.
-    pub fn remove_network(&self, name: &str) -> Result<(), AttachError> {
-        let Some(found) = self.network(name)?.filter(|n| n.is_owned(name)) else { return Ok(()) };
+    pub fn remove_network(&self, name: &str, label: &str) -> Result<(), AttachError> {
+        let Some(found) = self.network(name)?.filter(|n| n.is_owned(name, label)) else { return Ok(()) };
         let r = self.call("DELETE", &format!("/networks/{}", validate_container_id(&found.id)?), None)?;
         if matches!(r.status, 200 | 204 | 404) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
     }
@@ -153,6 +165,33 @@ impl DockerClient {
         });
         let r =
             self.call("POST", &format!("/containers/create?name={}", validate_container_id(s.name)?), Some(&body))?;
+        if matches!(r.status, 200 | 201) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
+    }
+
+    /// Creates the container of one build of Mork, not started: on its own network, with nothing of the host's in it. Its
+    /// output reaches whoever attached before its start, and Docker keeps none.
+    pub fn create_build(&self, b: Build<'_>) -> Result<(), AttachError> {
+        let body = json!({
+            "Image": b.image_id,
+            "Entrypoint": ["/bin/sh", "-c"],
+            "Cmd": [b.script],
+            "Env": b.env,
+            "OpenStdin": true,
+            "StdinOnce": true,
+            "AttachStdin": true,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Labels": {BUILD_LABEL: b.name},
+            "HostConfig": {
+                "Init": true,
+                "NetworkMode": b.name,
+                "CgroupParent": SLICE,
+                "RestartPolicy": {"Name": "no"},
+                "LogConfig": {"Type": "none"},
+            },
+        });
+        let r =
+            self.call("POST", &format!("/containers/create?name={}", validate_container_id(b.name)?), Some(&body))?;
         if matches!(r.status, 200 | 201) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
     }
 

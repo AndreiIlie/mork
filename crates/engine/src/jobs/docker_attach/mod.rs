@@ -60,6 +60,16 @@ impl std::error::Error for AttachError {
     }
 }
 
+impl From<AttachError> for String {
+    fn from(e: AttachError) -> Self {
+        match e {
+            // The error alone doesn't say whose socket it was.
+            AttachError::Io(e) => format!("the connection to Docker failed: {e}"),
+            e => e.to_string(),
+        }
+    }
+}
+
 impl From<io::Error> for AttachError {
     fn from(err: io::Error) -> Self {
         Self::Io(err)

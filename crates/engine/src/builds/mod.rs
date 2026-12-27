@@ -12,6 +12,8 @@ use crate::paths::Home;
 use crate::{clock, files};
 
 pub mod changelog;
+pub mod contained;
+mod glibc;
 pub mod material;
 mod pins;
 mod prune;
@@ -172,9 +174,16 @@ fn open_in_io(io_dir: &Path, name: &str) -> Result<std::fs::File, BuildError> {
     Ok(f)
 }
 
-/// Puts a finished build from its job's `io/` in place (its `web-dist` as `web/dist` with `with_web`), refusing one
+/// How a build was made: with web pages, which it must then bring, and in a container of its own.
+#[derive(Debug, Clone, Copy)]
+pub struct Made {
+    pub with_web: bool,
+    pub contained: bool,
+}
+
+/// Puts a finished build from its job's `io/` in place (its `web-dist` as `web/dist` when made with one), refusing one
 /// of another commit: via `builds/.tmp-<c>`, renamed to `builds/<c>`, the source folder removed (1.8.3, step 5).
-pub fn install(home: &Home, commit: &str, io_dir: &Path, with_web: bool) -> Result<(), BuildError> {
+pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(), BuildError> {
     use std::io::Read;
     // Already in place (a crash after the rename, before the state knew): done, once.
     if manifest(home, commit).is_some_and(|m| m.commit == commit) {
@@ -206,7 +215,7 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, with_web: bool) -> Resu
     };
     let tmp = home.builds().join(format!(".tmp-{commit}"));
     let _ = std::fs::remove_dir_all(&tmp);
-    if let Err(e) = stage(&tmp, io_dir, &m, with_web) {
+    if let Err(e) = stage(&tmp, io_dir, &m, made) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
@@ -216,7 +225,7 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, with_web: bool) -> Resu
 }
 
 // The whole build is written in `tmp` before its one rename, so a refused part installs none of it.
-fn stage(tmp: &Path, io_dir: &Path, m: &Manifest, with_web: bool) -> Result<(), BuildError> {
+fn stage(tmp: &Path, io_dir: &Path, m: &Manifest, made: Made) -> Result<(), BuildError> {
     let mut bin = open_in_io(io_dir, "mork")?;
     let at = tmp.display().to_string();
     std::fs::create_dir_all(tmp).map_err(io(&at))?;
@@ -224,8 +233,12 @@ fn stage(tmp: &Path, io_dir: &Path, m: &Manifest, with_web: bool) -> Result<(), 
     std::io::copy(&mut bin, &mut out).map_err(io("the binary can't be copied"))?;
     out.sync_all().map_err(io(&at))?;
     mork_sys::chmod(&tmp.join("mork"), 0o755).map_err(io(&at))?;
+    if made.contained {
+        // This very copy is installed. It ran in its container alone, whose libraries may be newer than the host's.
+        glibc::check(&tmp.join("mork")).map_err(BuildError::Bad)?;
+    }
     files::write_json(&tmp.join("manifest.json"), m).map_err(io(&at))?;
-    if with_web {
+    if made.with_web {
         web_dist::copy(io_dir, &tmp.join("web").join("dist"))?;
     }
     Ok(())
@@ -251,6 +264,7 @@ pub fn prepare(
     let home = &ctx.home;
     let id_project = ctx.config.mork.project.as_ref().ok_or(BuildError::NoSelfBuild)?;
     let (checkout, _) = mork_repo(&ctx.config)?;
+    let section = ctx.config.projects.get(id_project).and_then(|p| p.container.as_ref());
     // Mork's mirror when it exists and holds the commit (a merge only Bitbucket made is
     // there, never in the checkout, M5.14); else the operator's checkout (1.8.3, step 2).
     let mirror = home.mirrors().join(id_project.as_str());
@@ -262,6 +276,9 @@ pub fn prepare(
             (checkout, full)
         }
     };
+    if let Some(section) = section {
+        return contained::prepare(ctx, section, &repo, &full, now);
+    }
     let owner = mork_types::AgentKey::new("mork/build");
     let id = crate::random::job_id(now, &owner, &home.jobs()).map_err(io("build job id"))?;
     let src = home.builds().join("src").join(&full);
@@ -308,7 +325,7 @@ fn extract_source(home: &Home, repo: &Path, full: &str, src: &Path) -> Result<()
     std::fs::create_dir_all(src).map_err(io(src.display().to_string()))?;
     let tar = home.builds().join("src").join(format!(".{full}.tar"));
     let tar_s = tar.display().to_string();
-    git::archive(home, repo, full, &tar)?;
+    git::archive(home, repo, &[], full, &tar)?;
     // `-m`: files dated now, not at their commit. Cargo names a crate's artifacts the same in every folder, so in
     // the shared target an older commit time would keep the last build's crates.
     let out = launch::short(home.root(), &["tar", "-xmf", &tar_s], src, Duration::from_secs(120)).map_err(io("tar"))?;
@@ -348,12 +365,13 @@ pub fn commit_of(spec: &mork_types::job::JobSpec) -> String {
 pub fn finish(home: &Home, spec: &mork_types::job::JobSpec, exit_ok: bool, err: &str) -> Result<(), BuildError> {
     let commit = commit_of(spec);
     let io = home.job(spec.id.as_str()).join("io");
+    let made = Made { with_web: spec.env.contains_key(WEB_ENV), contained: contained::is(spec) };
     let result = if exit_ok {
-        install(home, &commit, &io, spec.env.contains_key(WEB_ENV))
+        install(home, &commit, &io, made)
     } else {
         Err(BuildError::Bad(format!("build failed: {}", err.trim().lines().last().unwrap_or("no output"))))
     };
-    if result.is_err() {
+    if result.is_err() && !made.contained {
         let _ = std::fs::remove_dir_all(home.builds().join("src").join(&commit));
         let _ = std::fs::remove_dir_all(home.builds().join(format!(".tmp-{commit}")));
     }

@@ -3,7 +3,7 @@
 In a project with `[projects.<name>.container]`, each seat of a report card, or of a full card and its review, runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs it on a host you can throw away, in one of three ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
+One script runs it on a host you can throw away, in one of four ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing with the same stand-ins, Mork's builds of itself, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
 [The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
 
@@ -34,7 +34,7 @@ One script runs it on a host you can throw away, in one of three ways: a report 
   Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
-  The builder's run doesn't reload and needs the first alone.
+  The builder's run and the self-build's need the first alone.
 
 The script checks these first, apart from the host loopback setting, the stand-ins' internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
@@ -59,8 +59,10 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
 | `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis) |
 | `DEMO_BUILDER` | unset | `1` chooses [the builder's run](#the-builders-run) |
-| `BASE_IMAGE` | `node:24-trixie-slim`, or `node:24-trixie` for the builder's run | The local image the script builds on |
-| `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, unless another container runs there |
+| `DEMO_SELF_BUILD` | unset | `1` chooses [the self-build's run](#the-self-builds-run) |
+| `DEMO_SOURCE` | the script's own checkout | The checkout whose last commit the self-build's run builds |
+| `BASE_IMAGE` | `node:24-trixie-slim`, or `node:24-trixie` for the builder's run; none for the self-build's, required | The local image the script builds on |
+| `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn or a build, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
 
 It takes a few minutes.
@@ -135,6 +137,44 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 
 The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks that the landed commit brings.
 None does, at the refused push and its retry either.
+
+## The self-build's run
+
+```sh
+docker build -t mork-build:1 - <<'EOF'
+FROM rust:1.97-trixie AS rust
+FROM node:24-trixie
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH=/usr/local/cargo/bin:$PATH
+RUN chmod -R a+rwX /usr/local/cargo
+EOF
+DEMO_SELF_BUILD=1 BASE_IMAGE=mork-build:1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
+```
+
+When Mork's own project has the section, Mork builds itself in a new container for each release, as the [reference](../manuals/reference.md) says under `### build`.
+This run shows that, on the host of the runs above, with an image that has Rust and a C compiler beside Node.
+Build `MORK_BIN` from a commit, not from a changed checkout.
+`DEMO_SOURCE` names the checkout whose last commit the last scene builds: this one unless it is set.
+That scene needs the internet for crates.io and npm.
+
+In [selfbuild.py](container-agents-demo/selfbuild.py) Mork's own project is first a small crate.
+[Its linker](container-agents-demo/selfbuild/cc.sh) puts out the real Mork under the ID of the commit that is built, so each build takes seconds, and what is installed, pinned and reloaded to is a real Mork.
+
+- A build by hand and one of a new commit on the base run in containers, with web pages and without, and are installed and pinned.
+- A build's container has no mount, port, login, socket or variable of the host's, and two builds of one commit are apart.
+- A build with a compile error, a link among its web pages, a glibc newer than the host's or an image that isn't there fails, and so does one whose container dies while its results come out.
+  None installs anything or moves the pin or the shortcut.
+- A build whose client is killed or that is stopped leaves nothing, one goes on while Mork is killed and started again, and one that ends without Mork is installed at its next start.
+  With `DEMO_RESTART_DOCKER=1` Docker is also stopped during one, unless another container runs there.
+- A full card of Mork's own project lands, and its landing owes a build in a container.
+  Its seat is refused `build`, `pin` and `reload`.
+- The section is removed before another card lands: the commit lands, its build is refused, and neither the look at the base nor a restart builds it on the host.
+  With the section back a retry builds it in a container.
+- `mork build` works so with no Mork running.
+- The real source is built cold, and the program that comes of it starts on the host.
+
+After each of these no container, network or folder of a build is left.
 
 ## The run with the real CLIs
 
@@ -272,7 +312,7 @@ Two more things about Git in the project's checkout on the host were tried in th
 | Read-only mounts, no host files or sockets inside | only what Mork asks Docker for | shown |
 | Requests by root and by the image's user count as the container's seat | one user only | shown |
 | A host process is refused on a seat's socket | shown | shown |
-| A full card of Mork's own project, a look-back and a researcher's `spawn` are refused | shown | shown |
+| A look-back and a researcher's `spawn` are refused | shown | shown |
 | One request ID in two seats, a lost reply, a changed body | shown | shown |
 | A check outlives its turn and a reload, and wakes its seat once | shown | shown |
 | Two seats writing at the same time, each record once | shown | shown |
@@ -530,7 +570,7 @@ It uses more quota than the live check: at least three seats, and the builder in
   Once this build has opened Mork's state, no older build opens it again.
 
 What such a project can't have: a hosted forge, `copy` files, or a visual card.
-It can't be Mork's own project either.
+If it is Mork's own project, its image must also be able to [build Mork](#the-self-builds-run).
 
 ### The image
 

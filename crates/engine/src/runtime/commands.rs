@@ -326,6 +326,9 @@ impl Engine {
         commit: &str,
         purpose: Option<&mork_types::work::Purpose>,
     ) -> Result<Value, ErrorBody> {
+        if matches!(purpose, Some(mork_types::work::Purpose::Build { contained: true, .. })) {
+            builds::contained::section_stands(&self.ctx.config).map_err(|e| ErrorBody::new(ErrorCode::Refused, e))?;
+        }
         let spec =
             builds::prepare(&self.ctx, commit, clock::now_ms()).map_err(|e| ErrorBody::new(ErrorCode::Refused, e))?;
         let id = spec.id.clone();

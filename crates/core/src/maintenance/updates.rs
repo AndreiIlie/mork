@@ -1,6 +1,7 @@
 //! Mork's own updates (fac-19): a new commit on its master owes a build, which the engine pins when in place; a
 //! failed build or refused pin waits for the operator's retry.
 
+use mork_types::card::{Card, Landing, Stage};
 use mork_types::job::JobKind;
 use mork_types::state::{Job, MessageKind, Sender, Settlement};
 use mork_types::view::Update;
@@ -27,33 +28,45 @@ pub(crate) fn seen(
         tried(state, &mut d, tip.as_str(), pinned, ctx.now);
         return d;
     }
-    if tip.as_str() == current || built(state, tip.as_str()) {
+    if tip.as_str() == current || built(state, tip.as_str()) || is_landing_contained(state, tip) {
         return d;
     }
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("update.seen", None, json!({"tip": tip, "current": current}));
-    p.intent(Intent::StartJob { purpose: Purpose::Build { commit: tip.clone() } });
+    p.intent(Intent::StartJob { purpose: Purpose::Build { commit: tip.clone(), contained: false } });
     p.finish(&mut d);
     d
+}
+
+// A container card moved the base there, and its landing owes the tip a build in a container.
+fn is_landing_contained(state: &State, tip: &Sha) -> bool {
+    let at = |c: &Card| matches!(&c.landing, Some(Landing::Merge { commit, .. }) if commit.as_ref() == Some(tip));
+    state.cards.values().any(|c| c.contained && c.stage == Stage::Merging && at(c))
+}
+
+fn builds(w: &Purpose, commit: &str) -> bool {
+    matches!(w, Purpose::Build { commit: c, .. } if c.as_str() == commit)
+}
+
+fn is_owed(state: &State, commit: &str) -> bool {
+    state.owed_work.values().any(|w| builds(w, commit))
 }
 
 /// Whether a build of `commit` is owed or has a job, whatever its end: one that failed is tried
 /// again only by the operator's retry.
 pub fn built(state: &State, commit: &str) -> bool {
-    let owed = Purpose::Build { commit: Sha::new(commit) }.key();
-    state.owed_work.contains_key(&owed) || state.jobs.values().any(|j| of(j, commit))
+    is_owed(state, commit) || state.jobs.values().any(|j| of(j, commit))
 }
 
 /// Whether the last build of `commit` put it in place, with none owed or under way since.
 pub fn in_place(state: &State, commit: &str) -> bool {
-    let owed = state.owed_work.contains_key(&Purpose::Build { commit: Sha::new(commit) }.key());
-    !owed && last_job(state, commit).is_some_and(|j| j.settled == Some(Settlement::Applied))
+    !is_owed(state, commit) && last_job(state, commit).is_some_and(|j| j.settled == Some(Settlement::Applied))
 }
 
 // A build's job, or the job that says its build couldn't start (`work_refused`).
 fn of(j: &Job, commit: &str) -> bool {
-    let owed = matches!(&j.purpose, Some(Purpose::Build { commit: c }) if c.as_str() == commit);
-    owed || (j.kind == JobKind::Build && j.spec.env.get("MORK_BUILD_COMMIT").is_some_and(|c| c == commit))
+    j.purpose.as_ref().is_some_and(|w| builds(w, commit))
+        || (j.kind == JobKind::Build && j.spec.env.get("MORK_BUILD_COMMIT").is_some_and(|c| c == commit))
 }
 
 fn last_job<'a>(state: &'a State, commit: &str) -> Option<&'a Job> {
@@ -67,9 +80,8 @@ pub fn line(state: &State, tip: &str, current: &str, in_place: bool) -> Option<U
         return None;
     }
     let short: String = tip.chars().take(7).collect();
-    let owed = state.owed_work.contains_key(&Purpose::Build { commit: Sha::new(tip) }.key());
     let last = last_job(state, tip);
-    if owed || last.is_some_and(|j| j.settled.is_none()) {
+    if is_owed(state, tip) || last.is_some_and(|j| j.settled.is_none()) {
         return Some(Update::Preparing { short });
     }
     let last = last?;
@@ -81,7 +93,7 @@ pub fn line(state: &State, tip: &str, current: &str, in_place: bool) -> Option<U
 
 /// A build owed for an update couldn't start: said in main, as a failed one is.
 pub(crate) fn start_failed(p: &mut Poster<'_>, purpose: &Purpose, words: &str) {
-    let Purpose::Build { commit } = purpose else { return };
+    let Purpose::Build { commit, .. } = purpose else { return };
     let text = format!("The build of {} couldn't start: {words}{}", commit.short(), retry_build(commit.short()));
     p.post(MAIN, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
 }

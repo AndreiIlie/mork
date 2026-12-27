@@ -55,6 +55,10 @@ pub fn run(args: &[String]) -> i32 {
         Some("container-hold") => jobs::mini::hold::main(rest),
         Some("container-link") => jobs::mini::link::main(rest),
         Some("container-work") => jobs::container_work::main(rest),
+        Some("container-build") => match rest.first() {
+            Some(folder) => jobs::container_build::main(Path::new(folder)),
+            None => usage("mork container-build <build folder>"),
+        },
         Some("wall-proxy") => match rest.first() {
             Some(dir) => jobs::wall_proxy::main(Path::new(dir)),
             None => usage("mork wall-proxy <job folder>"),

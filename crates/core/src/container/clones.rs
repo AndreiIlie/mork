@@ -33,8 +33,6 @@ pub(crate) fn startable(c: &Card, ctx: Ctx<'_>) -> Result<(), String> {
         format!("it is on {}, and only a project with a local forge can yet", p.forge.label())
     } else if !p.copy.is_empty() {
         "it lists `copy` files, which come from your own checkout and would have to leave it".to_owned()
-    } else if ctx.config.mork.project.as_ref() == Some(&c.project) {
-        "it is Mork's own project, whose landed commits are built on the host".to_owned()
     } else if let Some(why) = runs::unfit(p).or_else(|| ctx.checkout_refused.map(str::to_owned)) {
         why
     } else {

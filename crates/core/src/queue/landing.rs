@@ -283,7 +283,7 @@ pub fn landed_at(
     ctx: Ctx<'_>,
 ) {
     if let Some(commit) = new_tip.clone().filter(|_| ctx.config.mork.project.as_ref() == Some(&c.project)) {
-        p.intent(Intent::StartJob { purpose: Purpose::Build { commit } });
+        p.intent(Intent::StartJob { purpose: Purpose::Build { commit, contained: c.contained } });
     }
     c.stage = Stage::Done;
     c.landing = None;

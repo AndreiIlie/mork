@@ -74,8 +74,13 @@ pub enum Purpose {
     },
     /// The project's suite on a review card's head, before its review (4.4.1, 4.16.2).
     Suite { card: CardId, head: Sha },
-    /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22).
-    Build { commit: Sha },
+    /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22). `contained`, that card ran in
+    /// containers, and the build runs in one or not at all.
+    Build {
+        commit: Sha,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        contained: bool,
+    },
     /// A project's `npm ci` snapshot `key` filled in a staging folder of its own, for no card (fac-986).
     Snapshot { project: crate::ids::ProjectId, key: String },
     /// A step that makes a pilot card's Docker Sandbox ready, run on the host outside every wall.

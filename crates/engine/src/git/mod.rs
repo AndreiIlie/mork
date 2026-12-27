@@ -155,15 +155,12 @@ pub fn resolve(home: &Home, repo: &Path, commit: &str) -> Result<String, GitErro
     }
 }
 
-pub fn archive(home: &Home, repo: &Path, commit: &str, tar: &Path) -> Result<(), GitError> {
+/// Writes the commit's files to `tar`, with `options` of git's own before the command.
+pub fn archive(home: &Home, repo: &Path, options: &[&str], commit: &str, tar: &Path) -> Result<(), GitError> {
     let tar_s = tar.display().to_string();
-    let out = launch::short(
-        home.root(),
-        &["git", "archive", "--format=tar", "-o", &tar_s, commit],
-        repo,
-        Duration::from_secs(120),
-    )
-    .map_err(|source| GitError::Run { args: format!("archive {commit}"), source })?;
+    let args = [&["git"], options, &["archive", "--format=tar", "-o", &tar_s, commit]].concat();
+    let out = launch::short(home.root(), &args, repo, Duration::from_secs(120))
+        .map_err(|source| GitError::Run { args: format!("archive {commit}"), source })?;
     if out.status.success() {
         Ok(())
     } else {

@@ -34,6 +34,35 @@ impl Engine {
         }
     }
 
+    pub(super) fn settle_build(&mut self, job: &mork_types::state::Job, exit: Option<&mork_types::job::ExitRecord>) {
+        let ok = exit.is_some_and(|e| e.code == Some(0));
+        let err = std::fs::read_to_string(self.job_dir(&job.id).err()).unwrap_or_default();
+        // The state keeps the build's error as the operator reads it.
+        let result = builds::finish(&self.opts.home, &job.spec, ok, &err).map_err(|e| e.to_string());
+        let commit = builds::commit_of(&job.spec);
+        // Pinned before the end is applied: a crash between them pins it again, or finds it pinned (fac-19).
+        let pinned = if result.is_ok() { self.update_pin(&commit) } else { None };
+        let ended = Event::BuildEnded { id: job.id.clone(), commit, result, pinned };
+        self.apply(&ended);
+        self.live.remove(&job.id);
+        self.sweep_builds();
+    }
+
+    /// Removes what ended container builds left, on a thread: Docker may take its time or be away.
+    pub(super) fn sweep_builds(&self) {
+        let running = self.state.jobs.values().filter(|j| j.settled.is_none()).map(|j| j.id.as_str()).collect();
+        let left = builds::contained::leftovers(&self.opts.home, &running);
+        if left.is_empty() {
+            return;
+        }
+        let home = self.opts.home.clone();
+        std::thread::spawn(move || {
+            for words in builds::contained::remove(&left) {
+                super::upkeep::log(&home, &words);
+            }
+        });
+    }
+
     // The pin, else the build running: what an update moves on from.
     fn current(&self) -> String {
         builds::pin(&self.opts.home).unwrap_or_else(|| self.opts.commit.clone())

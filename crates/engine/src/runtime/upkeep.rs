@@ -104,6 +104,7 @@ impl Engine {
         let jobs = self.state.jobs.values().filter(|j| j.settled.is_none()).map(|j| &j.spec);
         builds::prune(home, &self.opts.commit, reload, jobs);
         door::call::prune(home, self.state.actions.values(), now);
+        self.sweep_builds();
     }
 }
 

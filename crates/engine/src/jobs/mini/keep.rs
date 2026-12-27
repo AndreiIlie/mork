@@ -12,7 +12,7 @@ use mork_types::mini::{Recorded, Said};
 use super::{Folder, serve, write_line};
 use crate::clock;
 use crate::jobs::docker_attach::frame::StreamKind;
-use crate::jobs::docker_attach::owned::Spec;
+use crate::jobs::docker_attach::owned::{LABEL, Spec};
 use crate::jobs::docker_attach::{AttachError, ContainerInspect, DockerClient, rootless};
 use crate::lock::Lock;
 
@@ -148,7 +148,7 @@ impl Keeper {
                 .map_err(|e| format!("{}: {e}", self.folder.asked().display()))?;
             let (sockets, binary) = (self.folder.agent(), self.folder.binary());
             let (sockets, binary) = (sockets.display().to_string(), binary.display().to_string());
-            docker.ensure_network(&self.name)?;
+            docker.ensure_network(&self.name, LABEL)?;
             let spec = Spec {
                 name: &self.name,
                 agent: &c.agent,
@@ -254,7 +254,7 @@ impl Keeper {
                 return Err(Unusable::from(format!("Docker still has the container {}", self.name)));
             }
         }
-        docker.remove_network(&self.name)?;
+        docker.remove_network(&self.name, LABEL)?;
         Ok(found.is_some())
     }
 }

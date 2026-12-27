@@ -341,6 +341,7 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     t.step("sweep_trains");
     engine.sweep_snapshots();
     engine.sweep_bundles();
+    engine.sweep_builds();
     t.step("sweep_bundles");
     engine.say_at_start(reload_note, fallback);
     t.step("say_at_start");

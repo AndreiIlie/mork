@@ -103,6 +103,9 @@ pub fn build(home: &Home, rest: &[String]) -> i32 {
     let exit = dir.exit().ok().flatten();
     let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
     let result = builds::finish(home, &spec, exit.is_some_and(|e| e.code == Some(0)), &err);
+    for words in builds::contained::remove(&[builds::contained::folder_of(home, spec.id.as_str())]) {
+        eprintln!("{words}");
+    }
     let _ = std::fs::remove_dir_all(&dir.dir);
     match result {
         Ok(()) => 0,

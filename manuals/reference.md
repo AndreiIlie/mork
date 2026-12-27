@@ -241,12 +241,13 @@ Report cards, and full cards with the reviews of their branches.
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
 Its review's foreman and reviewers have containers of their own.
 On the host Git alone works for it, in Mork's own repository and at the landing.
-A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, in Mork's own project, and for a visual card or one whose last run was visual.
+A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, and for a visual card or one whose last run was visual.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `preview`, `demo` and `visual` are refused for one that runs.
 `review`, `review.merge`, `review.branch`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
 No seat of a container card runs on the host instead, and nothing of a full one does, even if the section is removed while the card lives.
+In Mork's own project that holds for the build that such a card's landing owes: `### build` says how one without the section is refused.
 A card already live when the section is added goes on as it was.
 A report card's clone and `install` are still made on the host, where no container sees them.
 Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
@@ -1304,18 +1305,35 @@ Example: `mork ctl lookback mork` or `mork ctl lookback mork --read deep-sweep`
 
 ### build
 
-Builds Mork's own binary from a commit of its repository, in a wall.
+Builds Mork's own binary from a commit of its repository: in a wall or, when Mork's project has a `container` section, in a new Docker container.
 
 `commit` is anything git resolves (a hash, a branch, a tag).
 The build runs as a job: `cargo build --release --locked`, then the binary and its manifest go to `builds/<commit>/`.
 For a commit with `web/package.json`, the same job then runs `npm ci --prefer-offline` and `npm run build` in `web/`, and its `web/dist` goes to `builds/<commit>/web/dist`; the build fails without it, or when it holds a symlink, an entry neither a file nor a folder, or no `index.html`.
 A build already installed is kept as it is.
 It never reloads.
+
+With the section every build runs that way, a landing's, a new tip's, `build` and `mork build` with no engine alike, and none falls back to the host.
+The container is made for that build alone from the section's image, on the Docker that `### container` asks for and under the same `agents.slice`, with a network of its own and general outbound access.
+It gets the commit's files, the commit's ID and whether it has web pages, and no mount, port, login, socket or variable of the host's.
+Each build is cold: it downloads its crates and packages, and compiles everything.
+The image needs Rust's toolchain, a C compiler, `tar`, and Node with npm for the web pages, all for its own user; `git` and the CLIs are for seats.
+Only the binary, its manifest and its web pages come back, at most 10,000 files of 512 MiB together, and the container, its network and the commit's archive are then removed.
+What Docker couldn't remove, Mork tries again after the next build, at its next start and daily.
+The new binary runs in the container alone before it is installed.
+The host reads which glibc versions it needs without running it, and refuses a build when a library beside the host's loader lacks one that isn't weak: use an image whose glibc is no newer than the host's.
+It doesn't check other libraries or what the binary asks of the processor.
+
+The build that a container card's landing owes runs only in a container, through a restart too.
+If the section is gone by then, the commit still lands, that build is refused, and main says so; the pin and `~/.local/bin/mork` stay, and no later look at the base builds that commit on the host.
+Put the section back and retry.
+A `build` by hand follows the settings of its moment, so a retry without the section builds on the host.
+
 A build of a commit on the base branch past the pin is pinned, checked as `pin` checks it, so an older build never moves the pin back.
 A failed build is said to the operator in main.
 When an engine is running, `mork build` exits 0 only if its own build job settles as `applied`, and exits 1 if that job fails or its outcome cannot be confirmed.
 Answers `{"build": {"job", "commit"}}`, the commit resolved.
-Refused when `[mork] project` is unset or not a configured project, the commit isn't one of its repository, or the source can't be extracted.
+Refused when `[mork] project` is unset or not a configured project, the commit isn't one of its repository, or the source can't be extracted; with a `container` section also when the checkout's Git config could have a command run on the host, as "Git in the operator's checkout" there says.
 
 For the orchestrators: Mork updates itself the same way: its base branch's tip, read in the operator's checkout every 20 s and at each start, is built when it is past the pin (with nothing pinned, past the running build), and the build pinned; a build made before its commit reached the base is pinned at the read that finds it there.
 The top line says the update is ready, and its `reload` button, a `reload`, or a restart runs it.

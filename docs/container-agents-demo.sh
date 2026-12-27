@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
 # a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card or, with
-# DEMO_BUILDER=1, a full card to its landing; on a host taken offline, a report card with the real ones that
-# REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
+# DEMO_BUILDER=1, a full card to its landing, or, with DEMO_SELF_BUILD=1, Mork's builds of itself; on a host taken
+# offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider. See docs/container-agents.md.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
 REAL_CLIS="${REAL_CLIS:-}"
 DEMO_BUILDER="${DEMO_BUILDER:-}"
+DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
+BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
 # A clone needs an image with Git.
 BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$DEMO_BUILDER" ] || echo -slim)}"
 # The commit that the scenario's repository gives the other build: the same in every run.
@@ -23,7 +25,18 @@ missing() {
     exit 1
 }
 
-[ -z "$REAL_CLIS" ] || [ -z "$DEMO_BUILDER" ] || missing "the builder's run has stand-in CLIs only" "unset REAL_CLIS"
+if [ -n "$DEMO_SELF_BUILD" ]; then
+    [ -z "$DEMO_BUILDER" ] || missing "the builder's run and the self-builds' are two runs" "unset one of them"
+    [ -n "$BASE_IMAGE_GIVEN" ] || missing "no image to build Mork in" \
+        "set BASE_IMAGE to one with Mork's toolchain, made as docs/container-agents.md says"
+    # The checkout whose last commit the last scene builds.
+    DEMO_SOURCE="$(realpath "${DEMO_SOURCE:-$here/..}")"
+    git -C "$DEMO_SOURCE" rev-parse --verify -q HEAD >/dev/null || missing "$DEMO_SOURCE is no checkout" "set DEMO_SOURCE"
+    export DEMO_SOURCE
+    # Its card runs as the builder's does.
+    DEMO_BUILDER=1
+fi
+[ -z "$REAL_CLIS" ] || [ -z "$DEMO_BUILDER" ] || missing "a full card's run has stand-in CLIs only" "unset REAL_CLIS"
 for tool in docker git tar python3 bwrap systemctl "$MORK_BIN"; do
     command -v "$tool" >/dev/null 2>&1 || missing "$tool not found" "install it, or set MORK_BIN=/path/to/mork for Mork"
 done
@@ -91,6 +104,12 @@ own_networks() {
         if [ -d "$scratch/home/containers/$name" ]; then echo "$name"; fi
     done
 }
+# The names that this run's builds of Mork gave their containers and networks.
+own_builds() {
+    python3 -Ic 'import glob, json, sys
+for path in glob.glob(sys.argv[1] + "/*/builds/src/*/order.json"):
+    print(json.load(open(path))["container"])' "$scratch"
+}
 cleanup() {
     set +e
     local id pids
@@ -107,6 +126,10 @@ cleanup() {
     [ -z "$pids" ] || kill -9 $pids 2>/dev/null
     for id in $(own_containers) $draft; do docker rm -f "$id" >/dev/null 2>&1; done
     for id in $(own_networks); do docker network rm "$id" >/dev/null 2>&1; done
+    for id in $(own_builds); do
+        docker rm -f "$id" >/dev/null 2>&1
+        docker network rm "$id" >/dev/null 2>&1
+    done
     docker image rm -f "$image" >/dev/null 2>&1
     if [ "$result" -eq 0 ]; then
         rm -rf "$scratch"
@@ -174,6 +197,7 @@ else
         docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
     done
     scenario="$([ -n "$DEMO_BUILDER" ] && echo builder.py || echo run.py)"
+    [ -z "$DEMO_SELF_BUILD" ] || scenario=selfbuild.py
 fi
 docker commit "${own[@]}" "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null
@@ -181,6 +205,9 @@ draft=""
 
 [ -z "$DEMO_BUILDER" ] || docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
     || missing "the image $BASE_IMAGE has no git for its user" "set BASE_IMAGE to one that has"
+
+[ -z "$DEMO_SELF_BUILD" ] || docker run --rm --network none "$image" sh -c 'cargo --version && cc --version && npm --version' >/dev/null \
+    || missing "the image $BASE_IMAGE can't build Mork as its user" "make it as docs/container-agents.md says"
 
 echo "Docker $version, rootless, $DOCKER_HOST"
 echo "Kernel $(uname -r), $(. /etc/os-release && echo "$PRETTY_NAME")"

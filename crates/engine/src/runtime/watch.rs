@@ -421,6 +421,7 @@ impl Engine {
         if job.kind == JobKind::Build {
             let commit = builds::commit_of(&job.spec);
             self.apply(&Event::BuildEnded { id: id.clone(), commit, result: Err("cut".into()), pinned: None });
+            self.sweep_builds();
         } else {
             let session = if job.kind == JobKind::Turn && job.purpose.is_none() {
                 self.read_session(&job, &dir).1
@@ -441,19 +442,6 @@ impl Engine {
         let last = live.stamps.last().max(settled);
         cli::turn::close(&mut live.stream, last);
         self.stream_seen(id);
-    }
-
-    fn settle_build(&mut self, job: &mork_types::state::Job, exit: Option<&mork_types::job::ExitRecord>) {
-        let ok = exit.is_some_and(|e| e.code == Some(0));
-        let err = std::fs::read_to_string(self.job_dir(&job.id).err()).unwrap_or_default();
-        // The state keeps the build's error as the operator reads it.
-        let result = builds::finish(&self.opts.home, &job.spec, ok, &err).map_err(|e| e.to_string());
-        let commit = builds::commit_of(&job.spec);
-        // Pinned before the end is applied: a crash between them pins it again, or finds it pinned (fac-19).
-        let pinned = if result.is_ok() { self.update_pin(&commit) } else { None };
-        let ended = Event::BuildEnded { id: job.id.clone(), commit, result, pinned };
-        self.apply(&ended);
-        self.live.remove(&job.id);
     }
 
     pub(super) fn end_leftovers(&self, dir: &JobDir, wall: &WallMode, id: &JobId) {

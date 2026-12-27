@@ -40,6 +40,8 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - Never reload or restart Mork without the operator's explicit word: tell him a build is ready instead.
 - Mork builds its base branch's new tip by itself and pins it; `build <commit>` builds one by hand, into `builds/<commit>/`.
   Every pin and every completed reload points `~/.local/bin/mork` at its build.
+- When Mork's project has a `container` section, each of these builds runs cold in a new Docker container, and its image needs what `mork ctl build --help` lists.
+  If the section went before a container card's build began, put it back before you retry: `build` without it builds on the host.
 - The running build is the `runs <commit>` of the last start line in `logs/app.log` (`tail -10`), never the `~/.local/bin/mork` link, which follows the pin.
 - **Upgrading state versions 55 through 75 to 76.**
   On the previous build, finish or explicitly close live runs, resolve all open asks and held triage, and let every job settle.
@@ -60,6 +62,8 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - **Upgrading to state version 86.**
   Checks passes recorded before version 86 lack the typed pass stamp, so live cards run their checks once more after reload.
   A container made before this build holds an older `mork` binary that refuses a plain `checks` order: replace such containers before switching their project to a plain `checks` command.
+- **Upgrading to state version 88.**
+  Older builds can't open the state afterwards: they would build on the host what a container card's landing owes to a container.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

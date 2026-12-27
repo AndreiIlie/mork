@@ -40,7 +40,7 @@ fn what(purpose: &Purpose) -> String {
         Purpose::TrainRun { card, commit, .. } => {
             format!("the merge train's run of {card}'s candidate {}", commit.short())
         }
-        Purpose::Build { commit } => format!("the build of {}", commit.short()),
+        Purpose::Build { commit, .. } => format!("the build of {}", commit.short()),
         Purpose::Snapshot { project, .. } => format!("the npm ci snapshot of {project}"),
         Purpose::SeatClone { agent, .. } => format!("{agent}'s clone"),
         Purpose::Opening { card } => format!("reading {card}'s checkout"),
