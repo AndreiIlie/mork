@@ -241,17 +241,17 @@ Report cards, full cards with the reviews of their branches, and standalone bran
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
 Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
-On the host Git alone works for these cards, in Mork's own repository, for the candidate and at the landing, plus forge reads, thread reads and posting for a PR review.
+On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, candidates and landings, plus forge reads, thread reads and posting for a PR review.
+A report card's `start` is refused with nothing made in a project that lists `copy` files, and creates no host working clone, host `install` or host preview port.
 A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, and for a visual card or one whose last run was visual.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
 `preview`, `demo` and `visual` are refused for one that runs.
 `lookback` is refused with nothing made, automatic look-backs pass the project over, and fork PRs stay excluded.
-No seat of a container card runs on the host instead, and nothing of a full one or of a standalone review does but Git and a PR review's forge calls, even if the section is removed while the card lives.
+No seat of a container card runs on the host instead, and nothing of a container card does but Git (and a PR review's forge calls), even if the section is removed while the card lives.
 In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
 A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
-A report card's clone and `install` are still made on the host, where no container sees them.
 Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
 
 **What it needs.**
@@ -280,9 +280,10 @@ A small image to start from, with the Linux programs themselves beside its Docke
 ```dockerfile
 FROM node:24-trixie-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 COPY claude codex codex-code-mode-host /usr/local/bin/
+RUN install -d -o node /work/<project>
 USER node
 WORKDIR /home/node
 ```
@@ -291,8 +292,7 @@ WORKDIR /home/node
 Its exit code 0 doesn't show that a signed-in account's WebSocket works: without a login that check ends in a warning.
 It exits with 1 whenever it doesn't, so a proxy, a firewall or DNS fails it as well as a missing bundle, and its detail tells them apart.
 
-For full cards and standalone reviews the image needs `git` and `tar` too, and the folder `/work/<project>`, which its user owns or can make.
-The image above needs `git` among its packages for them and, before `USER`, a line `RUN install -d -o node /work/<project>`.
+Every container card (report cards, full cards and branch or PR reviews) needs `git` and `tar` in the image, and the writable folder `/work/<project>`, which the image's user owns or can make.
 The project's dependencies may already be in that folder, as long as the repository ignores them.
 A Git repository of the image's own there, or a file that the repository neither tracks nor ignores, fails the clone with a red ask that names it.
 
@@ -319,8 +319,14 @@ Everything of a container on the host is in `containers/<name>/` under Mork home
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
 A live container that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
 A stopped container of a completed standalone PR review that Docker no longer has is retired without an ask and recreated with a fresh session on the next commit.
-The new one is empty for a report card's seat, and has a new clone for a seat of a full card, its review, or a standalone branch or PR review.
+The new one has a new clone for every container card's seat: at the original starting commit for a report card, at the last taken commit for a full card, and at the latest round's commit for a review.
 A changed `image` counts for containers made after it.
+
+**A report card's clones.**
+Each seat of a container report card (the foreman, its direct-message seat, initial and late researchers, and any seat recreated after container loss) gets its own detached clone at `/work/<project>`, made from a Git bundle at the commit chosen when the report started, with no remote and no host working clone.
+Later advances of the project's base do not update existing or newly created report clones.
+Mork skips automatic `install` on container report clones; each seat's prompt names the project's configured `install`, `checks` and `test` commands so it can run setup inside its own container when needed.
+What a seat writes there is scratch: Mork takes no commit and saves no `.git/mork/handoff/` files from it, and everything goes when the seat or report ends or Docker loses the container.
 
 **A full card's clones.**
 Each seat of a full card has a clone of its own at `/work/<project>` in its container, and the host has none.
@@ -370,7 +376,7 @@ Otherwise nothing there moves, and a red ask or a held action says why.
 At the plan's approval the builder's checkout must be where Mork left it, with a clean tree.
 If it isn't, the builder is asked to save its work as patches in `.git/mork/handoff/` and put the checkout back, and the request to build follows once Mork has read it so.
 
-Before each turn a seat of a full card, its review, or a standalone branch or PR review is handed two read-only folders beside its login, a reviewer the first alone.
+Before each turn every container card's seat (a report card, a full card, its review, or a standalone branch or PR review) is handed two read-only folders beside its login, a reviewer the first alone.
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Links and special files aren't copied, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
@@ -507,7 +513,7 @@ It is asked up to three times, 5 seconds apart; another account ends the turn at
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
-Its CLI starts there in the image's own working folder, or in the clone for a seat of a full card, its review, or a standalone branch or PR review, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
+Its CLI starts there in its clone at `/work/<project>`, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT`, `MORK_CLONE` and Mork's settings for that CLI.
 Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts the CLI, gives it its task once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
 A lost link, Mini-Mork or engine loses nothing: another goes on from what those files hold, and the CLI is never given a task or a message twice.
@@ -524,6 +530,7 @@ A reply recorded whole still counts.
 A turn whose end nobody recorded is lost, as when its container stopped or was removed in the middle: that raises a red ask at once, and nothing more of the seat runs until `resume`, whatever message reaches it.
 The ask closes at that `resume`.
 In a new container the seat begins a new session.
+A report card's seat gets a fresh detached clone at the report's original starting commit, even if the project's base has advanced.
 A review's seat gets a clone at the latest round's commit, and what the old one kept in `.git/mork/` is gone.
 A full card's builder gets a clone at the last commit Mork took, and is told that what it did since then went with the old container.
 Once its last `built` was taken it is told nothing, and Mork runs again what was lost.
@@ -547,6 +554,7 @@ If that can't be saved, the container stays and its removal is held.
 Nothing can be saved from a container that Docker no longer has.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol, except for stopped seat containers of completed standalone PR reviews: an otherwise valid upgrade discards only those whose protocol the target build can't speak, when the target build starts, and preserves compatible ones, while live cards, running agents, closing turns and containers still stopping still block incompatible upgrades.
+Upgrading a state from before schema 89 is refused before writing or migrating while any container report card from an older build is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), naming the affected reports so the operator can finish or close them on the previous build and let cleanup finish before retrying; unrelated cards, host reports and completed history with no pending cleanup do not block the upgrade.
 
 Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker: with stand-in CLIs, or with the real `claude` and `codex`, made-up accounts and a stand-in provider.
 `docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, how to pilot one full card with it, and what only a live account can show.
@@ -1627,7 +1635,7 @@ A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it, its mock opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
 In a project with a `sandbox` section (above), a full card's builder runs in a Docker Sandbox made during the start.
 Such a start is refused with `--visual`, while any sandbox still exists, or with no port of `port_range` free for it.
-In a project with a `container` section (above), the card's seats each get a Docker container, and a full card is refused where that section says so.
+In a project with a `container` section (above), the card's seats each get a Docker container and private clone (a report card's detached at the starting commit, skipping host clone and automatic install, and refused when `copy` files are listed; a full card is refused where that section says so).
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.

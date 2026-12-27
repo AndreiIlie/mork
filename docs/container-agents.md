@@ -24,11 +24,10 @@ One script runs it on a host you can throw away, in one of six ways: a report ca
   The run with the real CLIs needs a host without it.
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
 - `git`, `tar`, `python3` and a `bwrap` that can make a user namespace.
-  Mork makes a report card's clone in one on the host.
-- A local base image with Node, glibc 2.35 or newer, `libgcc_s` and a user `node`.
-  For the report runs, use `docker pull node:24-trixie-slim`.
+  Mork uses `bwrap` for host-mode cards and reports, such as the host project in the real-CLI and builder runs.
+- A local base image with Node, Git, `tar`, glibc 2.35 or newer, `libgcc_s` and a user `node`.
+  Use `docker pull node:24-trixie` for the report, builder, branch review and PR review runs (every container card now needs Git and `/work/<project>`).
   Without CLIs and system certificates this base alone is [no image for live agents](#an-image-for-live-agents).
-  The builder's run, the branch review's and the PR review's need Git too, so use `docker pull node:24-trixie`.
   The builder's and the PR review's runs also run that image's Node on the host, which needs `libstdc++6` there.
   For both demos and live agents, use glibc 2.39 or newer to avoid a loader warning on Mork builds with a weak dependency on `GLIBC_2.39`.
   Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
@@ -64,7 +63,7 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 | `INCOMPAT_MORK_BIN` | none, required for `DEMO_PR=1` | The third build with another Mini-Mork protocol, for the upgrade exception |
 | `DEMO_SELF_BUILD` | unset | `1` chooses [the self-build's run](#the-self-builds-run) |
 | `DEMO_SOURCE` | the script's own checkout | The checkout whose last commit the self-build's run builds |
-| `BASE_IMAGE` | `node:24-trixie-slim`, or `node:24-trixie` for the builder's, branch review's and PR review's runs; none for the self-build's, required | The local image the script builds on |
+| `BASE_IMAGE` | `node:24-trixie`; none for the self-build's, required | The local image the script builds on |
 | `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn or a build, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
 
@@ -75,7 +74,7 @@ The exit code is 1 when a check failed.
 
 **What runs.**
 A real Mork, with its own home, configuration, board, repository and logins with made-up tokens in `/tmp/mork-demo.*`.
-It starts one report card, whose foreman spawns a researcher.
+It verifies that a container project listing `copy` files refuses a report start, then starts a report card whose foreman spawns initial and late researchers and runs a direct-message seat, each with its own detached container clone at `/work/demo` fixed to the starting commit (no host working clone or automatic install, skills and inputs delivered, scratch and `.git/mork/handoff/` isolated, pinned commit preserved across base advance and container-loss recovery, and cleaned up on `done` and `close`).
 `claude` and `codex` in their containers are small Node programs, [one](container-agents-demo/claude) speaking Claude's stream format and [one](container-agents-demo/codex) Codex's app-server requests.
 Each shows the account of the login it was handed and does what `@demo` lines in its messages say.
 [run.py](container-agents-demo/run.py), with the helpers in [common.py](container-agents-demo/common.py), sends those lines with `mork ctl`, changes the made-up logins, kills parts of the setup, and compares what Mork saved.
@@ -603,9 +602,10 @@ Install `ca-certificates` to provide that bundle on Debian's slim images.
 ```dockerfile
 FROM node:24-trixie-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 COPY claude codex codex-code-mode-host /usr/local/bin/
+RUN install -d -o node /work/<project>
 USER node
 WORKDIR /home/node
 ```

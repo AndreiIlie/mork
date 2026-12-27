@@ -25,9 +25,12 @@ pub(super) fn decide(state: &State, home: &Home, event: &Event, ctx: Ctx<'_>) ->
     decide::decide(state, event, Ctx { unavailable_ports: &unavailable_ports, ..ctx })
 }
 
-// Read for a `start` in a project with containers alone, whose landing would run Git there.
+// Read for a `start` of a full card in a project with containers, whose landing would run Git there.
 fn checkout_refused(state: &State, home: &Home, event: &Event, config: &Config) -> Option<String> {
-    let Event::Command { cmd: Command::Start { card, .. }, .. } = event else { return None };
+    let Event::Command { cmd: Command::Start { card, mode, .. }, .. } = event else { return None };
+    if *mode == Some(mork_types::card::Mode::Report) {
+        return None;
+    }
     // Named as the start itself takes it, in lower case.
     let board = state.board.get(&CardId::new(card.as_str().to_lowercase()))?;
     let project = config.projects.get(&board.project)?;

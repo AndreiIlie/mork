@@ -21,7 +21,7 @@ pub(crate) fn fail(e: &(impl std::fmt::Display + ?Sized)) -> i32 {
 }
 
 /// A running build's reload preflight of this one: the startup config is valid, and the state
-/// holds no live work of a build from before `store::schema::DRAINED`.
+/// holds no work that must drain before upgrade (`store::schema::DRAINED`, `store::schema::REPORT_CLONES`).
 pub fn check_config() -> i32 {
     let Some(path) = config::path() else { return fail("mork: no config path: set MORK_CONFIG or HOME") };
     if let Err(e) = config::read(&path) {

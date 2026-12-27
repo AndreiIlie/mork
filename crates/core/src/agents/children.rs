@@ -386,7 +386,8 @@ pub(super) fn line(state: &State, a: &Agent) -> Option<String> {
     let (ends, folder) = match a.role {
         Role::Researcher if crate::container::clones::has(state, a) => (
             "`reported` or `blocked`",
-            "You work in a clone of the card's of your own; nothing you write there reaches the builder's.".to_owned(),
+            "You work in a clone of the card's of your own; nothing you write there reaches any other seat's."
+                .to_owned(),
         ),
         Role::Researcher => (
             "`reported` or `blocked`",

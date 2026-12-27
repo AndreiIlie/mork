@@ -39,7 +39,7 @@ pub struct Container {
     /// Docker had stopped it since its seat's last turn, and with it every script left running.
     #[serde(default)]
     pub restarted: bool,
-    /// The commit Mork left the seat's clone at, or last took from it. None while there is no clone, as on a report card.
+    /// The commit Mork left the seat's clone at, or last took from it. None until the clone is made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stands: Option<Sha>,
     /// The newest commit of the card that Mork brought into the clone.

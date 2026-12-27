@@ -247,6 +247,13 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ctx<'_>) 
         c.base_tip = Some(tip.clone());
         c.branch = Some(branch.clone());
         super::lookback::fetched(&mut c, &at);
+        // Contained report seats each get a detached clone at `at` in their own container, with no host clone or install.
+        if c.contained && c.mode == Mode::Report {
+            c.seeded = Some(at);
+            p.put_card(c.clone());
+            made(p, c, ctx);
+            continue;
+        }
         let id = c.id.clone();
         p.put_card(c);
         crate::sandbox::based(p, &id, &at);

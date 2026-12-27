@@ -194,7 +194,7 @@ pub struct Card {
     /// Its seats run in Docker containers, as its project's section said when this run started.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contained: bool,
-    /// The commit its builder's first clone started at, on a full card whose seats run in containers.
+    /// The starting commit for a container report's seats, or a container full card's builder's first clone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seeded: Option<crate::ids::Sha>,
     /// The seqs of the hands kept as recaps of the plan in brief, the latest last (fac-618): a foreman's news shortens

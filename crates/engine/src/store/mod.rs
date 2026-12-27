@@ -42,7 +42,7 @@ pub enum StoreError {
         newest: u32,
     },
     Io(std::io::Error),
-    /// A state from before `schema::DRAINED` still holds live work, named in `what`: nothing was written.
+    /// A state from an older schema still holds work that must drain on its previous build: nothing was written.
     Live {
         found: u32,
         what: Vec<String>,
@@ -139,8 +139,8 @@ impl Store {
             return Err(wrong);
         }
         // Checked before any pragma or row is written, so a refused state stays as its own build left it.
-        if version != 0 && version < schema::DRAINED {
-            let what = drain::live_work(&conn)?;
+        if version != 0 {
+            let what = drain::blocking(&conn, version)?;
             if !what.is_empty() {
                 return Err(StoreError::Live { found: version, what });
             }

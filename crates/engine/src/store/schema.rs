@@ -5,12 +5,16 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 88 may hold a build that a container card owes, which an older build would run on the host. A version 87 state
-/// holds none, so nothing is rewritten.
-pub const NEWEST: u32 = 88;
+/// Version 89 gives Docker report seats private clones pinned at start: a pre-89 state with a live or winding-down
+/// container report is refused until that report finishes on its previous build. Nothing in the database is rewritten.
+pub const NEWEST: u32 = 89;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;
+
+/// The first version whose container reports use private seat clones: an older state with one live or winding down
+/// waits for that report to finish and clean up on its previous build.
+pub const REPORT_CLONES: u32 = 89;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

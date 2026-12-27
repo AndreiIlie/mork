@@ -64,4 +64,4 @@ When your review's seats run in containers, a `review-fail` names the findings i
 A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
 
 What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.
-Mork saves no handoff files from a review seat's container, including a completed standalone PR review whose stopped containers stay while the PR stays open: put what must outlive the review into your reply.
+Mork saves no handoff files from a report or review seat's container, including a completed standalone PR review whose stopped containers stay while the PR stays open: put what must outlive a container report or review into your reply.

@@ -246,11 +246,14 @@ def line(seat, step, **spec):
 
 
 def place(seat):
+    if seat.endswith("/dm"):
+        return seat
     return seat.split("/")[0] if seat.endswith(("/foreman", "/builder")) else f"{seat}/dm"
 
 
 def tell(seat, step, **spec):
-    ok, said = ctl("say", place(seat), "--to", seat.split("/")[-1], "--text", f"Go on.\n{line(seat, step, **spec)}")
+    to = seat.removesuffix("/dm").split("/")[-1]
+    ok, said = ctl("say", place(seat), "--to", to, "--text", f"Go on.\n{line(seat, step, **spec)}")
     if not ok:
         raise RuntimeError(f"say to {seat}: {said}")
 
@@ -287,7 +290,7 @@ def within(what, ready, patience=20):
 
 def no_login(seat):
     left = lambda: inside(seat, "ls", "-A", "/run/mork")[1].split()
-    return within("the login to go", lambda: left() == ["container", "mork.sock"])
+    return within("the login to go", lambda: "mork.sock" in left() and "login" not in left())
 
 
 def pick(seat, model, effort):
@@ -520,8 +523,9 @@ def ending(number, *words):
 def cleaned(what, end):
     """`end` ends the card, which leaves nothing of its seats' containers. It returns whether it went well, and what it
     said."""
-    ours = [(container(s)["id"], container(s)["name"]) for s in PLACES]
-    cards = tuple(f"{c}/" for c in {CARD, *(s.split("/")[0] for s in PLACES)})
+    existing = entities("container")
+    ours = [(c["id"], c["name"]) for c in existing if c.get("id")]
+    cards = tuple(f"{c}/" for c in {CARD, *(c["card"] for c in existing), *(s.split("/")[0] for s in PLACES)})
     ok, said = end()
     left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
                     [n for i, n in ours if docker("container", "inspect", i, ok=False).returncode == 0],

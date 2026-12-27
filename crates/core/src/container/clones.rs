@@ -1,4 +1,4 @@
-//! The clones of a full card or review whose seats run in containers: one in each seat's container, made from a
+//! The clones of a report, full card or review whose seats run in containers: one in each seat's container, made from a
 //! known commit. The builder's alone is ever read back. Mork's own work there and the seat's turns take turns.
 
 use mork_types::ask::AskKind;
@@ -20,32 +20,39 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Whether the card's seats have clones of their own in their containers, and the host none: a full card's, its
-/// review's, or a standalone branch or PR review's.
+/// Whether the card's seats have clones of their own in their containers, and the host none: a report card's, a full
+/// card's, its review's, or a standalone branch or PR review's.
 pub fn owns(card: &Card) -> bool {
-    card.contained && matches!(card.mode, Mode::Full | Mode::Review)
+    card.contained && matches!(card.mode, Mode::Report | Mode::Full | Mode::Review)
 }
 
 /// Whether the project's commands for the card run in its builder's clone, which its builder alone can put right.
 pub(crate) fn by_builder(card: &Card) -> bool {
-    owns(card) && !verify::serves(card)
+    owns(card) && card.mode == Mode::Full
 }
 
-/// Why a full card can't start in a container project: what it needs would come from, or run on, the host.
+const COPY_REFUSED: &str = "it lists `copy` files, which come from your own checkout and would have to leave it";
+
+/// Why a report or full card can't start in a container project: what it needs would come from, or run on, the host.
 pub(crate) fn startable(c: &Card, ctx: Ctx<'_>) -> Result<(), String> {
     let Some(p) = ctx.config.projects.get(&c.project).filter(|_| owns(c)) else { return Ok(()) };
-    let why = if p.forge.hosted() {
-        format!("it is on {}, and only a project with a local forge can yet", p.forge.label())
-    } else if !p.copy.is_empty() {
-        "it lists `copy` files, which come from your own checkout and would have to leave it".to_owned()
-    } else if let Some(why) = runs::unfit(p).or_else(|| ctx.checkout_refused.map(str::to_owned)) {
-        why
-    } else {
-        return Ok(());
+    let (kind, why) = match c.mode {
+        Mode::Report if p.copy.is_empty() => return Ok(()),
+        Mode::Report => ("report card", COPY_REFUSED.to_owned()),
+        Mode::Full | Mode::Light | Mode::Review if p.forge.hosted() => {
+            ("full card", format!("it is on {}, and only a project with a local forge can yet", p.forge.label()))
+        }
+        Mode::Full | Mode::Light | Mode::Review if !p.copy.is_empty() => ("full card", COPY_REFUSED.to_owned()),
+        Mode::Full | Mode::Light | Mode::Review => {
+            match runs::unfit(p).or_else(|| ctx.checkout_refused.map(str::to_owned)) {
+                Some(why) => ("full card", why),
+                None => return Ok(()),
+            }
+        }
     };
     let project = &c.project;
     Err(format!(
-        "{project} runs its seats in containers ([projects.{project}.container]), so no full card starts there: {why}"
+        "{project} runs its seats in containers ([projects.{project}.container]), so no {kind} starts there: {why}"
     ))
 }
 
@@ -159,7 +166,7 @@ pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
         return verify::work(state, config, card, w);
     }
     let clone = matches!(w, Purpose::SeatClone { .. });
-    let Some(key) = w.contained_seat().filter(|_| clone || !rounds::reviews(card)) else {
+    let Some(key) = w.contained_seat().filter(|_| clone || card.mode == Mode::Full) else {
         return Work::Refused(format!("{} runs in containers, and nothing of it runs on the host", card.id));
     };
     let live = card.stage.is_live();
@@ -460,7 +467,7 @@ pub(super) fn kept(p: &Poster<'_>, c: &Container) -> Option<Keep> {
 
 /// Where a seat's clone stands beside the newest commit of the builder's that it was given.
 pub(super) fn given_line(state: &State, a: &Agent, c: &Container) -> String {
-    let card = state.cards.get(&c.card).filter(|k| owns(k) && a.key != builder(&k.id));
+    let card = state.cards.get(&c.card).filter(|k| owns(k) && k.mode == Mode::Full && a.key != builder(&k.id));
     match (card.and_then(|k| k.branch.as_ref()), &c.stands, &c.given) {
         (Some(branch), Some(stands), Some(given)) if stands != given => format!(
             "\n\nYour clone was made at {stands}. The builder's last captured commit, {given}, is in it as \

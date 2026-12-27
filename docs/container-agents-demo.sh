@@ -16,8 +16,8 @@ DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
 BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
 # All four have clones in their containers; only the PR run reloads to the other builds.
 clones="$DEMO_BUILDER$DEMO_REVIEW$DEMO_PR$DEMO_SELF_BUILD"
-# A clone needs an image with Git.
-BASE_IMAGE="${BASE_IMAGE:-node:24-trixie$([ -n "$clones" ] || echo -slim)}"
+# Every container card now gets a clone in its container, so all runs need an image with Git.
+BASE_IMAGE="${BASE_IMAGE:-node:24-trixie}"
 # The commits that the scenario's repository gives the other builds: the same in every run.
 OTHER_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450
 INCOMPAT_COMMIT=f5b21f97ef7f4e43a080ba4deed5d9aad1af48e8
@@ -181,8 +181,8 @@ offline() {
     [ -z "$reached" ] || missing "a container reaches ${reached//$'\n'/, }" "take this host offline"
 }
 
-# An image for clones has the project's folder, with dependencies that the repository ignores, owned by its user.
-folder=true
+# Every container card needs /work/demo owned by its user; builder and review runs also seed an ignored dependency.
+folder="mkdir -p /work/demo && chown -R node /work && command -v node"
 [ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
@@ -223,7 +223,7 @@ docker commit "${own[@]}" "$draft" "$image" >/dev/null
 docker rm "$draft" >/dev/null
 draft=""
 
-[ -z "$clones" ] || docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
+docker run --rm --network none "$image" git --version >/dev/null 2>&1 \
     || missing "the image $BASE_IMAGE has no git for its user" "set BASE_IMAGE to one that has"
 
 [ -z "$DEMO_SELF_BUILD" ] || docker run --rm --network none "$image" sh -c 'cargo --version && cc --version && npm --version' >/dev/null \

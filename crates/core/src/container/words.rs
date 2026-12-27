@@ -1,6 +1,6 @@
 // What a container's seat is told of its place, in the prompt and when it asks for what a container hasn't.
 
-use mork_types::card::Card;
+use mork_types::card::{Card, Mode};
 use mork_types::config::{Ports, ProjectConfig};
 use mork_types::reply::Role;
 use mork_types::state::Agent;
@@ -27,19 +27,24 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
             ports.join(", ")
         )
     };
-    let own = card_of(state, &a.place).and_then(|c| state.cards.get(&c)).filter(|c| clones::owns(c));
-    match own {
-        Some(c) => format!("{INTRO}{}{NETWORK}{local}{REST}", clone_words(a, c, ctx)),
-        None => format!("{INTRO}{NOTHING}{NETWORK}{local}{REST}"),
-    }
+    let Some(c) = card_of(state, &a.place).and_then(|c| state.cards.get(&c)).filter(|c| clones::owns(c)) else {
+        return String::new();
+    };
+    format!("{INTRO}{}{NETWORK}{local}{REST}", clone_words(a, c, ctx))
 }
 
-// What a seat of a full card or review finds in its container: its clone, what becomes of what it writes there, and
-// what Mork put beside it.
+// What a container seat finds in its container: its clone, what becomes of what it writes there, and what Mork put
+// beside it.
 fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
     let place = clones::place(&c.project);
     let builds = a.key == clones::builder(&c.id);
-    let mut out = if rounds::reviews(c) { review_words(&place, c) } else { card_words(&place, builds) };
+    let mut out = if rounds::reviews(c) {
+        review_words(&place, c)
+    } else if c.mode == Mode::Report {
+        report_words(&place)
+    } else {
+        card_words(&place, builds)
+    };
     if a.role != Role::Reviewer {
         out.push_str(
             "`/run/mork/inputs/` holds a copy of what the project's orchestrator put in the card's `work/` folder, \
@@ -53,6 +58,16 @@ fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
     );
     out.push_str(&commands(ctx.config.projects.get(&c.project), builds));
     out
+}
+
+fn report_words(place: &str) -> String {
+    format!(
+        "Your clone is your own, at `{place}`, and your turns start there. It stands at the commit chosen when the \
+         report started, on a detached head and with no remote, and does not follow later base advances. No other \
+         seat sees it, and none of the host's own checkouts is here.\n\
+         What you write there is scratch: Mork takes no commit and saves no `.git/mork/handoff/` files from it, and \
+         when the seat or report ends, or Docker loses the container, all of it goes.\n"
+    )
 }
 
 fn card_words(place: &str, builds: bool) -> String {
@@ -149,10 +164,6 @@ const NO_INSTALL: &str = "Mork installed nothing in your clone: run the install 
 const INTRO: &str = "\n## Your place: a Docker container\n\n\
 You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
 The container and its files stay between your turns, `/tmp` included, until your seat ends.\n";
-
-const NOTHING: &str = "\
-It was empty when it was made. Nothing of the host is here: not your card's clone or its `.git/mork/handoff/`, the shared `work/` folder, `/data`, \
-your `io/` folder or your skills. Put what others need from you into your reply or a message.\n";
 
 const NETWORK: &str = "\
 The container is on a network of its own. Every process in it, a script between your turns included, reaches the \
