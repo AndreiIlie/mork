@@ -149,6 +149,8 @@ def a_day_passes():
     start()
     read = lambda: common.rows("select value from meta where key = 'last_prune'")[0][0]
     wait("the clean-up", lambda: read() != "1")
+    # Mork notes the day before it cleans up, and answers nothing until it has.
+    common.ready()
 
 
 def prepare():
@@ -365,7 +367,8 @@ def passing():
 
     cleaned("the clean review's end", passes)
     a_day_passes()
-    check("the daily clean-up takes the folders, now that every finding is settled", not kept(), kept())
+    states = [(x["n"], x["resolved"]) for x in card()["review"]["raised"]]
+    check("the daily clean-up takes the folders, now that every finding is settled", not kept(), (kept(), states))
 
 
 def remembering():
