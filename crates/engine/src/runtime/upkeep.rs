@@ -9,6 +9,7 @@ use std::time::Duration;
 use mork_core::agents::cache;
 use mork_core::maintenance::upkeep;
 use mork_core::messages::places;
+use mork_core::reviews::registry;
 use mork_core::state::State;
 use mork_types::CardId;
 use mork_types::action::{ActionStatus, ActionWhat};
@@ -96,7 +97,13 @@ impl Engine {
             Ok(()) => users.prune_seats(home),
             Err(e) => self.log(&format!("seat folder cleanup skipped: could not read recent review seats: {e}")),
         }
-        users.prune_cards(home, &self.state, |card| self.pipe.work.uses(card));
+        let state = &self.state;
+        // A card that can't be read keeps its folders until it can.
+        let unsettled = |card: &CardId| match state.cards.get(card) {
+            Some(c) => registry::unsettled(c),
+            None => self.store.card(card).map_or(true, |c| c.as_ref().is_some_and(registry::unsettled)),
+        };
+        users.prune_cards(home, state, |card| self.pipe.work.uses(card), unsettled);
         let reload = match &self.phase {
             Phase::Reloading { target, .. } => Some(target.as_str()),
             Phase::Ready => None,
@@ -162,14 +169,24 @@ impl ArtifactUsers {
         }
     }
 
-    fn prune_cards(&self, home: &Home, state: &State, has_worker: impl Fn(&CardId) -> bool) {
+    fn prune_cards(
+        &self,
+        home: &Home,
+        state: &State,
+        has_worker: impl Fn(&CardId) -> bool,
+        unsettled: impl Fn(&CardId) -> bool,
+    ) {
         let eligible = |path: &Path| {
             let card = CardId::new(path.file_name()?.to_str()?);
             (places::ended(state, card.as_str()) && !self.job_cards.contains(&card)).then_some(card)
         };
-        let kept = [home.work(), home.findings()];
-        for path in kept.iter().flat_map(|root| files::child_dirs(root).unwrap_or_default()) {
+        for path in files::child_dirs(&home.work()).into_iter().flatten() {
             if eligible(&path).is_some() {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+        for path in files::child_dirs(&home.findings()).into_iter().flatten() {
+            if eligible(&path).is_some_and(|card| !unsettled(&card)) {
                 let _ = std::fs::remove_dir_all(path);
             }
         }

@@ -1,4 +1,4 @@
-// The containers of report cards' seats on the engine's side: their names, a connection to each one's Mini-Mork, and
+// The containers of cards' seats, and of candidates, on the engine's side: their names, a connection to each one's Mini-Mork, and
 // their removal.
 
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ use super::act_run::{Call, failed};
 use super::container_findings::Read;
 use super::login_renewal::Renewals;
 use super::{Engine, Input};
-use crate::jobs::docker_attach::rootless;
+use crate::jobs::docker_attach::{AttachError, DockerClient, rootless};
 use crate::jobs::mini::{Asking, Folder, Line};
 use crate::lock::Lock;
 use crate::paths::Home;
@@ -270,6 +270,13 @@ impl Engine {
             }
         }
     }
+}
+
+/// The ID that this host's Docker has the image under now.
+pub(super) fn image_id(image: &str) -> Result<String, String> {
+    let words = |e: AttachError| format!("Docker couldn't say which image {image} is: {e}");
+    let docker = DockerClient::from_socket(rootless::socket()?).map_err(words)?;
+    docker.image_id(image).map_err(words)?.ok_or_else(|| format!("Docker has no image {image} on this host"))
 }
 
 /// `RemoveContainer`: what it is to `keep` is saved first. It goes once its Mini-Mork proved it Mork's, then the Mini-Mork

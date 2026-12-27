@@ -242,23 +242,31 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
     // A plain command that never told its end may have left its clone unclean, where no run starts again.
     let ran_plain = |j: &Job| j.purpose.as_ref() == Some(purpose) && j.checks_by.as_ref().is_some_and(|by| by.plain);
     let plain = !crate::container::clones::owns(&c) && p.state.jobs.values().any(ran_plain);
-    let retry = if cut || plain { fresh_train_retry(p, &mut c, purpose) } else { None };
+    let retry =
+        if cut || plain || crate::container::verify::serves(&c) { fresh_train_retry(p, &mut c, purpose) } else { None };
     hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
 }
 
-/// The same run in a clone made anew, the old one released: what a held run left there can't stop the next.
+/// The same run in a clone made anew, the old one released: what a held run left there can't stop the next. A container
+/// review's is in a new container, whose clone needs no candidate made again on the host.
 pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
     let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
     let Some(Landing::Test(k)) = &mut c.landing else { return None };
     release(p, card, *clone);
     k.clone = p.now.max(clone.saturating_add(1));
+    let clone = k.clone;
+    if crate::container::verify::serves(c) {
+        crate::container::verify::given_up(p, c);
+        let (card, commit, on, test) = (card.clone(), commit.clone(), on.clone(), test.clone());
+        return Some(Purpose::TrainRun { card, commit, on, clone, checks: *checks, test, cargo_target: None });
+    }
     // The run's base is pinned even if the queue has since moved to an equivalent tree.
     Some(Purpose::Candidate {
         card: card.clone(),
         head: commit.clone(),
         on: on.clone(),
         pushed: None,
-        clone: k.clone,
+        clone,
         retry: Some(TrainRetry { checks: *checks, test: test.clone() }),
     })
 }

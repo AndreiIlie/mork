@@ -284,14 +284,19 @@ fn orchestrate(rc: &Card, id: &CardId, forge: &str) -> String {
 // Where the round's executable proofs are, and how they reach the builder.
 fn proofs_kept(rc: &Card, id: &CardId) -> String {
     if crate::container::rounds::reviews(rc) {
-        return format!(
-            "Each seat of this review works in a clone of its own. A finding's folder is all that leaves one: Mork takes it with its author's verdict, numbers it and puts it in your clone, `.git/mork/findings/existing/<n>/`, <n> its number, as your next turn starts. Run its script there and judge its proof as it stands: {id}'s builder and the reviewer that checks the fix get that same folder. Write a finding of your own under `.git/mork/findings/new/<name>/`. {}",
-            super::registry::WRITE
-        );
+        return folders(&format!("{id}'s builder and the reviewer that checks the fix get"));
     }
     format!(
         "Each executable proof, yours and your reviewers', is saved in your clone under `{0}`, its path kept out of the finding's proof text; for your verdict, put each kept finding's proofs in `{0}round-<n>/`, <n> this round's number (see The round under way), named by the finding's number in that verdict (`1-overflow.sh` proves finding 1): a finding raised again gets its proof there too, copied from the earlier round's folder under its new number. Only that folder is copied into {id}'s clone for its fix, and the earlier rounds' folders stay in your clone for rechecks. {PROOF_RULE}",
         super::verdict::PROOFS
+    )
+}
+
+// How the findings of a container review reach its foreman, whose judgement `others` go on from.
+fn folders(others: &str) -> String {
+    format!(
+        "Each seat of this review works in a clone of its own. A finding's folder is all that leaves one: Mork takes it with its author's verdict, numbers it and puts it in your clone, `.git/mork/findings/existing/<n>/`, <n> its number, as your next turn starts. Run its script there and judge its proof as it stands: {others} that same folder. Write a finding of your own under `.git/mork/findings/new/<name>/`. {}",
+        super::registry::WRITE
     )
 }
 
@@ -472,9 +477,14 @@ fn colleague(card: &Card, forge: &str, landing: &str, bar: ColleagueReview) -> S
             "Full colleague review. Enforce the repository's AGENTS.md, architecture and test style. Product and business decisions belong to the author and stakeholders. Report broken behavior and regressions."
         }
     };
+    let kept = if crate::container::rounds::reviews(card) {
+        format!(" {}", folders("the reviewer that checks a later fix gets"))
+    } else {
+        String::new()
+    };
     format!(
         "\n\n{what}\n\n{REVIEW_TOPICS} {rules}{BLOCKING} Give each reviewer the colleague review bar with its task.\n\nFor each topic without a kept reviewer, use `mork ctl spawn {} reviewer '<task>' --topic '<topic>' --difficulty <topic=rating>`, with the topic in your own words (the room list shows it beside the reviewer), its task naming that topic first. A reviewer's first pass reads the whole change against its destination. End `review-pass`, or `review-fail` with the proven findings.{}",
         card.id,
-        format_args!("{}{}", tagged(card, forge), HANDS)
+        format_args!("{kept}{}{}", tagged(card, forge), HANDS)
     )
 }

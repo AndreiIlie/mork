@@ -68,6 +68,13 @@ fn settled(review: &Review, n: u32) -> bool {
     review.raised.iter().any(|x| x.n == n && x.resolved)
 }
 
+/// Whether the host still needs the folders of an ended review's findings: a later run of a standalone one goes on with
+/// those not settled.
+pub fn unsettled(card: &Card) -> bool {
+    let review = card.review.as_deref().filter(|_| super::gate::entry(card));
+    review.is_some_and(|r| r.registry.entries.iter().any(|e| !settled(r, e.n)))
+}
+
 /// What the seat's next turn finds in its clone; none for a seat whose clone holds no findings.
 pub fn handed(state: &State, a: &Agent) -> Option<Handed> {
     let card = card(state, a)?;

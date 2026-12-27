@@ -38,7 +38,7 @@ pub(super) fn review(state: &State, project: &str, n: u64, merge: bool, difficul
     if !cfg.forge.hosted() {
         return Decision::refused(format!("{project}'s forge is local: it has no PRs to review"));
     }
-    if let Err(why) = crate::container::refusal(project, "a review", ctx) {
+    if let Err(why) = crate::container::refusal(project, "a PR's review", ctx) {
         return Decision::refused(why);
     }
     let Some(pr) = state.world.open_prs.get(project).and_then(|all| all.iter().find(|x| x.pr == n)).cloned() else {
@@ -147,9 +147,10 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     if branch.trim().is_empty() || branch == cfg.base {
         return Decision::refused(format!("`review.branch` reviews a branch other than {project}'s base"));
     }
-    if let Err(why) = crate::container::refusal(project, "a review", ctx) {
+    if let Err(why) = crate::container::verify::startable(project, ctx) {
         return Decision::refused(why);
     }
+    let contained = crate::container::selected(project, ctx);
     let id = branch_id(project, branch);
     if let Some(why) = bound(state, &id) {
         return Decision::refused(why);
@@ -170,6 +171,12 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
         if c.paused {
             return Decision::refused(format!("{id} is stopped: `resume {id}` first"));
         }
+        if contained && !c.contained {
+            return Decision::refused(format!(
+                "{id} began on the host, before {project} ran its seats in containers, and ends there: `done {id}` \
+                 first, and ask again for a review in containers"
+            ));
+        }
         if crate::queue::order::landing(&c) {
             return Decision::refused(format!("{id} is landing on {}: its review ends once it has", cfg.base));
         }
@@ -183,6 +190,7 @@ pub(super) fn branch(state: &State, project: &str, branch: &str, difficulty: &st
     let mut c = Card::new(id.clone(), project, &format!("Branch {branch}"), Mode::Review, run, ctx.now);
     c.description = format!("Branch {branch} (→ {})", cfg.base);
     c.branch = Some(branch.to_owned());
+    c.contained = contained;
     c.first_seq = p.state.next_seq;
     // An ended review of our card's branch, or of another branch of the same id, isn't this branch's: none is carried.
     let prior = prior.filter(|c| super::gate::subject_of(c).is_none() && c.branch.as_deref() == Some(branch));
@@ -298,7 +306,7 @@ pub(super) fn rereview(state: &State, card: &CardId, difficulty: Option<&str>, c
         }
         crate::queue::entries::moved(&mut p, rc.clone(), &head);
     } else {
-        if let Err(why) = crate::container::refusal(project.as_str(), "a review", ctx) {
+        if let Err(why) = crate::container::refusal(project.as_str(), "a PR's review", ctx) {
             return Decision::refused(why);
         }
         let open = state.world.open_prs.get(project.as_str()).and_then(|all| all.iter().find(|x| x.pr == pr));

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mork_core::container::runs as contained;
+use mork_core::container::{runs as contained, verify};
 use mork_core::decide::JobEnd;
 use mork_core::lifecycle::gates::report_verdict;
 use mork_core::queue::failing;
@@ -117,8 +117,8 @@ fn exit_of(v: &Value) -> Option<i32> {
 }
 
 impl Worktree {
-    /// The end of the checks or the suite that ran in the builder's container. Nothing of the host's checks folder is
-    /// read: the image, the captured commit and the command supplied them.
+    /// The end of the checks or the suite that ran in the builder's container, or in a verification one. Nothing of the
+    /// host's checks folder is read: the image, the commit and the command supplied them.
     pub(super) fn ran_in_container(
         &self,
         purpose: &Purpose,
@@ -127,7 +127,11 @@ impl Worktree {
         by: &Judge,
     ) -> Result<JobEnd, String> {
         let handed = crate::files::read_json::<Handed>(&io.join(ORDER)).ok().flatten();
-        let Some(Work::Run(Order::Final { checks: ran, .. })) = handed.map(|h| h.work) else {
+        let Some(
+            Work::Run(Order::Final { checks: ran, install, .. })
+            | Work::Verify(Order::Final { checks: ran, install, .. }),
+        ) = handed.map(|h| h.work)
+        else {
             return Err("the order it ran by is gone".into());
         };
         let command = ran.as_ref().map(FinalChecks::command).unwrap_or_default();
@@ -143,8 +147,13 @@ impl Worktree {
             return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
         }
         run.image = Some(by.image.clone());
-        if tell_failure(&mut run, io) {
+        // A verification container's clone goes with it: the log is in the job's folder alone.
+        let kept = !verify::serves(&self.card);
+        if tell_failure(&mut run, io) && kept {
             run.logs = BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))]);
+        }
+        if let Some(failed) = run.install.as_mut() {
+            failed.command = install;
         }
         Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
     }
@@ -159,7 +168,9 @@ impl Worktree {
     ) -> Result<CheckRun, String> {
         let made = by.checks.clone().map(|b| ChecksBy { image: Some(by.image.clone()), ..b });
         let folder_commit = contained::supplied(&by.image, command);
-        let void = contained::void(&run.before, &run.after, &run.head);
+        // A review's candidate is weighed by the whole run, as on the host.
+        let judged = !verify::serves(&self.card);
+        let void = contained::void(&run.before, &run.after, &run.head).filter(|_| judged);
         if let Some(plain) = made.clone().filter(|b| b.plain) {
             return Ok(CheckRun { folder_commit, void, ..plain_run(&run.head, j, plain, &by.secrets) });
         }

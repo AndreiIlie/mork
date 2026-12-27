@@ -423,20 +423,20 @@ pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha
         }
         Ok(Found::Failed(code)) => {
             p.put_card(card.clone());
-            let tied = runs::ran_there("\n\nThey", tied, ".");
+            let tied = runs::ran_there(&card, "\n\nThey", tied, ".");
             let failed = super::fixes::failed_text(&run, code);
             super::fixes::send_back(p, card, &format!("Fix what fails the checks\n\n{failed}{tied}"));
         }
         Ok(Found::Findings(n)) => {
             p.put_card(card.clone());
-            let tied = runs::ran_there("\n\nThey", tied, ".");
+            let tied = runs::ran_there(&card, "\n\nThey", tied, ".");
             let found = super::fixes::findings_text(&run);
             super::fixes::send_back(p, card, &format!("Fix the checks' findings below ({n})\n\n{found}{tied}"));
         }
         Err(why) => {
             card.gates.checks_waiting = Some(run.head.clone());
+            let tied = runs::ran_there(&card, ". They", tied, "");
             p.put_card(card);
-            let tied = runs::ran_there(". They", tied, "");
             let at = run.head.short();
             let text = format!("the checks on {at} can't be trusted: {why}; /resume runs them again{tied}");
             asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));

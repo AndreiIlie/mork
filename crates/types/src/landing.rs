@@ -116,4 +116,7 @@ pub struct Candidate {
     /// waiting on an open review round (fac-998).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub install_failed: bool,
+    /// The ID that the project's image had when a container review's candidate was made: a pass is remembered under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }

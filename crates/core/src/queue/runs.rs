@@ -15,8 +15,8 @@ use super::candidates::{current, stale};
 use super::members::{hold, say};
 use super::run_faults::{infra, unchanged};
 use super::train::maintain;
-use crate::container::{clones, runs as contained};
-use crate::decide::{Ctx, Intent};
+use crate::container::{clones, runs as contained, verify};
+use crate::decide::Ctx;
 use crate::lifecycle::check_pass::{earned, stands};
 use crate::lifecycle::gates::{Found, has_checks, verdict};
 use crate::post::Poster;
@@ -65,12 +65,12 @@ pub(super) fn checks_stand(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>
     k.commit.as_ref().is_some_and(|commit| stands(p, c, pass, commit, ctx))
 }
 
-// Its checks passed with something else than what they would run with now: they run again, on the host in a clone made
-// anew, since the last run's output may still be in the old one.
+// Its checks passed with something else than what they would run with now: they run again, but for a builder's in a clone
+// made anew, since the last run's output may still be in the old one.
 fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: Sha, ctx: Ctx<'_>) {
     let k = Candidate { checked: false, pass: None, ..k };
     let Some(commit) = k.commit.clone() else { return };
-    if clones::owns(&c) {
+    if clones::by_builder(&c) {
         return start(p, c, k, on, true, None, ctx);
     }
     let (card, clone) = (c.id.clone(), k.clone);
@@ -79,7 +79,7 @@ fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: Sha, ctx: Ctx<'_>)
     let again = super::members::fresh_train_retry(p, &mut c, &run);
     p.put_card(c);
     if let Some(purpose) = again {
-        p.intent(Intent::StartJob { purpose });
+        super::leases::start_job(p, purpose, ctx);
     }
 }
 
@@ -240,7 +240,7 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
         }
         suite_result(p, &c, &k, run, test, true);
         if let Some(tied) = contained::suite_tied(run, test) {
-            let text = format!("The suite passed in the builder's container: {tied}.");
+            let text = format!("The suite passed in {}: {tied}.", contained::place(&c));
             say(p, &c.id, "the suite passed", &text);
         }
     }
@@ -268,37 +268,40 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     let Some(mut c) = in_container(p, c, &k, purpose, &run, checks.as_ref(), ctx) else { return };
     let checks_tied = run.checks.as_ref().and_then(|r| contained::checks_tied(&c, r));
     if let Some(Err(why)) = &checks {
-        let tied = contained::ran_there(". They", checks_tied, "");
+        let tied = contained::ran_there(&c, ". They", checks_tied, "");
         let words = format!("the checks on {} can't be trusted: {why}{tied}", commit.short());
-        let again = plain_again(p, &mut c, purpose, &run);
+        let again = anew(p, &mut c, purpose, &run);
         return hold(p, c, again, AskKind::Checks, &words);
     }
-    if !clones::owns(&c)
+    if !clones::by_builder(&c)
         && let Err(why) = unchanged(&run, &commit, &tree)
     {
-        let again = plain_again(p, &mut c, purpose, &run);
-        return hold(p, c, again, AskKind::Error, &format!("its run's result is discarded: {why}"));
+        contained::suite_uncounted(p, &c, purpose, &run, "void");
+        let tied = contained::ran_there(&c, ". It", contained::run_tied(purpose, &run), "");
+        let again = anew(p, &mut c, purpose, &run);
+        return hold(p, c, again, AskKind::Error, &format!("its run's result is discarded: {why}{tied}"));
     }
     let report = run.checks.as_ref().and_then(|r| r.report.as_ref());
     let mut failures = Vec::new();
     if let (Some(Ok(Found::Failed(code))), Some(checks)) = (&checks, &run.checks) {
-        let tied = contained::ran_there("\n\nThey", checks_tied, ".");
+        let tied = contained::ran_there(&c, "\n\nThey", checks_tied, ".");
         failures.push(format!("{}{tied}", crate::lifecycle::fixes::failed_text(checks, *code)));
     } else if let (Some(Ok(Found::Findings(n))), Some(report)) = (&checks, report) {
         // The round selects its bar when asked, so keep the entry's complete report until then.
-        let tied = contained::ran_there("\n\nThey", checks_tied, ".");
+        let tied = contained::ran_there(&c, "\n\nThey", checks_tied, ".");
         let found = format!("The checks found {n}:\n{report}{tied}");
         failures.push(if gate::entry(&c) { report.to_string() } else { found });
     }
     if let Some(words) = infra(c.project.as_str(), &run, ctx) {
         contained::suite_uncounted(p, &c, purpose, &run, "untrusted");
-        let tied = contained::ran_there(". It", contained::run_tied(purpose, &run), "");
-        return hold(p, c, purpose.clone(), AskKind::Error, &format!("{words}{tied}"));
+        let tied = contained::ran_there(&c, ". It", contained::run_tied(purpose, &run), "");
+        let again = anew(p, &mut c, purpose, &run);
+        return hold(p, c, again, AskKind::Error, &format!("{words}{tied}"));
     }
     if let Some(words) = failed_install(p, &mut c, &k, &run) {
         k.install_failed = true;
         failures.push(words);
-    } else if clones::owns(&c) {
+    } else if clones::by_builder(&c) {
         // It installed there first, so an install that failed on its own before is answered.
         crate::decide::jobs::answered(p, &Purpose::Install { card: c.id.clone(), cloned: None });
     }
@@ -308,15 +311,16 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     maintain(p, project.as_str(), ctx);
 }
 
-// What `/resume` runs after a held run of a plain command, whose leftovers would make the next one's clone unclean.
-fn plain_again(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose, run: &FinalRun) -> Purpose {
+// What `/resume` runs after a held run: in a clone made anew once a plain command left its output there, and always in a
+// new verification container.
+fn anew(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose, run: &FinalRun) -> Purpose {
     let plain = !clones::owns(c) && run.checks.as_ref().is_some_and(CheckRun::is_plain);
-    let again = if plain { super::members::fresh_train_retry(p, c, purpose) } else { None };
+    let again = if plain || verify::serves(c) { super::members::fresh_train_retry(p, c, purpose) } else { None };
     again.unwrap_or_else(|| purpose.clone())
 }
 
 // A container card's run: its checks are recorded, and a void one sends the card back, which leaves nothing to weigh:
-// only its builder can clean its clone. A host card's is weighed as it is.
+// only its builder can clean its clone. A host card's, or a standalone review's, is weighed as it is.
 fn in_container(
     p: &mut Poster<'_>,
     mut c: Card,
@@ -326,14 +330,12 @@ fn in_container(
     found: Option<&Result<Found, String>>,
     ctx: Ctx<'_>,
 ) -> Option<Card> {
-    if !clones::owns(&c) {
-        return Some(c);
-    }
     // After an install that failed nothing else ran, and its own words say what it left.
-    let void = contained::void(&run.before, &run.after, &run.head).filter(|_| run.install.is_none());
+    let weighed = clones::by_builder(&c) && run.install.is_none();
+    let void = contained::void(&run.before, &run.after, &run.head).filter(|_| weighed);
     if let (Some(checks), Some(found)) = (&run.checks, found) {
         contained::checked(p, &c, checks, found);
-        if *found == Ok(Found::Passed) && void.is_none() {
+        if clones::by_builder(&c) && *found == Ok(Found::Passed) && void.is_none() {
             crate::lifecycle::gates::keep_pass(&mut c, checks, &k.on);
         }
     }
@@ -364,7 +366,7 @@ fn record_suite_failure(
     let mut tied = String::new();
     if let Purpose::TrainRun { test: Some(test), .. } = purpose {
         suite_result(p, c, k, run, test, false);
-        tied = contained::ran_there("\n\nIt", contained::suite_tied(run, test), ".");
+        tied = contained::ran_there(c, "\n\nIt", contained::suite_tied(run, test), ".");
     }
     k.failing = run.failing.clone().unwrap_or_default();
     Some(format!("The suite failed (exit {code}):\n{}{tied}", run.output))

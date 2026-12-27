@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use mork_core::container::clones::{self, Work as Place};
+use mork_core::container::verify;
 use mork_core::decide::{Event, JobEnd};
 use mork_types::checks::Checks;
 use mork_types::job::{InContainer, JobKind, WallMode};
@@ -231,6 +232,9 @@ impl Worktree {
             Purpose::SeatClone { at, round: Some(n), .. } => {
                 Work::Clone(self.round_clone(&mut from, at, *n, within.stands.is_some())?)
             }
+            Purpose::SeatClone { agent, at, .. } if *agent == verify::key(&self.card.id) => {
+                Work::Clone(self.candidate_clone(&mut from, at)?)
+            }
             Purpose::SeatClone { agent, at, .. } => self.seat_clone(&mut from, within, agent, at)?,
             Purpose::Opening { .. } => {
                 Work::Read(Reading { past: None, fork_in: None, base_in: None, local_base: None })
@@ -256,7 +260,8 @@ impl Worktree {
             Purpose::Check { head, fork, .. } => Work::Run(self.run_order(head, Some(fork), None, None)?),
             Purpose::TrainRun { commit, on, checks, test, .. } => {
                 let base = checks.then_some(on);
-                Work::Run(self.run_order(commit, base, self.project.install.clone(), test.clone())?)
+                let order = self.run_order(commit, base, self.project.install.clone(), test.clone())?;
+                if verify::serves(&self.card) { Work::Verify(order) } else { Work::Run(order) }
             }
             _ => return Err("nothing of a container card runs on the host".into()),
         };
@@ -280,7 +285,7 @@ impl Worktree {
     ) -> Result<RunOrder, String> {
         let checks = base.map(|base| {
             let k = self.project.active_checks().ok_or("the project has no checks any more")?;
-            Ok::<_, String>(FinalChecks::of(k, base.as_str(), false))
+            Ok::<_, String>(FinalChecks::of(k, base.as_str(), verify::serves(&self.card)))
         });
         let (expect, checks) = (expect.to_string(), checks.transpose()?);
         Ok(RunOrder::Final { expect, install, checks, test, cargo: None, restore: None })
@@ -300,6 +305,17 @@ impl Worktree {
         // Only the builder stands on the branch: no other seat's commits are the card's.
         let own = (*agent == clones::builder(&self.card.id)).then_some(branch);
         self.fresh(from, at, own).map(Work::Clone)
+    }
+
+    // A candidate's clone in its verification container, on the branch and with the refs that its clone on the host has.
+    fn candidate_clone(&self, from: &mut Bundles<'_>, at: &Sha) -> Result<Fresh, String> {
+        let k = mork_core::queue::order::candidate(&self.card).ok_or("its candidate was given up")?;
+        let branch = self.card.branch.clone().ok_or("the card has no branch")?;
+        let start = from.add("start", at, format!("refs/remotes/origin/{branch}"))?;
+        let mut held = Beside::default();
+        from.beside(&mut held, at, ("base", &k.on), format!("refs/remotes/origin/{}", self.project.base))?;
+        let (author, round) = (self.author.clone(), Some(held));
+        Ok(Fresh { start, branch: Some(branch), base: None, local_base: None, author, round })
     }
 
     fn own_local_base(&self) -> Option<String> {

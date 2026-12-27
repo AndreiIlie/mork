@@ -6,10 +6,10 @@ use mork_types::action::ActionWhat;
 use mork_types::ask::{AskKind, Color};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::Recorded;
-use mork_types::state::{Agent, AgentStatus, Job, Settlement};
+use mork_types::state::{Agent, AgentStatus, Settlement};
 use serde_json::{Value, json};
 
-use super::{clones, of_seat, put, rounds};
+use super::{clones, of_seat, put, rounds, verify};
 use crate::decide::Ctx;
 use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
@@ -25,6 +25,9 @@ fn lives_for(p: &Poster<'_>, a: &Agent, c: &Container) -> bool {
 }
 
 pub(super) fn on_failed(p: &mut Poster<'_>, c: &Container, words: &str, gone: bool) {
+    if let Some(tag) = c.candidate {
+        return verify::held(p, &c.card, tag, words);
+    }
     clones::unrun(p, c, words);
     let Some(a) = p.agent(&c.agent) else { return };
     // A turn lost in it raises its own ask, and its end handles a gone container.
@@ -126,20 +129,25 @@ pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent, ctx: Ctx<'_>) {
 }
 
 fn in_use(state: &State, c: &Container) -> bool {
-    let within = |j: &Job| j.spec.container.as_ref().is_some_and(|x| x.name == c.name);
-    state.jobs.values().any(|j| j.settled.is_none() && (j.owner == c.agent || within(j)))
+    clones::busy(state, c) || state.jobs.values().any(|j| j.settled.is_none() && j.owner == c.agent)
 }
 
 // Whether its seat may still have a turn in it, or waits for `resume` to replace it.
 fn needed(p: &Poster<'_>, c: &Container) -> bool {
-    if in_use(p.state, c) || clones::working(p.state, &c.agent) {
+    if in_use(p.state, c) {
+        return true;
+    }
+    if let Some(tag) = c.candidate {
+        return verify::needed(p, c, tag);
+    }
+    if clones::working(p.state, &c.agent) {
         return true;
     }
     let Some(a) = p.agent(&c.agent) else { return false };
     p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()))
 }
 
-/// Retires each container whose seat has ended, or whose run has, its closing turn over.
+/// Retires each container whose seat has ended, or whose run has, its closing turn over, or whose candidate's runs have.
 pub(crate) fn retire(p: &mut Poster<'_>) {
     let done: Vec<Container> =
         p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
