@@ -82,6 +82,7 @@ pub use pins::{
 };
 pub(crate) use prune::prune;
 pub use shortcut::{check_shortcut, ensure_shortcut, link_path};
+pub use spoken::check_startup_minis;
 
 pub const MANIFEST_FORMAT: u32 = 1;
 

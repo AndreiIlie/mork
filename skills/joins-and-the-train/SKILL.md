@@ -18,11 +18,11 @@ Our card's new head takes it out, and passing its checks puts it back.
 The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
-The suite is skipped when the project has no suite configured or the same tree already passed it under the same command.
+The suite is skipped when the project has no suite configured or the same tree already passed it under the same command (and the same container image for container cards and reviews).
 Both results come back together once the round and any suite ended: a failed round never stops the suite, nor returns the card before it ends.
 
 **A candidate** is made and run in a disposable clone from the mirror's commits: the card's branch never sees it, and its agents may work on (a new head takes the card out).
-Its clone carries `origin/<base>` (plus `origin/<dest>` when a PR targets another branch, and the local base branch except on review cards or when the branch shares its name) at the candidate's base commit with no Git remote set, so project checks can run `git merge-base HEAD origin/<base>`.
+Its host clone carries `origin/<base>` (plus `origin/<dest>` when a PR targets another branch, and the local base branch except on review cards or when the branch shares its name) at the candidate's base commit with no Git remote set, so project checks can run `git merge-base HEAD origin/<base>`.
 Its run is the project's install and its steps, the commit and its tracked files read before and after, a change discarding the run.
 Untracked files left by a plain checks command on a host candidate are removed before any suite starts, and a held plain run or stale-pass recheck remakes its clone.
 
@@ -31,8 +31,8 @@ A commit that moved, or a path that isn't clean, new files included, voids the r
 Its review's seats run in containers too, each with a clone of its own at that commit, and a finding goes from one to another, and to the builder, as a folder.
 A moved base is never merged into it by the engine, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
 
-**A standalone branch or PR review whose seats run in containers** has its candidate checked and tested in a verification container instead: made for that candidate alone, with a clone at its commit and no seat in it, and gone once the checks and any suite are over.
-Its results name the commit, the image and the command.
+**A standalone branch or PR review whose seats run in containers** has its candidate checked and tested in a verification container instead: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
+Its results name the commit, the image and the command, and a remembered suite pass counts only for the same tree, command and image.
 A run that moved the commit or changed a tracked file, or a container that was lost, holds the review behind a red ask, and `resume` runs it again in a new one.
 
 **The merge queue.**

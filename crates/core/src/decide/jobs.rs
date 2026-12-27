@@ -249,7 +249,7 @@ fn finished(
 // The review's one clone on the host, or that of a seat in its container for its round.
 fn review_cloned(
     p: &mut Poster<'_>,
-    card: Card,
+    mut card: Card,
     at: &mork_types::Sha,
     v: &Value,
     seat: Option<(&mork_types::AgentKey, u32)>,
@@ -258,6 +258,10 @@ fn review_cloned(
     let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_default();
     let threads = serde_json::from_value(v["threads"].clone()).unwrap_or_default();
     let rebased = serde_json::from_value(v["rebased"].clone()).ok();
+    let imported: Vec<(u32, String)> = serde_json::from_value(v["imported"].clone()).unwrap_or_default();
+    if crate::reviews::registry::import_host(&mut card, &imported) {
+        p.put_card(card.clone());
+    }
     let cloned = Cloned { at: at.clone(), resolved, threads, rebased };
     match seat {
         Some(seat) => rounds::made(p, card, seat, &cloned, ctx),

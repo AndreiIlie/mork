@@ -15,7 +15,7 @@ use crate::messages::asks::{self, Raise};
 use crate::messages::places::card_of;
 use crate::post::Poster;
 use crate::state::{Change, State};
-use mork_types::card::{Mode, Stage};
+use mork_types::card::{Card, Mode, Stage};
 
 fn waits(a: &Agent) -> bool {
     a.owed.is_some() && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut)
@@ -130,15 +130,14 @@ pub(crate) fn started(p: &mut Poster<'_>) {
     }
 }
 
-/// Whether a completed standalone PR review keeps this seat container stopped while its PR stays open.
-pub(super) fn parkable(state: &State, c: &Container) -> bool {
+fn is_parkable(card: Option<&Card>, agent: Option<&Agent>, c: &Container) -> bool {
     if c.candidate.is_some() || c.id.is_none() || !matches!(c.phase, Phase::Live | Phase::Stopping | Phase::Stopped) {
         return false;
     }
-    if !state.agents.get(&c.agent).is_some_and(|a| a.retiring.is_none()) {
+    if !agent.is_some_and(|a| a.retiring.is_none()) {
         return false;
     }
-    state.cards.get(&c.card).is_some_and(|k| {
+    card.is_some_and(|k| {
         k.run == c.run
             && k.stage == Stage::Done
             && k.mode == Mode::Review
@@ -146,6 +145,11 @@ pub(super) fn parkable(state: &State, c: &Container) -> bool {
             && crate::reviews::gate::subject_of(k).is_none()
             && k.review.as_deref().is_some_and(|r| r.finished.is_some() && !r.pr_closed)
     })
+}
+
+/// Whether a completed standalone PR review keeps this seat container stopped while its PR stays open.
+pub(super) fn parkable(state: &State, c: &Container) -> bool {
+    is_parkable(state.cards.get(&c.card), state.agents.get(&c.agent), c)
 }
 
 /// Whether an incompatible upgrade may discard this container instead of refusing: only a stopped seat container of a
@@ -170,7 +174,7 @@ pub(crate) fn carry(p: &mut Poster<'_>, card: &CardId, old_run: u32, new_run: u3
                 && c.run == old_run
                 && c.candidate.is_none()
                 && matches!(c.phase, Phase::Live | Phase::Stopping | Phase::Stopped)
-                && p.agent(&c.agent).is_some_and(|a| crate::agents::closing::kept(&a))
+                && p.remaining_agent(&c.agent).is_some_and(|a| crate::agents::closing::kept(&a))
         })
         .cloned()
         .collect();
@@ -211,7 +215,7 @@ fn needed(p: &Poster<'_>, c: &Container) -> bool {
     if clones::working(p.state, &c.agent) {
         return true;
     }
-    let Some(a) = p.agent(&c.agent) else { return false };
+    let Some(a) = p.remaining_agent(&c.agent) else { return false };
     p.card(&c.card).is_some_and(|k| k.run == c.run && (k.stage.is_live() || a.retiring.is_some()))
 }
 
@@ -220,7 +224,7 @@ pub(crate) fn retire(p: &mut Poster<'_>) {
     let idle: Vec<Container> =
         p.state.containers.values().filter(|c| c.phase != Phase::Retiring && !needed(p, c)).cloned().collect();
     for c in idle {
-        if parkable(p.state, &c) {
+        if is_parkable(p.card_ref(c.card.as_str()), p.remaining_agent(&c.agent).as_ref(), &c) {
             if c.phase == Phase::Live {
                 put(p, Container { phase: Phase::Stopping, up: false, ..c });
             }

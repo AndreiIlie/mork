@@ -29,7 +29,7 @@ One script runs it on a host you can throw away, in one of five ways: a report c
   For the report runs, use `docker pull node:24-trixie-slim`.
   Without CLIs and system certificates this base alone is [no image for live agents](#an-image-for-live-agents).
   The builder's run, the branch review's and the PR review's need Git too, so use `docker pull node:24-trixie`.
-  The builder's also runs that image's Node on the host, which needs `libstdc++6` there.
+  The builder's and the PR review's runs also run that image's Node on the host, which needs `libstdc++6` there.
   For both demos and live agents, use glibc 2.39 or newer to avoid a loader warning on Mork builds with a weak dependency on `GLIBC_2.39`.
   Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
@@ -174,6 +174,54 @@ The host runs nothing but the Git jobs that make the candidates.
 Because Mork fixes its GitHub addresses in the code so a setting can never send a real token elsewhere, this run uses three binaries built from a temporary patched copy of the source that reads `DEMO_GITHUB_API` and `DEMO_GITHUB_GIT_DIR` in `crates/engine/src/github/client.rs`, `threads.rs` and `token.rs` (plus `PROTOCOL = 6` in `crates/types/src/mini.rs` for the incompatible-protocol third build):
 
 ```sh
+mkdir -p target/demo
+src="$(mktemp -d)"
+git archive HEAD | tar -x -C "$src"
+python3 - "$src" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+p = root / "crates/engine/src/github/client.rs"
+p.write_text(
+    p.read_text()
+    .replace(
+        'pub(super) const API: &str = "https://api.github.com/";',
+        'pub(super) fn api() -> String { std::env::var("DEMO_GITHUB_API").unwrap_or_else(|_| "https://api.github.com/".to_owned()) }',
+    )
+    .replace('format!("{API}repos/{}/{}{path}", self.owner, self.repo)', 'format!("{}repos/{}/{}{path}", api(), self.owner, self.repo)')
+    .replace('if !url.starts_with(API) {', 'if !url.starts_with(&api()) {')
+    .replace('format!("{API}user")', 'format!("{}user", api())')
+)
+p = root / "crates/engine/src/github/threads.rs"
+p.write_text(
+    p.read_text()
+    .replace("client::{API, failed},", "client::{api, failed},")
+    .replace('format!("{API}graphql")', 'format!("{}graphql", api())')
+)
+p = root / "crates/engine/src/github/token.rs"
+p.write_text(
+    p.read_text()
+    .replace(
+        'Ok((format!("https://github.com/{owner}/{repo}.git"), crate::git::token_env(&git_header(&token))))',
+        'if let Ok(dir) = std::env::var("DEMO_GITHUB_GIT_DIR") { return Ok((format!("{dir}/{owner}/{repo}.git"), Vec::new())); }\n    Ok((format!("https://github.com/{owner}/{repo}.git"), crate::git::token_env(&git_header(&token))))',
+    )
+)
+PY
+MORK_BUILD_COMMIT="$(git rev-parse HEAD)" CARGO_TARGET_DIR="$PWD/target/demo-pr-target" \
+  cargo build --release --manifest-path "$src/Cargo.toml" -p mork-app
+cp target/demo-pr-target/release/mork target/demo/mork-pr
+MORK_BUILD_COMMIT=15b1fb4358c61595c31e55878cd4f280716bf450 CARGO_TARGET_DIR="$PWD/target/demo-pr-target" \
+  cargo build --release --manifest-path "$src/Cargo.toml" -p mork-app
+cp target/demo-pr-target/release/mork target/demo/mork-pr-other
+python3 - "$src/crates/types/src/mini.rs" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_text(p.read_text().replace("pub const PROTOCOL: u32 = 5;", "pub const PROTOCOL: u32 = 6;", 1))
+PY
+MORK_BUILD_COMMIT=f5b21f97ef7f4e43a080ba4deed5d9aad1af48e8 CARGO_TARGET_DIR="$PWD/target/demo-pr-target" \
+  cargo build --release --manifest-path "$src/Cargo.toml" -p mork-app
+cp target/demo-pr-target/release/mork target/demo/mork-pr-incompat
+rm -rf "$src"
+
 DEMO_PR=1 MORK_BIN=target/demo/mork-pr \
   OTHER_MORK_BIN=target/demo/mork-pr-other \
   INCOMPAT_MORK_BIN=target/demo/mork-pr-incompat \
@@ -188,9 +236,9 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 - Automatic base PR review with a moved base merged in: isolated verification container (no agent, no login, `mork ctl` refused, no host checkout mount), parallel suite and round, verification container removed while the round stays open, clean inline comments and a failed-suite comment posted.
 - Stopped seat containers: after posting, the foreman and both reviewers stop in Docker with no login and no Mini-Mork while findings stay on the host.
 - Colleague thread replies, retry and selective restart: a new commit reads colleague replies on the host before round 2, a tracked-file mutation holds the verification run behind a red ask and `resume` runs in a new container, the foreman and `reviewer-1` restart in their same container IDs while `reviewer-2` stays stopped, `reviewer-1` runs its kept script and resolves thread #1, `reviewer-2` restarts and drops #2, and a clean round posts `No findings.` and stops all three containers again.
-- Compatible reload, `rereview` and external removal: reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs; `rereview` reopens an ended host PR review of a hosted full card in containers while the full card stays on the host; deleting `reviewer-1`'s stopped container with `docker rm -f` recreates it cleanly with a fresh session and finding #3 on the next commit without a red ask.
+- Compatible reload, `rereview` and external removal: reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs; `rereview` reopens an ended host PR review of a hosted full card in containers while the full card stays on the host, imports the open host finding and its proof script under `#1` so it can be re-raised and copied into the host builder's clone under `.git/mork/findings/existing/1/`, then resolves `#1` on a follow-up `rereview`; deleting `reviewer-1`'s stopped container with `docker rm -f` recreates it cleanly with a fresh session, its original task and finding #3 on the next commit without a red ask.
 - Plain manual `review`, `reword` and `answer`: an untagged non-base PR starts on `review`, a finding hitting `[internals] words` is returned once, refused on post and posted cleanly after `mork ctl reword`, and a second manual `review` restarts its stopped container, reads a colleague reply and answers it with `mork ctl answer`.
-- Tagged non-base PR (`origin/release`) and the upgrade exception: `pin` and `reload` to `INCOMPAT_MORK_BIN` are refused while a PR review is live, succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-6 containers preserving finding #3 and its script on the next commit.
+- Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-6 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
 - Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with only Git candidate jobs run on the host for container reviews.
 
 ## The run with the real CLIs
@@ -806,6 +854,6 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - A Mork that restarts after Codex's access was refused, while its first usage read gets no answer: it finds a refusal it has forgotten by that read, for which a Codex turn in a container waits 20 seconds at most, and without an answer that turn is refused once more.
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
-- Look-backs and reviews of pull requests, which such a project refuses.
+- Look-backs, which such a project refuses.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
 - A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.

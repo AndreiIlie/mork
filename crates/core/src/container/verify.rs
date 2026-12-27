@@ -1,10 +1,10 @@
 //! The container that verifies a standalone review's candidate: made for that candidate alone, with a clone at its commit
 //! and no seat, login or turn. It goes once the candidate's checks and suite are over, whatever became of them.
 
-use mork_types::card::{Candidate, Card};
+use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::Config;
 use mork_types::container::{Container, Phase};
-use mork_types::work::Purpose;
+use mork_types::work::{FinalRun, Purpose};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
 
@@ -163,6 +163,35 @@ pub(super) fn needed(p: &Poster<'_>, c: &Container, tag: i64) -> bool {
     let runs = |w: &Purpose| runs_on(w, &c.card, tag);
     let live = p.card(&c.card).filter(|k| k.run == c.run && k.stage.is_live());
     live.is_some_and(|k| k.gates.slot_wait.as_ref().is_some_and(runs) || pending(p, runs))
+}
+
+/// Keeps a candidate's image ID aligned with the verification container that ran it; if its suite ran in another image
+/// than its checks, earlier check failure output from the previous image no longer stands.
+pub(crate) fn image_ran(c: &mut Card, k: &mut Candidate, purpose: &Purpose, run: &FinalRun) {
+    let Some(image) = run.image.as_ref().filter(|_| serves(c)) else { return };
+    if matches!(purpose, Purpose::TrainRun { test: Some(_), .. }) && k.image.as_ref() != Some(image) {
+        c.checks_output = None;
+    }
+    k.image = Some(image.clone());
+    if let Some(Landing::Test(stored) | Landing::Review(stored)) = c.landing.as_mut() {
+        stored.image = Some(image.clone());
+    }
+}
+
+/// Whether an entry that would otherwise finish clean still needs its checks checked against the current image or config.
+pub(crate) fn needs_recheck(c: &Card, k: &Candidate) -> bool {
+    c.checks_output.is_none()
+        && c.review.as_ref().is_some_and(|r| r.covers(&k.contents) && r.open_findings().next().is_none())
+}
+
+/// Records an entry's failed checks for its review round, clearing prior approvals on the candidate's files so a
+/// recheck that now fails opens a new round to weigh the check output.
+pub(crate) fn checks_failed(p: &mut Poster<'_>, c: &mut Card, k: &Candidate, output: String) {
+    c.checks_output = Some(output);
+    if let Some(r) = c.review.as_deref_mut() {
+        r.approved.retain(|path, _| !k.contents.contains_key(path));
+    }
+    p.put_card(c.clone());
 }
 
 /// Why no review can start in a container project: what it needs would come from the host.

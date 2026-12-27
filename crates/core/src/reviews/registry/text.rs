@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use mork_types::card::Card;
 use mork_types::reply::Finding;
-use mork_types::review::Review;
 use mork_types::review::registry::Entry;
+use mork_types::review::{Proofs, Raised, Review};
 use mork_types::state::Agent;
 
 use super::{FOREMAN, shows, writer};
@@ -20,6 +20,49 @@ pub const ACCEPT: &str = "Your `review-fail` names the findings it accepts in `a
 
 /// What the builder is told of the folders of the findings it fixes.
 pub const TO_FIX: &str = "Each finding's folder, as its reviewer has it too, is in your clone from this turn on: `.git/mork/findings/existing/<n>/`, <n> its number. Its `finding.md` holds the text above. Where it has an `index.sh`, read that first, as it is another seat's program and would run as you, then run it from your clone's root against your fix, `sh .git/mork/findings/existing/<n>/index.sh`: it was written to fail on the bug and pass once fixed. A finding without one ends its proof with the behaviour or fact that your fix must establish. Mork puts these folders back as they were before each turn: keep work of your own elsewhere.";
+
+/// What a host builder is told when a container PR review's open finding folders were copied into its host clone.
+pub(crate) fn copied_to_host(status: &Proofs) -> String {
+    let to = format!("{}/{}/", super::FOLDER, super::EXISTING);
+    match status {
+        Proofs::Copied { files } => format!(
+            "Its open findings' folders, {files} file(s), were copied into your clone under `{to}<n>/`, where `<n>` is each finding's number. Read each `finding.md` and run its `index.sh` (if present) from your clone's root against your fix: it was written to fail on the bug and pass once fixed."
+        ),
+        Proofs::Empty => format!("Its open findings had no folders to copy into `{to}`."),
+        Proofs::Failed { why } => format!(
+            "Copying its open findings' folders to `{to}` failed: {why}. Some folders may be missing or partly copied."
+        ),
+        Proofs::Pending { .. } => format!("No copy of its open findings' folders to `{to}` is recorded."),
+    }
+}
+
+/// Formats an open host finding as `finding.md` text and its matching `Finding`, bounded to `FINDING_MOST`.
+pub fn host_finding(x: &Raised) -> (String, Finding) {
+    let one = |s: &str| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    let bound = |s: String, max: usize| {
+        if s.len() <= max {
+            return s;
+        }
+        let mut end = max;
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s[..end].trim_end().to_owned()
+    };
+    let file = bound(one(&x.file), 4096);
+    let file = if file.is_empty() { "?".to_owned() } else { file };
+    let line = i64::from(u32::try_from(x.line).unwrap_or(1).max(1));
+    let summary = bound(one(&x.summary), 16384);
+    let summary = if summary.is_empty() { "Open finding".to_owned() } else { summary };
+    let head = format!("file: {file}\nline: {line}\nsummary: {summary}\n\n");
+    let raw = x.proof.trim();
+    let raw = if raw.is_empty() { summary.as_str() } else { raw };
+    let room = super::FINDING_MOST.saturating_sub(head.len() + 1);
+    let proof = bound(raw.to_owned(), room);
+    let proof = if proof.is_empty() { summary.clone() } else { proof };
+    let text = format!("{head}{proof}\n");
+    (text, Finding { file, line, summary, proof })
+}
 
 /// Reads a finding's `finding.md`: three labelled lines, then its proof. An error names everything it lacks.
 pub fn finding(text: &str) -> Result<Finding, String> {

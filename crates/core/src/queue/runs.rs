@@ -67,7 +67,8 @@ pub(super) fn checks_stand(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>
 
 // Its checks passed with something else than what they would run with now: they run again, but for a builder's in a clone
 // made anew, since the last run's output may still be in the old one.
-fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: Sha, ctx: Ctx<'_>) {
+fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
+    let on = k.on.clone();
     let k = Candidate { checked: false, pass: None, ..k };
     let Some(commit) = k.commit.clone() else { return };
     if clones::by_builder(&c) {
@@ -249,9 +250,7 @@ pub(crate) fn suite_passed(p: &mut Poster<'_>, c: Card, k: Candidate, purpose: &
 
 fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, run: &FinalRun, test: &str, passed: bool) {
     let mut data = serde_json::json!({"passed": passed, "head": c.head, "commit": k.commit});
-    if let Some(image) = &run.image {
-        (data["image"], data["command"]) = (image.as_str().into(), test.into());
-    }
+    contained::tie_data(&mut data, run, Some(test));
     p.journal("suite.result", Some(c.id.as_str()), data);
 }
 
@@ -376,12 +375,13 @@ fn record_suite_failure(
 fn dispatch_run(
     p: &mut Poster<'_>,
     mut c: Card,
-    k: Candidate,
+    mut k: Candidate,
     purpose: &Purpose,
     run: &FinalRun,
     failures: Vec<String>,
     ctx: Ctx<'_>,
 ) {
+    verify::image_ran(&mut c, &mut k, purpose, run);
     let flags = test_changes(run.checks.as_ref().and_then(|r| r.report.as_ref()));
     let commit = k.commit.as_ref().map_or("?", Sha::as_str);
     let what = if k.queue { "The merge queue's run of its candidate" } else { "The run of its candidate" };
@@ -393,13 +393,13 @@ fn dispatch_run(
             if checks_stand(p, &c, &k, ctx) {
                 checked(p, c, k, on, flags, ctx);
             } else {
-                recheck(p, c, k, on.clone(), ctx);
+                recheck(p, c, k, ctx);
             }
         }
         // An entry's checks found something: its round weighs what they say, or the operator's approval (fac-356).
         // A failed install never ran checks, so it fails verification instead of entering `checked()` (fac-998).
         (false, Purpose::TrainRun { on, test: None, .. }) if !k.checked && !k.install_failed && gate::entry(&c) => {
-            c.checks_output = Some(failures.join("\n\n"));
+            verify::checks_failed(p, &mut c, &k, failures.join("\n\n"));
             checked(p, c, k, on, flags, ctx);
         }
         (true, _) => suite_passed(p, c, k, purpose, run, ctx),
@@ -412,12 +412,14 @@ fn dispatch_run(
 fn failed_install(p: &mut Poster<'_>, c: &mut Card, k: &Candidate, run: &FinalRun) -> Option<String> {
     let install = run.install.as_ref()?;
     let code = install.exit.filter(|e| *e != 0 || install.changed.is_some())?;
-    // Its log's copies, for each delivery of its news to name.
     c.news = (!run.logs.is_empty()).then(|| SuiteNews { logs: run.logs.clone() });
-    let data = serde_json::json!({"head": c.head, "commit": k.commit, "exit": code});
+    let mut data = serde_json::json!({"head": c.head, "commit": k.commit, "exit": code});
+    contained::tie_data(&mut data, run, install.command.as_deref());
     p.journal("install.failed", Some(c.id.as_str()), data);
     let changed = install.changed.as_ref().map(|what| format!("; {what}")).unwrap_or_default();
-    Some(format!("The install failed (exit {code}{changed}):\n{}", install.output))
+    let tied = install.command.as_deref().and_then(|cmd| contained::suite_tied(run, cmd));
+    let tied = contained::ran_there(c, "\n\nIt", tied, ".");
+    Some(format!("The install failed (exit {code}{changed}):\n{}{tied}", install.output))
 }
 
 // Its suite ended, or none was owed: its verification completes once no round is under way (fac-375).
@@ -434,6 +436,9 @@ fn tested(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, failure: Option<Str
 // its foreman at once, all of it in one request. A round asked since decides first.
 fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
     if gate::entry(&c) {
+        if k.failure.is_none() && verify::needs_recheck(&c, &k) && !checks_stand(p, &c, &k, ctx) {
+            return recheck(p, c, k, ctx);
+        }
         let failure = k.failure.clone();
         return super::entries::finish(p, c, k, failure, ctx);
     }
@@ -451,10 +456,7 @@ fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
             held.tip = Some(k.on).or_else(|| super::order::base_on(p, c.project.as_str()));
             crate::reviews::triage::leave_for_triage(p, c, held, &reason, ctx);
         }
-        None if k.failure.is_none() && !checks_stand(p, &c, &k, ctx) => {
-            let on = k.on.clone();
-            recheck(p, c, k, on, ctx);
-        }
+        None if k.failure.is_none() && !checks_stand(p, &c, &k, ctx) => recheck(p, c, k, ctx),
         None if k.failure.is_none() => {
             let declined = gate::declined(p, &c, &k.on, &k.contents);
             if k.queue || !gate::reviewed(&c) || gate::approves(p, &c, &k.contents) || declined {

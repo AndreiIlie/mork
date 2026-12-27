@@ -94,7 +94,7 @@ fn run_result(commit: &Sha, j: &Value, checks: Option<CheckRun>) -> Result<Final
         exit: exit_of(&j["exit"]),
         output: j["output"].as_str().unwrap_or("").to_owned(),
         install: serde_json::from_value(j["install"].clone()).map_err(|e| format!("install: {e}"))?,
-        failing: None,
+        failing: serde_json::from_value::<Option<Vec<Failing>>>(j["failing"].clone()).ok().flatten(),
         logs: BTreeMap::new(),
         image: None,
     })
@@ -234,7 +234,7 @@ fn tell_failure(run: &mut FinalRun, io: &Path) -> bool {
         return false;
     }
     // Its failing tests lead, read from the whole output the tail cut them from (fac-144).
-    let failing = suite_failures(io);
+    let failing = run.failing.take().or_else(|| suite_failures(io));
     run.output = suite_log::told(&run.output, &log, failing.as_deref());
     run.failing = failing;
     true

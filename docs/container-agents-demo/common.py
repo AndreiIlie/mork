@@ -455,25 +455,25 @@ def sign_in(token, account="0"):
         "organizationUuid": "00000000-0000-4000-8000-000000000001"}})
 
 
-def install(subject, protocols=None, beside=()):
-    """Installs the other build for the repository's next commit, or as a build that speaks only `protocols`, with the
+def install(subject, protocols=None, beside=(), at="repo", bin_path=None, expected=OTHER):
+    """Installs a build for the repository's next commit, or as a build that speaks only `protocols`, with the
     programs `beside` it: Mork finds a CLI of the host's beside its own running binary first."""
-    git("commit", "-q", "--allow-empty", "-m", subject)
-    commit = git("rev-parse", "HEAD")
-    if protocols is None and commit != OTHER:
-        raise RuntimeError(f"the other build is for {OTHER}, and the repository's commit is {commit}")
-    at = f"{HOME}/builds/{commit}"
-    os.makedirs(at)
-    shutil.copy2(os.environ["OTHER_MORK_BIN"], f"{at}/mork")
+    git("commit", "-q", "--allow-empty", "-m", subject, at=at)
+    commit = git("rev-parse", "HEAD", at=at)
+    if protocols is None and commit != expected:
+        raise RuntimeError(f"the build `{subject}` is for {expected}, and the repository's commit is {commit}")
+    at_dir = f"{HOME}/builds/{commit}"
+    os.makedirs(at_dir)
+    shutil.copy2(bin_path or os.environ["OTHER_MORK_BIN"], f"{at_dir}/mork")
     for program in beside:
-        shutil.copy2(program, at)
-    code = open(f"{at}/mork", "rb").read()
-    manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=environment()))
+        shutil.copy2(program, at_dir)
+    code = open(f"{at_dir}/mork", "rb").read()
+    manifest = json.loads(subprocess.check_output([f"{at_dir}/mork", "version", "--json"], env=environment()))
     manifest |= {"format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
                  "sha256": hashlib.sha256(code).hexdigest(), "size": len(code), "subject": subject}
     if protocols is not None:
         manifest["mini_protocols"] = protocols
-    write(f"{at}/manifest.json", json.dumps(manifest))
+    write(f"{at_dir}/manifest.json", json.dumps(manifest))
     return commit
 
 

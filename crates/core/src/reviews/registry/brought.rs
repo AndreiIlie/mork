@@ -186,7 +186,7 @@ impl Brought {
     }
 
     fn number(&mut self, name: &str, hash: &str, finding: &Finding) {
-        let n = self.registry.entries.last().map_or(0, |e| e.n).max(self.raised) + 1;
+        let n = self.registry.entries.iter().map(|e| e.n).max().unwrap_or_default().max(self.raised) + 1;
         let versions = vec![self.version(hash, finding)];
         let (by, name, current) = (self.by.clone(), name.to_owned(), hash.to_owned());
         self.registry.entries.push(Entry { n, by, name, versions, current, accepted: None });

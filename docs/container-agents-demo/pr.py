@@ -8,7 +8,6 @@ INCOMPAT_COMMIT set for the incompatible-protocol build.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import hashlib
 import json
 import os
 import shutil
@@ -21,12 +20,16 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import builder
 import common
-from builder import CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, finding, holds, in_clone, results, work
+import review
+from builder import (
+    CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, SCRIPT, finding, holds, in_clone, results, there, work,
+)
 from common import (
     BIN, HOME, IMAGE, OTHER, ROOT, SEATS, TOOLS, board, check, container, ctl, did, docker, entities, git, idle,
     inside, line, log, messages, play, processes, prompts, reload, rows, run_inside, scene, sign_in, start, stuck,
     tell, turns, wait, within, write,
 )
+from review import COMMAND, candidate, gone
 
 INCOMPAT = os.environ["INCOMPAT_COMMIT"]
 TOKEN = "ghp_demo_container_pr_token"
@@ -38,16 +41,9 @@ PR1, PR2, PR3, PR4 = "pr-demo-1", "pr-demo-2", "pr-demo-3", "pr-demo-4"
 FOREMAN1, REV1, REV2 = f"{PR1}/foreman", f"{PR1}/reviewer-1", f"{PR1}/reviewer-2"
 FOREMAN2, FOREMAN3, FOREMAN4 = f"{PR2}/foreman", f"{PR3}/foreman", f"{PR4}/foreman"
 LEGACY, PR_LEGACY = "legacy-1", "pr-legacy-1"
+LEGACY_CLONE = "/work/legacy"
 
-# Fails on `one.txt != "fixed\n"` and passes once fixed, without naming forbidden words in the proof text.
-SCRIPT = '#!/bin/sh\ntest "$(cat one.txt)" = "$(cat "$(dirname "$0")/wanted")"\n'
 SCRIPT3 = '#!/bin/sh\ntest "$(cat three.txt)" = "fixed3"\n'
-COMMAND = """set -e
-%(planted)s
-echo "%(name)s $(git rev-parse HEAD)" >> "$HOME/runs"
-while ! test -e "$HOME/go-%(name)s"; do sleep 0.1; done
-%(does)s
-"""
 COMMANDS = {
     "install": "echo installed > node_modules/installed",
     "checks": 'test "$#" -eq 0',
@@ -463,52 +459,12 @@ def verify_key(cid):
     return f"{cid}/verify"
 
 
-def there(*words, seat):
-    r = run_inside(seat, "git", "-C", CLONE, *words)
-    return r.stdout.strip() if r.returncode == 0 else f"exit {r.returncode}: {r.stderr.strip()}"
-
-
-def candidate(cid):
-    vkey = verify_key(cid)
-
-    def ready():
-        made = [c for c in entities("container") if c["agent"] == vkey]
-        tag = (card(cid).get("landing") or {}).get("clone")
-        fits = lambda c: tag and c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
-        return len(made) == 1 and fits(made[0]) and made
-
-    box = wait(f"{cid}'s verification container", ready)[0]
-    return box["stands"], box
-
-
 def let(cid, *names):
-    vkey = verify_key(cid)
-    for name in names:
-        code, said = inside(vkey, "sh", "-c", f': > "$HOME/go-{name}"')
-        if code:
-            raise RuntimeError(f"{cid} {name} can't go on: {said}")
-
-
-def noted(cid):
-    code, text = inside(verify_key(cid), "sh", "-c", 'cat "$HOME/runs"')
-    return text.splitlines() if code == 0 else []
+    review.let(*names, of=cid)
 
 
 def under_way(cid, name, commit):
-    wait(f"{cid} {name} to begin", lambda: noted(cid)[-1:] == [f"{name} {commit}"])
-
-
-def gone(box, losing=True):
-    """Whether nothing is left of a container, in Docker, its network, Mork's records or its folder."""
-    left = lambda: (any(c["name"] == box["name"] for c in entities("container"))
-                    or docker("container", "inspect", box["id"], ok=False).returncode == 0
-                    or docker("network", "inspect", box["name"], ok=False).returncode == 0
-                    or os.path.exists(f"{HOME}/containers/{box['name']}"))
-    try:
-        return bool(wait(f"{box['name']} to go", lambda: not left(), patience=30, losing=losing))
-    except TimeoutError as e:
-        print(e)
-        return False
+    review.under_way(name, commit, of=cid)
 
 
 def rounds(cid):
@@ -546,10 +502,11 @@ def ask_reviewer(cid, reviewer, step, outcome, run=()):
         raise RuntimeError(f"{reviewer}'s step {step}: {wrong}")
 
 
-def ruled(cid, step, outcome, run=(), **reply):
+def ruled(cid, step, outcome, run=(), clone=CLONE, **reply):
     foreman = f"{cid}/foreman"
     idle(foreman)
-    tell(foreman, step, run=in_clone(run), outcome=outcome, hand=HAND, reply=reply)
+    cmds = in_clone(run) if clone == CLONE else [f"cd {clone} && {c}" for c in run]
+    tell(foreman, step, run=cmds, outcome=outcome, hand=HAND, reply=reply)
     wait(f"{cid} to complete", lambda: card(cid)["stage"] == "done")
 
 
@@ -597,26 +554,6 @@ def commit_push(branch, message, base=None, delete=(), at="repo", **files):
     return head
 
 
-def install_build(bin_path, commit, subject, beside=()):
-    git("commit", "-q", "--allow-empty", "-m", subject, at="mork-repo")
-    got = git("rev-parse", "HEAD", at="mork-repo")
-    if got != commit:
-        raise RuntimeError(f"build `{subject}` expected commit {commit}, got {got}")
-    at = f"{HOME}/builds/{commit}"
-    os.makedirs(at)
-    shutil.copy2(bin_path, f"{at}/mork")
-    for program in beside:
-        shutil.copy2(program, at)
-    code = open(f"{at}/mork", "rb").read()
-    manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=common.environment()))
-    manifest |= {
-        "format": 1, "commit": commit, "dirty": False, "built_ms": 1, "time_ms": 1,
-        "sha256": hashlib.sha256(code).hexdigest(), "size": len(code), "subject": subject,
-    }
-    write(f"{at}/manifest.json", json.dumps(manifest))
-    return commit
-
-
 def make_bare(name):
     bare = f"{ROOT}/github/{OWNER}/{name}.git"
     os.makedirs(bare, mode=0o700)
@@ -657,8 +594,10 @@ def prepare():
     git("add", "-A", at="mork-repo")
     git("commit", "-qm", "Start", at="mork-repo")
     beside = [f"{ROOT}/bin/claude"]
-    install_build(os.environ["OTHER_MORK_BIN"], OTHER, "The other build", beside=beside)
-    install_build(os.environ["INCOMPAT_MORK_BIN"], INCOMPAT, "An incompatible protocol build", beside=beside)
+    common.install("The other build", beside=beside, at="mork-repo",
+                   bin_path=os.environ["OTHER_MORK_BIN"], expected=OTHER)
+    common.install("An incompatible protocol build", beside=beside, at="mork-repo",
+                   bin_path=os.environ["INCOMPAT_MORK_BIN"], expected=INCOMPAT)
 
     # Main GitHub-backed repository `demo-repo`.
     demo_bare = make_bare("demo-repo")
@@ -983,6 +922,10 @@ def host_rereview_setup():
     wait("host pr-legacy-1 round 1", lambda: has_card(PR_LEGACY) and rounds(PR_LEGACY) and rounds(PR_LEGACY)[0].get("asked"))
     pr_foreman = f"{PR_LEGACY}/foreman"
     idle(pr_foreman)
+    host_proof_dir = f"{HOME}/clones/{PR_LEGACY}/.git/mork/proofs/round-1"
+    os.makedirs(host_proof_dir, exist_ok=True)
+    write(f"{host_proof_dir}/1-check.sh", '#!/bin/sh\ntest "$(cat a.txt)" = "fixed-a"\n')
+    os.chmod(f"{host_proof_dir}/1-check.sh", 0o755)
     tell(pr_foreman, "fail-host-pr", outcome="review-fail", hand=HAND,
          reply={"fix_difficulty": "backend=2.0",
                 "findings": [{"file": "a.txt", "line": 1, "summary": "Host finding on a.txt",
@@ -1009,10 +952,33 @@ def reload_rereview_and_external_rm(parked2):
           ok and card(PR_LEGACY).get("contained") is True and not card(LEGACY).get("contained", False), said)
     round_asked(PR_LEGACY, 2)
     leg_foreman = f"{PR_LEGACY}/foreman"
-    check("reopened `rereview` runs foreman in a container carrying host finding #1",
+    imported_files = sorted(inside(leg_foreman, "ls", f"{LEGACY_CLONE}/{FOUND}/existing/1")[1].split())
+    imported_fails = inside(leg_foreman, "sh", "-c", f"cd {LEGACY_CLONE} && sh {FOUND}/existing/1/index.sh")[0] != 0
+    check("reopened `rereview` runs foreman in a container with host finding #1 and its proof imported as `existing/1/`",
           container(leg_foreman)["phase"] == "live"
-          and any("Host finding on a.txt" in p for p in prompts(leg_foreman, 0)))
-    ruled(PR_LEGACY, "resolve-legacy", "review-pass", [f"mork ctl resolve {PR_LEGACY} 1"])
+          and imported_files == ["finding.md", "index.sh"]
+          and imported_fails
+          and any("Host finding on a.txt" in p for p in prompts(leg_foreman, 0)), (imported_files, imported_fails))
+    # Re-raise imported host finding #1 under its original number and verify its folder is copied to the host fixer.
+    ruled(PR_LEGACY, "reraise-legacy", "review-fail", clone=LEGACY_CLONE, accepted=["1"], fix_difficulty="backend=2.0")
+    idle(f"{LEGACY}/builder")
+    host_copied = f"{HOME}/clones/{LEGACY}/{FOUND}/existing/1"
+    host_files = sorted(os.listdir(host_copied)) if os.path.isdir(host_copied) else []
+    raised_nums = [x["n"] for x in card(PR_LEGACY)["review"]["raised"]]
+    leg_parked1 = parked([leg_foreman])
+    check("re-raised host finding keeps #1 and copies `existing/1/` into the host builder's clone",
+          raised_nums == [1] and host_files == ["finding.md", "index.sh"]
+          and os.access(f"{host_copied}/index.sh", os.X_OK)
+          and any(m["place"] == LEGACY for m in messages(f"{FOUND}/existing/")),
+          (raised_nums, host_files))
+    # Follow-up `rereview` restarts the same stopped container, resolves #1 and posts `No findings.`.
+    ok2, said2 = ctl("rereview", LEGACY, "--difficulty", "2.0")
+    if not ok2:
+        raise RuntimeError(f"second rereview {LEGACY}: {said2}")
+    round_asked(PR_LEGACY, 3)
+    check("follow-up `rereview` restarts foreman in its same stopped container",
+          container(leg_foreman)["id"] == leg_parked1[leg_foreman]["id"])
+    ruled(PR_LEGACY, "resolve-legacy", "review-pass", [f"mork ctl resolve {PR_LEGACY} 1"], clone=LEGACY_CLONE)
     leg_parked = parked([leg_foreman])
     leg_box = container(leg_foreman)
     check("completed container `rereview` posts `No findings.` and stops its container",
@@ -1040,8 +1006,9 @@ def reload_rereview_and_external_rm(parked2):
                  index_sh=SCRIPT3)
     ask_reviewer(PR1, REV1, "find-3", "review-fail", f3)
     rev1_new = container(REV1)
-    check("externally removed stopped container recreated cleanly with fresh session and no red ask",
-          rev1_new["id"] != parked2[REV1]["id"] and not log(REV1, "launch")[0]["resumed"] and not stuck(),
+    check("externally removed stopped container recreated cleanly with fresh session, original task and no red ask",
+          rev1_new["id"] != parked2[REV1]["id"] and not log(REV1, "launch")[0]["resumed"]
+          and "Check one.txt." in prompts(REV1, 0)[-1] and not stuck(),
           (rev1_new["id"], parked2[REV1]["id"]))
     nums = [e["n"] for e in card(PR1)["review"]["registry"]["entries"]]
     check("new finding continues numbering at #3 while reviewer-2 stays stopped in its original container",
@@ -1133,6 +1100,10 @@ def manual_review_reword_and_answer():
 
 def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     scene("6. Tagged non-base PR (`origin/release`) and incompatible-protocol upgrade exception")
+    # Pin INCOMPAT while only stopped PR 1 containers exist, then open live PR 2 to exercise startup refusal.
+    ok_pre_pin, said_pre_pin = ctl("pin", INCOMPAT)
+    check("incompatible `pin` succeeds when only stopped completed-PR containers exist", ok_pre_pin, said_pre_pin)
+
     head_rel = commit_push("feat-rel", "Release PR change", base="release", **{"rel_change.txt": "ok\n"})
     n = github.open_pr("demo-repo", "feat-rel", "release", head_rel, "[review] Release fix", number=2)
     assert n == 2
@@ -1151,6 +1122,24 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     check("incompatible `pin` and `reload` are refused while a PR review is live",
           not ok_pin and not ok_rel and "protocol" in said_pin and "protocol" in said_rel, (said_pin, said_rel))
 
+    # Plain restart hands over to pinned INCOMPAT, which refuses startup while live protocol-5 containers exist.
+    common.kill_main()
+    incompat_run = subprocess.run(
+        [BIN, "--no-browser"],
+        env=common.environment(), cwd=ROOT, capture_output=True, text=True, timeout=30,
+    )
+    check("plain startup of pinned incompatible build refuses while live PR containers remain",
+          incompat_run.returncode != 0 and "Mini-Mork protocol 5" in incompat_run.stderr + incompat_run.stdout,
+          (incompat_run.returncode, (incompat_run.stderr + incompat_run.stdout).strip()))
+    # Recover using the compatible build's own executable, then start Mork back on OTHER.
+    repin = subprocess.run(
+        [f"{HOME}/builds/{OTHER}/mork", "pin", OTHER],
+        env=common.environment(), cwd=ROOT, capture_output=True, text=True, timeout=30,
+    )
+    if repin.returncode != 0:
+        raise RuntimeError(f"recover pin {OTHER}: {repin.stdout}{repin.stderr}")
+    start()
+
     wait("PR 2 verify container gone", lambda: gone(box, losing=False))
     ruled(PR2, "pass-pr2", "review-pass")
     parked_all = parked([FOREMAN1, REV1, REV2, FOREMAN2])
@@ -1158,6 +1147,8 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     check("all 4 containers across PR 1 and PR 2 are now stopped with protocol 5",
           all(not p["running"] and p["protocol"] == 5 for p in parked_all.values()), parked_all)
 
+    ok_pin2, said_pin2 = ctl("pin", INCOMPAT)
+    check("incompatible `pin` succeeds again once only stopped completed-PR containers remain", ok_pin2, said_pin2)
     reload(INCOMPAT)
     check("incompatible reload succeeds once only stopped completed-PR containers remain, and discards all 4 on startup",
           within("incompatible containers discarded", lambda: not entities("container"), patience=30)
@@ -1175,8 +1166,9 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
           container(FOREMAN1)["protocol"])
     ask_reviewer(PR1, REV1, "verify-3", "review-pass",
                  [f"sh {FOUND}/existing/3/index.sh", f"mork ctl resolve {PR1} 3"])
-    check("reviewer-1 recreated on protocol 6 with fresh session, ran finding #3's script and resolved it",
+    check("reviewer-1 recreated on protocol 6 with fresh session, original task, finding #3's script and resolved it",
           container(REV1)["protocol"] == 6 and not log(REV1, "launch")[0]["resumed"]
+          and "Check one.txt." in prompts(REV1, 0)[-1]
           and holds(REV1, "existing/3") == wrote3, container(REV1)["protocol"])
     wait("run 4 verify container gone", lambda: gone(box4, losing=False))
     ruled(PR1, "pass-r4", "review-pass")

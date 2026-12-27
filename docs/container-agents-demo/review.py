@@ -19,8 +19,8 @@ from builder import (
 )
 from common import (
     HOME, IMAGE, ROOT, SEATS, check, cleaned, container, ctl, did, docker, ends_without_mork, entities, environment,
-    git, host_project, inside, kill_main, kill_mini, lay_out, line, log, messages, play, run_inside, scene, sign_in,
-    start, stuck, tell, turns, wait, within, write,
+    git, host_project, inside, kill_main, kill_mini, lay_out, line, log, messages, play, prompts, run_inside, scene,
+    sign_in, start, stuck, tell, turns, wait, within, write,
 )
 
 BRANCH = "reader"
@@ -28,8 +28,6 @@ REVIEW = f"branch-demo-{BRANCH}"
 FOREMAN, REVIEWER = f"{REVIEW}/foreman", f"{REVIEW}/reviewer-1"
 VERIFY = f"{REVIEW}/verify"  # What the container of the project's commands is recorded under: no seat has this key.
 SUITE = "sh tools/test.sh"
-# The builder's helpers, on this review's seats.
-builder.REVIEW, builder.FOREMAN = REVIEW, FOREMAN
 # Each command notes the commit it runs on, and goes on once its container's home has a file that lets it.
 COMMAND = """set -e
 %(planted)s
@@ -50,42 +48,46 @@ def card(of=REVIEW):
     return next(c for c in entities("card") if c["id"] == of)
 
 
-def candidate():
+def candidate(of=REVIEW):
     """The commit that the review's candidate is, and its container, once that has a clone and nothing older is left."""
+    vkey = f"{of}/verify"
+
     def ready():
         # A held run gives its candidate a new tag at once, while the container it was in is only removed a little later.
-        made = [c for c in entities("container") if c["agent"] == VERIFY]
-        tag = (card().get("landing") or {}).get("clone")  # None before the review has a candidate.
+        made = [c for c in entities("container") if c["agent"] == vkey]
+        tag = (card(of).get("landing") or {}).get("clone")  # None before the review has a candidate.
         fits = lambda c: tag and c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
         return len(made) == 1 and fits(made[0]) and made
 
-    box = wait("the verification container", ready)[0]
+    box = common.wait(f"{of}'s verification container", ready)[0]
     return box["stands"], box
 
 
-def let(*names):
+def let(*names, of=REVIEW):
+    vkey = f"{of}/verify"
     for name in names:
-        code, said = inside(VERIFY, "sh", "-c", f': > "$HOME/go-{name}"')
+        code, said = inside(vkey, "sh", "-c", f': > "$HOME/go-{name}"')
         if code:
-            raise RuntimeError(f"{name} can't go on: {said}")
+            raise RuntimeError(f"{of} {name} can't go on: {said}")
 
 
-def noted():
-    code, text = inside(VERIFY, "sh", "-c", 'cat "$HOME/runs"')
+def noted(of=REVIEW):
+    code, text = inside(f"{of}/verify", "sh", "-c", 'cat "$HOME/runs"')
     return text.splitlines() if code == 0 else []
 
 
-def under_way(name, commit):
-    wait(f"the {name} to begin", lambda: noted()[-1] == f"{name} {commit}")
+def under_way(name, commit, of=REVIEW):
+    common.wait(f"{of} {name} to begin", lambda: noted(of)[-1:] == [f"{name} {commit}"])
 
 
-def gone(box):
-    """Whether nothing is left of a container, in Docker or in Mork's records, also while a run is held."""
+def gone(box, patience=30, losing=True):
+    """Whether nothing is left of a container, in Docker, its network, Mork's records or its folder."""
     left = lambda: (any(c["name"] == box["name"] for c in entities("container"))
                     or docker("container", "inspect", box["id"], ok=False).returncode == 0
+                    or docker("network", "inspect", box["name"], ok=False).returncode == 0
                     or os.path.exists(f"{HOME}/containers/{box['name']}"))
     try:
-        return wait(f"{box['name']} to go", lambda: not left(), 20, losing=True)
+        return bool(common.wait(f"{box['name']} to go", lambda: not left(), patience=patience, losing=losing))
     except TimeoutError as e:
         print(e)
         return False
@@ -321,8 +323,9 @@ def distrusting(wrote):
           and noted() == [f"install {at}", f"test {at}"] and len(rounds()) == 2, noted())
     check("nothing is left of the lost one", gone(second))
     checked("fixed", "review-pass", [f"sh {FOUND}/existing/1/index.sh", f"mork ctl resolve {REVIEW} 1"])
-    check("the reviewer of before checks its finding's fix, in a new container of its own",
-          [r["n"] for r in results("review.resolved")] == [1] and numbers(REVIEWER) == ["1"], numbers(REVIEWER))
+    check("the reviewer of before checks its finding's fix, in a new container of its own, with its original task",
+          [r["n"] for r in results("review.resolved")] == [1] and numbers(REVIEWER) == ["1"]
+          and "Read the change." in prompts(REVIEWER, 0)[-1], numbers(REVIEWER))
     return at, third
 
 
@@ -475,6 +478,8 @@ def host():
 
 
 def run():
+    # The builder's helpers, on this review's seats.
+    builder.REVIEW, builder.FOREMAN = REVIEW, FOREMAN
     prepare()
     start()
     common.PLACES.clear()

@@ -24,7 +24,7 @@ use super::{Engine, Input};
 use crate::git::{import, mirror};
 use crate::jobs::container_clone::{Beside, Fresh};
 use crate::jobs::container_work::{
-    Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
+    HEADER_MOST, Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
 };
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::folder::JobDir;
@@ -34,7 +34,6 @@ use crate::jobs::work::{BundleIn, Order as RunOrder, REBASED};
 
 // The largest pack of a removed container's unfinished work.
 const KEPT_MOST: u64 = 1 << 30;
-const HEADER_MOST: u64 = 1 << 20;
 // The largest report of a project's checks.
 const REPORT_MOST: u64 = 16 << 20;
 
@@ -203,7 +202,8 @@ impl Worktree {
             }
             Purpose::SeatClone { round: Some(_), .. } => {
                 let seen = super::work_end::read_report(io, REBASED).unwrap_or(status["rebased"].clone());
-                Ok(finished(json!({"resolved": by.resolved, "rebased": seen})))
+                let imported = super::container_findings::import_host_findings(&self.home, &self.card, &by.job)?;
+                Ok(finished(json!({"resolved": by.resolved, "rebased": seen, "imported": imported})))
             }
             Purpose::SeatClone { .. } => Ok(done()),
             Purpose::Install { .. } => status["changed"].as_str().map_or(Ok(done()), |words| Err(words.to_owned())),

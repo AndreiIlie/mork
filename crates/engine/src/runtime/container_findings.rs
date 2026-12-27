@@ -240,7 +240,7 @@ fn words_of(why: Unread) -> String {
 }
 
 // Keeps the content under its hash, on the disk and whole before it has that name.
-fn keep(kept: &Path, hash: &str, content: &Content, job: &str) -> io::Result<()> {
+pub(super) fn keep(kept: &Path, hash: &str, content: &Content, job: &str) -> io::Result<()> {
     let to = kept.join(hash);
     if to.exists() {
         return Ok(());
@@ -293,4 +293,108 @@ fn linked(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Builds finding folders on the host for open findings raised during an earlier host review so seats in containers
+/// see and revise them under their original numbers, with any saved host proofs beside `finding.md`.
+pub(super) fn import_host_findings(
+    home: &crate::paths::Home,
+    card: &mork_types::card::Card,
+    job: &str,
+) -> Result<Vec<(u32, String)>, String> {
+    let Some(review) = card.review.as_deref() else { return Ok(Vec::new()) };
+    let missing: Vec<&mork_types::review::Raised> =
+        review.raised.iter().filter(|x| !x.resolved && review.registry.entry(x.n).is_none()).collect();
+    if missing.is_empty() {
+        return Ok(Vec::new());
+    }
+    let kept = home.findings().join(card.id.as_str());
+    let mut cached: std::collections::BTreeMap<u32, Vec<super::review_proofs::Proof>> = Default::default();
+    let mut out = Vec::new();
+    for x in missing {
+        let (round, pos) = host_proof_pos(review, x);
+        let proofs =
+            cached.entry(round).or_insert_with(|| super::review_proofs::gather_host_round(home, &card.id, round));
+        let content = host_finding_content(x, pos, proofs);
+        let hash = content.hash();
+        keep(&kept, &hash, &content, &format!("{job}-{}", x.n))
+            .map_err(|e| format!("finding {} couldn't be kept: {e}", x.n))?;
+        out.push((x.n, hash));
+    }
+    Ok(out)
+}
+
+fn host_proof_pos(review: &mork_types::review::Review, x: &mork_types::review::Raised) -> (u32, usize) {
+    for r in review.rounds.iter().rev() {
+        if let Some(i) = r.named.iter().position(|n| *n == x.n) {
+            return (r.n, i + 1);
+        }
+    }
+    (x.round, 1)
+}
+
+fn host_finding_content(x: &mork_types::review::Raised, pos: usize, proofs: &[super::review_proofs::Proof]) -> Content {
+    let mut content = Content::default();
+    let (md, _) = registry::host_finding(x);
+    let mut total_bytes = md.len() as u64;
+    content.0.insert(FINDING.to_owned(), Entry::File { exec: false, bytes: md.into_bytes() });
+    let prefix = format!("{pos}-");
+    let matched: Vec<&super::review_proofs::Proof> = proofs
+        .iter()
+        .filter(|p| {
+            p.rel.components().next().and_then(|c| c.as_os_str().to_str()).is_some_and(|s| s.starts_with(&prefix))
+        })
+        .collect();
+    let top_sh: Vec<usize> = matched
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.rel.components().count() == 1 && p.rel.extension().and_then(|e| e.to_str()) == Some("sh"))
+        .map(|(i, _)| i)
+        .collect();
+    let has_index = matched.iter().any(|p| p.rel == Path::new("index.sh"));
+    let single_sh = (!has_index && top_sh.len() == 1).then(|| top_sh[0]);
+    for (idx, p) in matched.into_iter().enumerate() {
+        let rel = if Some(idx) == single_sh { Some("index.sh".to_owned()) } else { plain_rel(&p.rel) };
+        if let Some(rel) = rel {
+            add_proof_file(&mut content, &mut total_bytes, &rel, p);
+        }
+    }
+    content
+}
+
+fn plain_rel(rel: &Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for c in rel.components() {
+        let std::path::Component::Normal(os) = c else { return None };
+        let s = os.to_str().filter(|s| plain(s))?;
+        parts.push(s);
+    }
+    (!parts.is_empty() && parts.len() <= LEVELS).then(|| parts.join("/"))
+}
+
+fn add_proof_file(content: &mut Content, total_bytes: &mut u64, rel: &str, p: &super::review_proofs::Proof) {
+    if rel == FINDING || content.0.contains_key(rel) {
+        return;
+    }
+    let mut parents = Vec::new();
+    let mut prefix = String::new();
+    let parts: Vec<&str> = rel.split('/').collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        if !content.0.contains_key(&prefix) {
+            parents.push(prefix.clone());
+        }
+    }
+    let add_bytes = p.bytes.len() as u64;
+    if content.0.len() + parents.len() + 2 > ENTRIES || *total_bytes + add_bytes > BYTES {
+        return;
+    }
+    for dir in parents {
+        content.0.insert(dir, Entry::Folder);
+    }
+    *total_bytes += add_bytes;
+    content.0.insert(rel.to_owned(), Entry::File { exec: p.exec, bytes: p.bytes.clone() });
 }

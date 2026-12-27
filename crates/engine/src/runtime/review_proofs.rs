@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use mork_core::decide::Event;
 // What a review clone's proofs can make the engine read, as a turn's findings can.
-use mork_core::reviews::registry::{BYTES, ENTRIES, LEVELS as DEPTH};
+use mork_core::reviews::registry::{BYTES, ENTRIES, EXISTING, FOLDER, LEVELS as DEPTH};
 use mork_core::reviews::verdict::{proofs_copy, proofs_round};
 use mork_types::CardId;
 
@@ -21,18 +21,63 @@ const KEPT: &str = ".git/mork";
 impl Engine {
     /// Copies the round's own proofs folder to its fixer's clone, and decides what came of it (fac-377).
     pub(super) fn copy_proofs(&mut self, review: &CardId, card: &CardId, round: u32) {
-        let from = self.clone_dir(review.as_str());
-        let copied = gather_round(&from, round).and_then(|found| {
-            if !found.is_empty() {
-                place(&self.builder_dir(card), &proofs_copy(round), &found)?;
-            }
-            Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))
-        });
+        let container = self.state.cards.get(review).is_some_and(mork_core::container::rounds::reviews);
+        let copied = if container {
+            self.copy_container_findings(review, card)
+        } else {
+            let from = self.clone_dir(review.as_str());
+            gather_round(&from, round).and_then(|found| {
+                if !found.is_empty() {
+                    place(&self.builder_dir(card), &proofs_copy(round), &found)?;
+                }
+                Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))
+            })
+        };
         let result = copied.map_err(|e| e.to_string());
         if let Err(e) = &result {
             self.log(&format!("{review}'s round {round} proofs weren't copied to {card}: {e}"));
         }
         self.apply(&Event::ProofsCopied { review: review.clone(), round, result });
+    }
+
+    // Copies open accepted container finding folders into a host fixer's clone through `sys` beneath helpers.
+    fn copy_container_findings(&self, review: &CardId, card: &CardId) -> io::Result<u32> {
+        let open = self.open_accepted_findings(review);
+        let builder = self.builder_dir(card);
+        let existing = PathBuf::from(format!("{FOLDER}/{EXISTING}"));
+        if folder_at(&builder, &existing)? {
+            let trash = self.opts.home.proofs().join(format!(".replace-{card}"));
+            std::fs::remove_dir_all(&trash).or_else(absent)?;
+            let (base, name) = location(&trash)?;
+            let (root, rel) = location(base)?;
+            mork_sys::mkdir_beneath(root, rel)?;
+            mork_sys::move_dir_beneath(&builder, &existing, base, name)?;
+            std::fs::remove_dir_all(&trash).or_else(absent)?;
+        }
+        let findings_dir = self.opts.home.findings().join(review.as_str());
+        let mut files: usize = 0;
+        for (n, hash) in open {
+            if !folder_at(&findings_dir, Path::new(&hash))? {
+                return Err(io::Error::new(io::ErrorKind::NotFound, format!("finding {n}'s folder {hash} is missing")));
+            }
+            let scan = gather_in(&findings_dir, Path::new(&hash), (DEPTH, ENTRIES))?;
+            if let Some(why) = scan.problem {
+                return Err(io::Error::other(why));
+            }
+            place(&builder, &format!("{FOLDER}/{EXISTING}/{n}"), &scan.found)?;
+            files = files.saturating_add(scan.found.len());
+        }
+        Ok(u32::try_from(files).unwrap_or(u32::MAX))
+    }
+
+    fn open_accepted_findings(&self, review: &CardId) -> Vec<(u32, String)> {
+        let Some(r) = self.state.cards.get(review).and_then(|c| c.review.as_deref()) else { return Vec::new() };
+        r.registry
+            .entries
+            .iter()
+            .filter(|e| !r.raised.iter().any(|x| x.n == e.n && x.resolved))
+            .filter_map(|e| e.accepted.as_ref().map(|h| (e.n, h.clone())))
+            .collect()
     }
 }
 
@@ -107,10 +152,25 @@ fn absent(e: io::Error) -> io::Result<()> {
     if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) }
 }
 
-struct Proof {
-    rel: PathBuf,
-    bytes: Vec<u8>,
-    exec: bool,
+pub(super) struct Proof {
+    pub(super) rel: PathBuf,
+    pub(super) bytes: Vec<u8>,
+    pub(super) exec: bool,
+}
+
+/// Reads saved host proofs for `round` of `card`, checking the review's clone first and any set-aside folder second.
+pub(super) fn gather_host_round(home: &crate::paths::Home, card: &CardId, round: u32) -> Vec<Proof> {
+    if let Ok(found) = gather_round(&home.clones().join(card.as_str()), round)
+        && !found.is_empty()
+    {
+        return found;
+    }
+    let aside = home.proofs().join(card.as_str());
+    let rel = PathBuf::from(format!("proofs/round-{round}"));
+    match gather_in(&aside, &rel, (DEPTH - 1, ENTRIES - 1)) {
+        Ok(scan) if scan.problem.is_none() => scan.found,
+        _ => Vec::new(),
+    }
 }
 
 // What reading a proofs folder leaves: the files found, what is left to read, and the first thing that kept

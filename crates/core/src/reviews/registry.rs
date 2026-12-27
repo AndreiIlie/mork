@@ -7,15 +7,15 @@ mod text;
 use mork_types::card::Card;
 use mork_types::reply::{Finding, Role};
 use mork_types::review::Review;
-use mork_types::review::registry::{Entry, Given, Handed, HandedFolder, Numbered};
+use mork_types::review::registry::{Entry, Given, Handed, HandedFolder, Numbered, Version};
 use mork_types::state::Agent;
 use mork_types::{AgentKey, CardId};
 use serde_json::Value;
 
 pub use brought::{Folder, Found, Place};
 pub(crate) use brought::{checked, together};
-pub(crate) use text::section;
-pub use text::{ACCEPT, TO_FIX, WRITE, finding};
+pub use text::{ACCEPT, TO_FIX, WRITE, finding, host_finding};
+pub(crate) use text::{copied_to_host, section};
 
 use crate::container::{clones, rounds};
 use crate::messages::places::card_of;
@@ -132,6 +132,35 @@ pub(super) fn accept(rc: &mut Card, round: u32, accepted: &[String]) -> (Vec<Fin
         }
     }
     (findings, numbers)
+}
+
+/// Records folders built from open host findings when a review moves into containers, keeping their original numbers.
+pub(crate) fn import_host(rc: &mut Card, imported: &[(u32, String)]) -> bool {
+    if imported.is_empty() || !rounds::reviews(rc) {
+        return false;
+    }
+    let Some(review) = rc.review.as_deref_mut() else { return false };
+    let mut changed = false;
+    for (n, hash) in imported {
+        if review.registry.entry(*n).is_some() {
+            continue;
+        }
+        let Some(x) = review.raised.iter().find(|x| x.n == *n && !x.resolved) else { continue };
+        let (_, finding) = text::host_finding(x);
+        let version = Version { hash: hash.clone(), round: x.round, finding };
+        let entry = Entry {
+            n: x.n,
+            by: x.by.clone(),
+            name: String::new(),
+            versions: vec![version],
+            current: hash.clone(),
+            accepted: Some(hash.clone()),
+        };
+        let at = review.registry.entries.partition_point(|e| e.n < x.n);
+        review.registry.entries.insert(at, entry);
+        changed = true;
+    }
+    changed
 }
 
 /// The reviewed card's builder is asked for fixes: from its next turn on, it has every accepted finding still open.

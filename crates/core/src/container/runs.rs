@@ -150,6 +150,13 @@ pub(crate) fn ran_there(card: &Card, lead: &str, tied: Option<String>, end: &str
     tied.map(|t| format!("{lead} ran in {}: {t}{end}", place(card))).unwrap_or_default()
 }
 
+/// Adds a container run's image ID and command to its journal payload when both are known.
+pub(crate) fn tie_data(data: &mut serde_json::Value, run: &FinalRun, cmd: Option<&str>) {
+    if let (Some(image), Some(cmd)) = (&run.image, cmd) {
+        (data["image"], data["command"]) = (image.as_str().into(), cmd.into());
+    }
+}
+
 /// Records a container's suite whose end is no verdict on the commit: `untrusted`, or `void`.
 pub(crate) fn suite_uncounted(p: &mut Poster<'_>, card: &Card, purpose: &Purpose, run: &FinalRun, result: &str) {
     if let (Purpose::TrainRun { test: Some(test), .. }, Some(image), true) = (purpose, &run.image, run.ran) {

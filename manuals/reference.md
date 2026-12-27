@@ -316,7 +316,8 @@ A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Doc
 It lives on through a reload, and Mork starts another when it ends.
 Everything of a container on the host is in `containers/<name>/` under Mork home.
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
-One that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
+A live container that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
+A stopped container of a completed standalone PR review that Docker no longer has is retired without an ask and recreated with a fresh session on the next commit.
 The new one is empty for a report card's seat, and has a new clone for a full card's or its review's.
 A changed `image` counts for containers made after it.
 
@@ -410,7 +411,7 @@ Mork then makes one container for it from the project's image, with a clone at t
 No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
 The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
 For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.
-What they leave beside the tracked files is no fault, and a failed suite's whole log stays in its job's folder on the host.
+What they leave beside the tracked files is no fault, and a failed suite's log (up to 64 MiB, its end when longer, with failing tests read from the whole run) stays in its job's folder on the host.
 The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the candidate is made anew.
 With no checks configured and a suite's pass remembered, none is made.
 
@@ -1381,6 +1382,7 @@ If the file fails validation or the check cannot run, including on older builds 
 An incompatible unsettled reply schema can refuse reload before the target's config check runs.
 When that check runs, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
 A plain start of such a build on that state stops with the same reason and leaves the state untouched, until the previous build is pinned again and started.
+A plain start of a build that doesn't speak a live or active container's Mini-Mork protocol also stops before touching the state or moving the pin, naming the containers and any installed builds that speak that protocol, until one of those builds is pinned again and started.
 From Mork home, run `./builds/<commit>/mork pin <commit>` with the full commit of the build that wrote the state.
 Its own executable can read live records that the new build no longer recognises.
 
