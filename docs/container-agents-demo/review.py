@@ -53,8 +53,9 @@ def candidate():
     """The commit that the review's candidate is, and its container, once that has a clone and nothing older is left."""
     def ready():
         # A held run gives its candidate a new tag at once, while the container it was in is only removed a little later.
-        made, tag = [c for c in entities("container") if c["agent"] == VERIFY], card()["landing"]["clone"]
-        fits = lambda c: c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
+        made = [c for c in entities("container") if c["agent"] == VERIFY]
+        tag = (card().get("landing") or {}).get("clone")  # None before the review has a candidate.
+        fits = lambda c: tag and c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
         return len(made) == 1 and fits(made[0]) and made
 
     box = wait("the verification container", ready)[0]
