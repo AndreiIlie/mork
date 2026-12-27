@@ -51,10 +51,14 @@ def card(of=REVIEW):
 
 def candidate():
     """The commit that the review's candidate is, and its container, once that has a clone and nothing older is left."""
-    made = lambda: [c for c in entities("container") if c["agent"] == VERIFY]
-    ready = lambda: len(made()) == 1 and made()[0]["phase"] == "live" and made()[0].get("stands")
-    wait("the verification container", ready)
-    return made()[0]["stands"], made()[0]
+    def ready():
+        # A held run gives its candidate a new tag at once, while the container it was in is only removed a little later.
+        made, tag = [c for c in entities("container") if c["agent"] == VERIFY], card()["landing"]["clone"]
+        fits = lambda c: c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
+        return len(made) == 1 and fits(made[0]) and made
+
+    box = wait("the verification container", ready)[0]
+    return box["stands"], box
 
 
 def let(*names):
@@ -313,6 +317,7 @@ def distrusting(wrote):
     check("`resume` runs the suite alone in another one, and the round isn't asked again",
           ok and third["name"] not in (box["name"], second["name"])
           and noted() == [f"install {at}", f"test {at}"] and len(rounds()) == 2, noted())
+    check("nothing is left of the lost one", gone(second))
     checked("fixed", "review-pass", [f"sh {FOUND}/existing/1/index.sh", f"mork ctl resolve {REVIEW} 1"])
     check("the reviewer of before checks its finding's fix, in a new container of its own",
           [r["n"] for r in results("review.resolved")] == [1] and numbers(REVIEWER) == ["1"], numbers(REVIEWER))
