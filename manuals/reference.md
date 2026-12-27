@@ -356,7 +356,7 @@ The request to fix puts every accepted finding still open into the builder's clo
 Either runs its script from the clone's root, `sh .git/mork/findings/existing/<n>/index.sh`: Mork never does.
 One that the verdict doesn't name stays with its author and the foreman, and can be accepted later; a settled one leaves every clone.
 On the host each version is a folder in `findings/<review card>/` under Mork home, named by its content's hash, until the first daily clean-up after the review ended.
-Those of a branch's review stay while any of its findings is unsettled, since its next review hands them to the new seats, and a new finding is numbered past every one before.
+Those of a branch's review stay while any of its findings is unsettled, one that no verdict accepted included, since its next review hands them to the new seats, and a new finding is numbered past every one before.
 
 Mork's own work on a clone runs in its container, never on the host: `mork container-work`, started like a turn, with no login and no input.
 Such work and the seat's turns take turns, one at a time in each container.

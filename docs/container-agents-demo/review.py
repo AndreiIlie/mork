@@ -246,12 +246,11 @@ def failing():
     scene("3. The review fails and ends: its containers go, and its findings stay on the host")
     look = finding("text", "one.txt", "one.txt has the wrong word", f"Run `sh {FOUND}/existing/<n>/index.sh`.",
                    index_sh=builder.SCRIPT, wanted="fixed\n")
-    task = ours(line(REVIEWER, "look", run=in_clone(look), outcome="review-fail"))
-    ends("spawn", "working", [f"mork ctl spawn {REVIEW} reviewer 'Read the change.\n{task}' --topic correctness"
+    # Each new session of the reviewer is told this first task again: what it does once comes in a message of its own.
+    ends("spawn", "working", [f"mork ctl spawn {REVIEW} reviewer 'Read the change.' --topic correctness"
                               " --difficulty correctness=2.0"], seat=FOREMAN)
     begun(REVIEWER)
-    did(REVIEWER, "look")
-    common.PLACES[REVIEWER] = f"{REVIEWER}/dm"
+    checked("look", "review-fail", look)
     common.quiet()
     n = found()["reviewer-1"]["n"]
     wrote = holds(REVIEWER, "new/text")
@@ -336,17 +335,31 @@ def superseding(old, box):
           there("rev-parse", "HEAD", seat=FOREMAN) == at and seats == {s: container(s)["id"] for s in seats})
     wait("the suite's end", lambda: gone(new))
     checked("more", "review-fail", finding("third", "three.txt", "three.txt is misnamed", "Reading it settles this."))
-    check("a new finding is numbered past every one before", 3 in [e["n"] for e in entries()], entries())
+    check("a new finding is numbered past every one before, and no earlier one came again", entries() == ALL, entries())
+    common.quiet()
+    check("the foreman's clone has it as its reviewer wrote it, beside the other open one",
+          numbers(FOREMAN) == ["2", "3"] and holds(FOREMAN, "existing/3") == holds(REVIEWER, "new/third"),
+          numbers(FOREMAN))
 
     def fails():
         ruled("fail-again", "review-fail", accepted=["3"])
         return rounds()[-1]["verdict"] == "failed", rounds()[-1]["verdict"]
 
     cleaned("the second review's end", fails)
+    told = [m["text"] for m in messages("three.txt is misnamed") if m["to"] == "operator"]
+    check("the operator is told the one that the foreman accepted", len(told) == 1 and settled() == [1], told)
+
+
+# Every finding of the reviews: its number, its author and the name of its folder.
+ALL = [(1, "reviewer-1", "text"), (2, "foreman", "lines"), (3, "reviewer-1", "third")]
 
 
 def entries():
-    return card()["review"]["registry"]["entries"]
+    return [(e["n"], e["by"], e["name"]) for e in card()["review"]["registry"]["entries"]]
+
+
+def settled():
+    return [x["n"] for x in card()["review"]["raised"] if x["resolved"]]
 
 
 def passing():
@@ -359,7 +372,8 @@ def passing():
     round_asked(4)
     common.PLACES[FOREMAN] = REVIEW
     wait("the suite's end", lambda: gone(box))
-    checked("last", "review-pass", [f"mork ctl resolve {REVIEW} 3"])
+    seen = f"grep -q '^file: three.txt' {FOUND}/existing/3/finding.md"
+    checked("last", "review-pass", [seen, f"mork ctl resolve {REVIEW} 3"])
 
     def passes():
         ruled("pass", "review-pass", ['test "$(wc -l < two.txt)" = 2', f"mork ctl resolve {REVIEW} 2"])
@@ -367,8 +381,8 @@ def passing():
 
     cleaned("the clean review's end", passes)
     a_day_passes()
-    states = [(x["n"], x["resolved"]) for x in card()["review"]["raised"]]
-    check("the daily clean-up takes the folders, now that every finding is settled", not kept(), (kept(), states))
+    check("the daily clean-up takes the folders, now that every finding is settled",
+          not kept() and entries() == ALL and settled() == [1, 2, 3], (kept(), entries(), settled()))
 
 
 def remembering():
