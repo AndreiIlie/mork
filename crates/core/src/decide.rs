@@ -195,10 +195,10 @@ pub enum Event {
         /// Its build, already in place, tried for the pin: pinned, or refused by the pin's checks.
         pinned: Option<Result<(), String>>,
     },
-    /// A project's checks folder was read at this commit (4.7.7).
+    /// A project's checks folder was read at this commit (4.7.7), or could not be read (`None`).
     ChecksFolderSeen {
         project: mork_types::ProjectId,
-        commit: String,
+        commit: Option<String>,
     },
     /// Time passed: leases to free, queues to start, fetches and polls due.
     Tick,

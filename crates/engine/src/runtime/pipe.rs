@@ -145,18 +145,28 @@ impl Engine {
     }
 
     fn read_checks_folders(&mut self) {
-        let folders: Vec<(mork_types::ProjectId, String)> = self
+        let folders: std::collections::BTreeMap<mork_types::ProjectId, String> = self
             .ctx
             .config
             .projects
             .iter()
             .filter_map(|(n, p)| p.active_checks()?.folder().map(|folder| (n.clone(), folder.to_owned())))
             .collect();
+        let seen = &self.state.world.checks_folders;
+        let mut updates: Vec<_> = seen
+            .keys()
+            .filter(|project| !folders.contains_key(*project))
+            .cloned()
+            .map(|project| (project, None))
+            .collect();
         for (project, folder) in folders {
-            let Some(commit) = crate::git::head_of(std::path::Path::new(&folder)) else { continue };
-            if self.state.world.checks_folders.get(&project) != Some(&commit) {
-                self.apply(&Event::ChecksFolderSeen { project, commit });
+            let commit = crate::git::head_of(std::path::Path::new(&folder));
+            if seen.get(&project) != commit.as_ref() {
+                updates.push((project, commit));
             }
+        }
+        for (project, commit) in updates {
+            self.apply(&Event::ChecksFolderSeen { project, commit });
         }
     }
 

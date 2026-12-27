@@ -1699,7 +1699,7 @@ An unknown card is refused.
 
 Only the operator may, on both kinds of project.
 A full card starts verification automatically when its head's checks pass or when none are configured.
-The review round and whole suite run side by side, then the card enters its project's merge queue at the back.
+The review round runs alongside the whole suite when one is configured, then the card enters its project's merge queue at the back.
 Only the front lands, as the `joins-and-the-train` skill says.
 On a repository with PRs its project’s forge merge setting applies, as the `pull-requests` skill says.
 Answers `{"merge": {"card", "landing", "ahead"}}`: its step (`none`; `queued`, `fetch`, `prepare` and `test` while it is being verified, `review` while its suite ended and its round runs; `passed`, verified and in the queue; `merge` landing; `published`, `approval` and `hand-merged` for its PR) and the cards of the merge queue before it, all of them while it is still being verified.
@@ -1912,7 +1912,7 @@ Example: `mork ctl prs web`
 Opens a review card for an open PR on a hosted project, a colleague's or our own when no review of it is live: `pr-<project>-<n>`.
 
 Its diff is against the PR's destination branch, its clone at the integrated candidate.
-It is verified off the merge queue, its round and its suite side by side; on a colleague's PR its findings, or “No findings.”, and any failed suite or install comment are posted once both ended (or only an install-failed comment if install fails before checks), while our own PR gets only “No findings.” when clean and its findings and failed run go to our card's builder alone, as the `pull-requests` and `review-cards` skills say.
+It is verified off the merge queue, its round alongside its suite when one is configured; on a colleague's PR its findings, or “No findings.”, and any failed suite or install comment are posted once the round and any suite ended (or only an install-failed comment if install fails before checks), while our own PR gets only “No findings.” when clean and its findings and failed run go to our card's builder alone, as the `pull-requests` and `review-cards` skills say.
 Nothing merges from a review alone.
 `--difficulty` is required: one bare rating from 1.0 to 5.9 of how hard the review is for its foreman, from which the engine chooses the review card foreman's model and effort at the command (see `pick`).
 An automatic PR review's foreman runs at the shipped `pr-review` difficulty, rated by nobody, and waits, asking nobody, while no candidate is open.
@@ -1944,7 +1944,7 @@ Two branches whose names make the same id (`feature/reader` and `feature-reader`
 Its diff is against the project's base, its clone at the branch's tip as the card's fetch reads it.
 It is verified as a PR's review card is.
 Its round starts from changes since its last reviewed source head and traces fixes and merged base changes into affected callers and dependents.
-Its verdict and findings are reported to the operator once its round and its suite both ended; with no PR, nothing is posted.
+Its verdict and findings are reported to the operator once its round and any configured suite ended; with no PR, nothing is posted.
 Completed reviews close automatically, retaining open findings and reviewer seats for a later request.
 It only reports: nothing lands the branch.
 Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
@@ -2021,7 +2021,7 @@ Answers `{"resolve": {"card", "n", "comment"}}`, `comment` whether a thread is r
 A finding raised again once resolved is a finding of its own, under a new number, its comment and thread new.
 Each round's request lists the findings the operator resolved, those declined on a linked review card and those reviewers dropped, with their summaries, and tells its foreman not to raise them again.
 A finding open asks a round of each run of its card, though nothing it has is left to review, as when its change was reverted: its raiser verifies it there, and the run isn't clean until it is verified.
-A failed round of our card's branch card whose findings, each named by its verdict, are all declined counts as passed for the submitted head, base and contents it read: that head's checks lead to no new round, and its candidate is verified once its suite passes.
+A failed round of our card's branch card whose findings, each named by its verdict, are all declined counts as passed for the submitted head, base and contents it read: that head's checks lead to no new round, and its candidate is verified once any configured suite passes.
 Refused for a card that isn't a review card, or a number it has no finding under.
 
 Example: `mork ctl resolve pr-web-42 3`, or `mork ctl resolve pr-web-42 4 --declined`
@@ -2091,7 +2091,7 @@ Reviews our card's PR again on its current head, nothing pushed, at a head no ve
 
 The PR's review card (`pr-<project>-<n>`) is verified again on the head it has, or, ended, reopens on the PR's head as the poller last read it, with its rounds, findings, threads and reviewers.
 The failed round's files aren't approved, so its verification asks an ordinary round of them, which lists the card's standing decisions and its open findings, each for its raiser to verify, or to resolve `--declined` where a decision rules it out.
-Where its rounds already approve the head, no round is asked: only the suite runs again, on the same head merged with the current master.
+Where its rounds already approve the head, no round is asked: only the suite, when one is configured, runs again, on the same head merged with the current master.
 A pass with no finding open makes the run clean, and the operator's approve ask comes as for any head.
 The engine never runs it by itself; a `built` of the same head runs nothing.
 Takes an optional `--difficulty`, one bare rating for the review card's foreman; without it the kept foreman's rating stands, and with neither it is refused.

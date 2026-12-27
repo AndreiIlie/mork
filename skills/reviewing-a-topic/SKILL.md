@@ -58,7 +58,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Use the colleague review bar in your task.
    Under the standard bar, AGENTS.md conformance and our test style are no finding.
    Under the full bar, enforce the repository's AGENTS.md, architecture and test style wherever they apply to your topic.
-4. **Run a test only to prove a finding or for step 6's mutation check,** in a slot (`mork test --run <command>`, a narrow crate, test or filter): the checks ran before your round, and verification runs the whole suite beside it, on the same candidate.
+4. **Run a test only to prove a finding or for step 6's mutation check,** in a slot (`mork test --run <command>`, a narrow crate, test or filter): the checks ran before your round, and when one is configured, verification runs the whole suite beside it, on the same candidate.
    `mork test --checks` is refused to a reviewer.
    In a container run the command directly: no slot is taken there.
 5. **The performance topic times every read the change adds or changes, including reads affected by a merged base.**

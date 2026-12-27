@@ -8,7 +8,7 @@ description: "Use when you are a review card's foreman: a round of our card's br
 A review card is its foreman's to review: our card's branch (`branch-<project>-<branch>`), a pull request (`pr-<project>-<n>`) or a colleague's branch (`branch-<project>-<branch>`).
 The engine opens our card's branch review at its first round and ends it when the card lands or closes.
 On a project with PRs this review also runs before publication.
-Every review runs in its candidate's verification: its destination (a branch's base) merged in, the checks, then your round and the whole suite side by side, the results returned once both ended.
+Every review runs in its candidate's verification: its destination (a branch's base) merged in, the checks, then your round and, when one is configured, the whole suite side by side, the results returned once the round and any suite ended.
 A full card goes to review once its last deliverable's `built` submits it, so each topic covers interactions across all deliverables.
 Nothing reviews a review card in turn.
 
@@ -22,7 +22,7 @@ Nothing reviews a review card in turn.
    Plain checks pass that failure text through verbatim without inventing line numbers, and structured legacy reports with an empty `findings` list pass through unchanged.
    For structured legacy reports, standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
    Your session's "Under review" is the card's agreed specification, its marked later decisions included; the rest of its room stays out.
-   A pull request comes against its destination, merged into it, a branch against the base, after their checks, its whole suite running beside your round.
+   A pull request comes against its destination, merged into it, a branch against the base, after their checks, with the whole suite running beside your round when one is configured.
 2. **Choose topics from this round’s changes.**
    Read the diff (`git diff <base> <commit>`), the plan when given, and the reviewed card's risk tags when named in the request.
    On a pushed PR, use the source-head endpoints the request names to read changes since the last completed review, failed rounds included, even after a rebase, force-push or revert.
@@ -104,7 +104,7 @@ Nothing reviews a review card in turn.
    Raise open work questions and blockers separately in your flagged hand for the project's orchestrator.
    Reviewers bring their questions to you first.
    Keep `hand.ask` false for the verdict itself, use no red hand just for findings, and ask for no approval, no `/done` and no finish of the review, nor to announce a clean verdict.
-   Once both the round and suite end, the engine posts a colleague's PR findings and reports a colleague's branch's results.
+   Once the round and any configured suite end, the engine posts a colleague's PR findings and reports a colleague's branch's results.
    A failed review of our card's PR returns directly to its builder without triage.
    Only a clean result is posted on our PR.
    A standalone branch review with no linked implementation card keeps its ordinary report, without a hand.
@@ -155,6 +155,6 @@ Nothing reviews a review card in turn.
    A failed round whose findings are all declined counts as passed for the head, base and contents it read: no round is asked of them again.
 
 **A colleague's pull request or branch:** closure leaves the PR available for the operator’s manual merge or approval on its forge.
-A colleague's branch is reported to the operator once its round and suite both ended, and nothing lands it; asking again after a fix is a new round on the same card, your reviewers and their open findings kept.
+A colleague's branch is reported to the operator once its round and any configured suite end, and nothing lands it; asking again after a fix is a new round on the same card, your reviewers and their open findings kept.
 Post nothing yourself, merge nothing.
 Our card's branch gate ends with our card.

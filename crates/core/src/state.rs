@@ -199,10 +199,10 @@ pub enum Change {
         project: mork_types::ProjectId,
         prs: Vec<mork_types::work::OpenPr>,
     },
-    /// A project's checks folder's commit: in memory only, read again at start.
+    /// A project's checks folder's commit, or `None` when unreadable or gone: in memory only, read again at start.
     SetChecksFolder {
         project: mork_types::ProjectId,
-        commit: String,
+        commit: Option<String>,
     },
 }
 
@@ -375,7 +375,11 @@ impl State {
         } else if let Change::SetOpenPrs { project, prs } = c {
             self.world.open_prs.insert(project.clone(), prs.clone());
         } else if let Change::SetChecksFolder { project, commit } = c {
-            self.world.checks_folders.insert(project.clone(), commit.clone());
+            if let Some(commit) = commit {
+                self.world.checks_folders.insert(project.clone(), commit.clone());
+            } else {
+                self.world.checks_folders.remove(project);
+            }
         }
     }
 

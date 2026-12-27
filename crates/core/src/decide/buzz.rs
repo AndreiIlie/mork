@@ -443,7 +443,7 @@ fn merge_buzz(
     let forge = project.forge.label();
     let words = match project.forge.hosted() {
         false => format!(
-            "Merging {card} into {base} is the merge train's: once its gates pass its candidate is verified, its review round and its suite, and it lands from the merge queue's front; nothing lands on {base} on an agent's or an orchestrator's word. The operator's /merge in {card}'s room says where it stands."
+            "Merging {card} into {base} is the merge train's: once its gates pass its candidate is verified, its review round and any configured suite, and it lands from the merge queue's front; nothing lands on {base} on an agent's or an orchestrator's word. The operator's /merge in {card}'s room says where it stands."
         ),
         true if !project.forge.merges_on_approval() => {
             format!("The operator merges {card} into {base} by hand on {forge}.")

@@ -258,7 +258,7 @@ fn entry_instructions(out: &mut String, rc: &Card, ours: Option<&Card>, forge: &
 fn own_pr(rc: &Card, ours: &Card, forge: &str, landing: &str) -> String {
     let dest = rc.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or("its base");
     let posting = format!(
-        "Every run reports once its round and its suite both ended: your proven findings go back to its builder to fix on its branch, never to {forge}, and a clean run posts only a comment saying No findings. on the PR. The review keeps its reviewers and open findings for the next head."
+        "Every run reports once its round and any configured suite ended: your proven findings go back to its builder to fix on its branch, never to {forge}, and a clean run posts only a comment saying No findings. on the PR. The review keeps its reviewers and open findings for the next head."
     );
     let mut out = format!(
         "\n\nThis is our card's PR {}, into {dest}, reviewed against {}'s specification and the repository's AGENTS.md like our branch card. {posting} {landing}",
@@ -457,7 +457,7 @@ fn colleague(card: &Card, forge: &str, landing: &str, bar: ColleagueReview) -> S
     let dest = card.review.as_ref().and_then(|r| r.dest.as_deref()).unwrap_or("its base");
     let what = match card.pr {
         Some(pr) => format!(
-            "This is PR {pr}, into {dest}: once your round and its suite have both ended, your proven findings are posted as line comments, each the issue and its proof, or a comment saying No findings, and a failed suite's one comment beside them. The review closes after posting; its history, open findings and reviewer seats remain for the next eligible head or destination. {landing}"
+            "This is PR {pr}, into {dest}: once your round and any configured suite have ended, your proven findings are posted as line comments, each the issue and its proof, or a comment saying No findings, and a failed suite's one comment beside them. The review closes after posting; its history, open findings and reviewer seats remain for the next eligible head or destination. {landing}"
         ),
         None => format!(
             "This is a colleague's branch {}: your verdict and findings are reported to the operator; it has no PR.",

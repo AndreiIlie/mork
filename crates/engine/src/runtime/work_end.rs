@@ -191,7 +191,7 @@ impl Engine {
     pub(super) fn folder_seen(&mut self, card: &CardId, commit: &str) {
         let Some(project) = self.state.cards.get(card).map(|c| c.project.clone()) else { return };
         if !commit.is_empty() && self.state.world.checks_folders.get(&project).map(String::as_str) != Some(commit) {
-            self.apply(&Event::ChecksFolderSeen { project, commit: commit.to_owned() });
+            self.apply(&Event::ChecksFolderSeen { project, commit: Some(commit.to_owned()) });
         }
     }
 

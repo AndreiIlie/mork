@@ -148,7 +148,8 @@ pub fn again(p: &mut Poster<'_>, c: Card, tip: &Sha, why: &str, ctx: Ctx<'_>) {
         super::candidates::rejoin(p, c, why, tip.clone(), ctx);
         return maintain(p, project.as_str(), ctx);
     }
-    let text = format!("{why}: the merge queue merges {} in and runs its checks and its suite again.", tip.short());
+    let text =
+        format!("{why}: the merge queue merges {} in and runs its checks and any configured suite again.", tip.short());
     super::members::say(p, &c.id, "the base moved: run again", &text);
     let project = c.project.clone();
     start_on(p, c, tip.clone(), true);

@@ -14,12 +14,12 @@ A new head the poller reads on a pull request or branch under review starts veri
 A running PR review keeps its round when the new head has the same diff against the same destination commit and produces the same candidate tree.
 Our card's new head takes it out, and passing its checks puts it back.
 
-**Verification, in order:** its destination merged into the branch (`Merge <base> into <branch>`), then the project's checks, unless a matching pass already stands for that commit, base, command and environment; then, on that same commit, its review card's round and the whole suite side by side, neither waiting for the other.
+**Verification, in order:** its destination merged into the branch (`Merge <base> into <branch>`), then the project's checks, unless a matching pass already stands for that commit, base, command and environment; then, on that same commit, its review card's round and, when one is configured, the whole suite side by side, neither waiting for the other.
 The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
 The suite is skipped when the project has no suite configured or the same tree already passed it under the same command.
-Both results come back together once both ended: a failed round never stops the suite, nor returns the card before it ends.
+Both results come back together once the round and any suite ended: a failed round never stops the suite, nor returns the card before it ends.
 
 **A candidate** is made and run in a disposable clone from the mirror's commits: the card's branch never sees it, and its agents may work on (a new head takes the card out).
 Its clone carries `origin/<base>` (plus `origin/<dest>` when a PR targets another branch, and the local base branch except on review cards or when the branch shares its name) at the candidate's base commit with no Git remote set, so project checks can run `git merge-base HEAD origin/<base>`.
@@ -34,14 +34,14 @@ A moved base is never merged into it by the engine, at the queue's front neither
 **The merge queue.**
 On a project without pull requests, our verified card enters its project's merge queue at the back and waits there, its agents needed for nothing.
 One card at a time lands, the front, in the order they entered.
-With the base where its candidate was made, its verified candidate lands as it is, run again for nothing; with the base moved, the new tip is merged into it and its checks and its suite run again, no round: passed, it lands.
+With the base where its candidate was made, its verified candidate lands as it is, run again for nothing; with the base moved, the new tip is merged into it and its checks and any configured suite run again, no round: passed, it lands.
 If the checks setting, legacy folder commit or container image changed after verification, a card at the queue's front remakes its candidate on the current base and runs checks again while keeping its queue place.
-When that merge changes files its rounds approved, it leaves the queue to be verified again, its round and its suite, and enters again at its back.
+When that merge changes files its rounds approved, it leaves the queue to be verified again, its round and any configured suite, and enters again at its back.
 The card's turns are held from its landing step until it lands, unless the queue waits on the operator.
 With `forge.backup` configured, each local landing also queues a non-forced push of the current base to that remote; its attempt may delay the next landing for up to two minutes, and failure leaves the card done with a held backup action.
 
 **On a repository with pull requests** our card is verified the same way before anything is published, then published as the `pull-requests` skill says.
-A colleague's pull request and a branch review are verified the same way off the queue, on their destination's tip, and report once their round and their suite both ended; a branch review only reports, and never lands.
+A colleague's pull request and a branch review are verified the same way off the queue, on their destination's tip, and report once their round and any configured suite ended; a branch review only reports, and never lands.
 
 **A join.**
 "Join the base" reaches the card's builder before the checks when its submitted head lacks the newest base tip the engine has seen, whatever files it changes.

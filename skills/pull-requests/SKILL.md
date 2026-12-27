@@ -22,7 +22,7 @@ GitHub’s repository setting controls branch deletion.
 
 **1. Publication.**
 Our card's candidate, its branch with master's tip merged in, is made once its head's checks pass or when none are configured.
-Before publication, the candidate's checks run if needed, then its review round and its whole suite run side by side on that commit.
+Before publication, the candidate's checks run if needed, then its review round runs on that commit, alongside its whole suite when one is configured.
 The forge receives nothing from a failed pre-publication verification.
 Once both passed, its verified head is recorded, then published: pushed, and its pull request opened by the configured account, its title the card's board title in a few words, with no card id, its description empty; on a project with `tickets.kind` set to `azure-devops`, a card whose notes list its tickets (`Azure DevOps 4123, 4124`) has them first in the title, then the builder's summary of under 10 words, never cropped (`#4123 #4124 Duplicate window and saved notice in the add form`), a new branch starting with the first number and the title's words the push accepts (one never published is renamed so before its push, its clone keeping the old name), and its description holds one line a ticket: its Azure DevOps page and the builder's note of about 15 words.
 The card's builder writes both before publication as a card note (`card.change --note`) whose first line is `PR wording`, then `Title: <summary>`, then one `<ticket number>: <note>` line a ticket; the newest such note counts, the tickets are the `Azure DevOps` note's numbers, then those of each card the run carries, then any the wording note adds; the wording note has a line for each, carried cards' tickets included, and the branch takes its number and words from the run's own card alone.
@@ -48,14 +48,14 @@ Merged by hand on the forge, it lands.
 GitHub lists fork pull requests in `prs` and excludes them from review, verification and merging.
 Every eligible open pull request into the base gets its review card by itself (`pr-<project>-<n>`), a colleague's or the operator's own; our card's only at a head no verification passed.
 On a project with `forge.review_tag` configured, an eligible pull request whose title contains that tag gets this same review whatever its destination; untagged non-base pull requests do not.
-Eligible pull requests are verified off the merge queue on its destination's tip, its destination merged into its head: its checks, taking no test slot, then its round and its suite side by side, only the suite waiting for a test slot.
+Eligible pull requests are verified off the merge queue on its destination's tip, its destination merged into its head: its checks, taking no test slot, then its round and, when one is configured, its suite side by side, only the suite waiting for a test slot.
 When each PR review round starts, the review bot posts `Review started on <short-hash>.` on the PR, using the first seven characters of the PR’s source commit.
-A failed round still owes its suite, and the results are posted once both ended.
+A failed round still owes any configured suite, and the results are posted once the round and any suite ended.
 Its foreman reviews it as the "Review cards" skill says.
 A push is reviewed from the last reviewed source head to the new one, including after a failed round, rebase, force-push or revert.
 A pull request moved to another destination on the same head is verified again on the new one, its open round superseded.
 With the whole pull request as context, reviewers also trace the merged destination's effects into affected callers and dependents.
-At completion of every run, its round and its suite both ended, automatic or explicitly requested, the review bot posts its proven findings as line comments, each the issue and its proof, or “No findings.”; each pushed run gets its own result, without waiting for the merge queue.
+At completion of every run, its round and any configured suite ended, automatic or explicitly requested, the review bot posts its proven findings as line comments, each the issue and its proof, or “No findings.”; each pushed run gets its own result, without waiting for the merge queue.
 A failed suite also gets a neutral comment listing the failing tests by file when available, while a failed candidate install before the suite gets `Install failed at <short-hash>.` beside the review result.
 When a candidate install fails before checks, verification stops without a review round or suite and posts only `Install failed at <short-hash>.`.
 A review of our card's pull request, an older build's or of a head no verification passed, sends its findings, failed run and conflict to its builder alone, the operator told nothing, posting only a clean result.
