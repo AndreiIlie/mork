@@ -4,6 +4,7 @@ container of its own and the project's commands in one that is made for them alo
 usage: review.py <scratch folder> <image> <the other build's commit>, as common.py says.
 """
 
+import contextlib
 import os
 import sqlite3
 import subprocess
@@ -391,9 +392,27 @@ def passing():
           not kept() and entries() == ALL and settled() == [1, 2, 3], (kept(), entries(), settled()))
 
 
+@contextlib.contextmanager
+def changed_image():
+    """Has the project's image name another image, whose ID it gives, and the first one again after."""
+    first, other = f"{IMAGE}-first", f"{IMAGE}-other"
+    docker("tag", IMAGE, first)
+    try:
+        draft = docker("create", "--network", "none", IMAGE).stdout.strip()
+        try:
+            docker("commit", "--change", "LABEL demo.image=other", draft, other)
+        finally:
+            docker("rm", draft)
+        docker("tag", other, IMAGE)
+        yield docker("image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip()
+    finally:
+        docker("tag", first, IMAGE)
+        docker("image", "rm", "-f", first, other, ok=False)
+
+
 def remembering():
     scene("7. A suite's pass is remembered for its tree, command and image")
-    before = len(results("suite.result"))
+    before, asked = len(results("suite.result")), len(rounds())
     review()
     at, box = candidate()
     let("install", "checks")
@@ -401,6 +420,16 @@ def remembering():
     check("the same commit's checks run again, its suite and its round don't",
           results("checks.result")[-1]["head"] == at and len(results("suite.result")) == before
           and gone(box) and not entities("container"), len(results("suite.result")) - before)
+    with changed_image() as image:
+        review()
+        at, box = candidate()
+        let("install", "checks", "test")
+        wait("the review to end", lambda: card()["stage"] == "done")
+        last = results("suite.result")[-1]
+        check("with another image under the same name the suite runs again on that commit, and its result names the image",
+              len(results("suite.result")) == before + 1 and (last["commit"], last["image"]) == (at, image)
+              and results("checks.result")[-1]["image"] == image and len(rounds()) == asked
+              and gone(box) and not entities("container"), last)
 
 
 def closing():
