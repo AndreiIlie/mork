@@ -29,7 +29,6 @@ const PRE_89_REPORTS: [&str; 6] = [
          FROM entities ct
          JOIN entities c ON c.kind = 'card' AND c.id = json_extract(ct.data, '$.card')
          WHERE ct.kind = 'container' AND json_extract(c.data, '$.mode') = 'report'
-           AND COALESCE(json_extract(c.data, '$.contained'), 0) = 1
          ORDER BY ct.id",
     "SELECT 'unsettled job ' || j.id || ' of report ' || c.id
          FROM jobs j
@@ -55,7 +54,8 @@ const PRE_89_REPORTS: [&str; 6] = [
          WHERE a.status IN ('pending', 'started', 'held')
            AND COALESCE(json_extract(a.data, '$.cancelled'), 0) = 0
            AND json_extract(c.data, '$.mode') = 'report'
-           AND COALESCE(json_extract(c.data, '$.contained'), 0) = 1
+           AND (COALESCE(json_extract(c.data, '$.contained'), 0) = 1
+                OR json_extract(a.data, '$.what.kind') = 'remove-container')
          ORDER BY a.id",
 ];
 

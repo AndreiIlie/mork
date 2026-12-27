@@ -360,8 +360,8 @@ def opening(start_commit):
           tried["out"])
     c = card()
     all_jobs = [json.loads(d) for (d,) in rows("select data from jobs order by rowid")]
-    host_prep = [j["id"] for j in all_jobs if j.get("purpose", {}).get("card") == CARD
-                 and j["purpose"].get("purpose") in ("clone", "install")]
+    host_prep = [j["id"] for j in all_jobs if (p := j.get("purpose") or {}).get("card") == CARD
+                 and p.get("purpose") in ("clone", "install")]
     check("no host clone, host preview port, or automatic clone/install job ran for the report",
           not os.path.exists(f"{HOME}/clones/{CARD}") and c["port"] is None and c.get("seeded") == start_commit
           and not host_prep, (c.get("port"), c.get("seeded"), host_prep))
@@ -369,11 +369,14 @@ def opening(start_commit):
         code, parts = clone_state(seat)
         check(f"{seat} has a detached clone at the starting commit with no remote and no automatic install",
               code == 0 and parts == [start_commit, "DETACHED", "", "v1", "NO_INSTALL"], (code, parts))
+        has_skill = inside(seat, "test", "-f", "/run/mork/skills/delegating/SKILL.md")[0] == 0
+        got_input = inside(seat, "cat", "/run/mork/inputs/notes/brief.md")
+        no_link = inside(seat, "test", "!", "-e", "/run/mork/inputs/secret-link")[0] == 0
+        ro_skills = inside(seat, "touch", "/run/mork/skills/x", user="0")[0] != 0
+        ro_inputs = inside(seat, "touch", "/run/mork/inputs/x", user="0")[0] != 0
         check(f"{seat} receives read-only skills and inputs with symlinks skipped",
-              inside(seat, "test", "-f", "/run/mork/skills/delegating/SKILL.md")[0] == 0
-              and inside(seat, "cat", "/run/mork/inputs/notes/brief.md") == (0, "report-input-v1")
-              and inside(seat, "test", "!", "-e", "/run/mork/inputs/secret-link")[0] == 0
-              and inside(seat, "sh", "-c", "touch /run/mork/skills/x /run/mork/inputs/x", user="0")[0] != 0)
+              has_skill and got_input == (0, "report-input-v1") and no_link and ro_skills and ro_inputs,
+              (has_skill, got_input, no_link, ro_skills, ro_inputs))
     f_prompt = open(f"{folder(turns(FOREMAN)[0])}/stdin").read()
     r_prompt = open(f"{folder(turns(RESEARCHER)[0])}/stdin").read()
     check("the foreman's prompt describes the fixed detached clone, skipped inputs, and manual install",
@@ -1090,18 +1093,34 @@ def report_clones(start_commit):
           code == 0 and scratch_head != start_commit and not mirror_has and not repo_has
           and inside(RESEARCHER, "test", "!", "-e", "/work/demo/scratch-foreman.txt")[0] == 0
           and inside(FOREMAN, "test", "!", "-e", "/work/demo/scratch-r1.txt")[0] == 0, (code, scratch_head))
-    # Advance the project's base on the host repository and fetch into Mork's mirror.
+    # Advance the project's base on the host repository; starting demo-2 fetches it into Mork's mirror.
     write(f"{ROOT}/repo/version.txt", "v2\n")
     write(f"{ROOT}/repo/later.txt", "after-start\n")
     git("add", "-A")
     git("commit", "-qm", "Base advance v2")
     later_commit = git("rev-parse", "HEAD")
-    ok, said = ctl("fetch", "demo")
+    ok, said = ctl("start", CARD2, "--mode", "report", "--difficulty", "2.0")
     if not ok:
-        raise RuntimeError(f"fetch: {said}")
+        raise RuntimeError(f"start {CARD2}: {said}")
     wait("mirror to advance to v2", lambda: subprocess.run(
         ["git", "-C", f"{HOME}/mirrors/demo", "rev-parse", "refs/heads/master"],
         capture_output=True, text=True).stdout.strip() == later_commit)
+    wait("demo-2's container", lambda: container(FOREMAN2)["id"])
+    did(FOREMAN2, "card2")
+    c2_box = container(FOREMAN2)
+    c2_ran = [e["out"].strip() for e in log(FOREMAN2, "ran", "card2")]
+    check("a new report started after base advance sees the newer commit with no host clone",
+          c2_ran == [later_commit, "v2", "after-start"] and not os.path.exists(f"{HOME}/clones/{CARD2}"), c2_ran)
+    ok, said = ctl("close", CARD2, "demo close")
+    if not ok:
+        raise RuntimeError(f"close {CARD2}: {said}")
+    wait("demo-2's container to go", lambda: all(x["name"] != c2_box["name"] for x in entities("container")))
+    c2_turns = [j for j in turns(FOREMAN2) if not j["spec"].get("container")]
+    check("closing demo-2 removes its container, network, and folder with all turns in containers",
+          docker("container", "inspect", c2_box["id"], ok=False).returncode != 0
+          and docker("network", "inspect", c2_box["name"], ok=False).returncode != 0
+          and not os.path.exists(f"{HOME}/containers/{c2_box['name']}") and not c2_turns,
+          (c2_box["name"], c2_turns))
     # Renew the card's input file to verify pre-turn renewal too.
     write(f"{HOME}/work/{CARD}/notes/brief.md", "report-input-v2\n")
     c = card()
@@ -1123,10 +1142,11 @@ def report_clones(start_commit):
         f"mork ctl spawn {CARD} researcher '{late}' --difficulty code=2.0",
     ])
     did(FOREMAN, "follow-up")
-    f_ran = [e["out"].strip() for e in log(FOREMAN, "ran", "follow-up")]
+    f_entries = log(FOREMAN, "ran", "follow-up")
+    f_ran = [e["out"].strip() for e in f_entries]
     check("a follow-up on the foreman still sees the original commit, its scratch, and renewed inputs",
-          f_ran[:7] == ["/work/demo", "/work/demo", "v1", "NO_LATER", scratch_head, start_commit, "report-input-v2"],
-          f_ran)
+          f_ran[:7] == ["/work/demo", "/work/demo", "v1", "NO_LATER", scratch_head, start_commit, "report-input-v2"]
+          and f_entries[7]["code"] == 0, (f_ran, f_entries[7] if len(f_entries) > 7 else None))
     wait("the late researcher's container", lambda: container(RESEARCHER2)["id"])
     did(RESEARCHER2, "late")
     r2_ran = [e["out"].strip() for e in log(RESEARCHER2, "ran", "late")]
@@ -1181,24 +1201,13 @@ def report_clones(start_commit):
     done_asks = [a for a in entities("ask") if a["open"] and a["place"] == CARD and a["kind"] == "done"]
     check("report-ready completes cleanly with findings recorded",
           ok and bool(done_asks) and bool(messages("Report findings at v1.")), (ok, len(done_asks), shown[:200]))
-    return later_commit
 
 
-def finishing(later_commit):
-    scene("15. The end: done cleanup, no handoff capture, and a new report closed cleanly")
+def finishing():
+    scene("15. The end: done cleanup and no handoff capture")
     cleaned("`done`", lambda: ctl("done", CARD))
     check("no host clone and no handoff files from report containers were saved",
           not os.path.exists(f"{HOME}/clones/{CARD}") and not os.path.exists(f"{HOME}/records/demo/handoffs"))
-    # A new report started after base advance pins to the newer commit and cleans up on `close`.
-    ok, said = ctl("start", CARD2, "--mode", "report", "--difficulty", "2.0")
-    if not ok:
-        raise RuntimeError(f"start {CARD2}: {said}")
-    wait("demo-2's container", lambda: container(FOREMAN2)["id"])
-    did(FOREMAN2, "card2")
-    c2_ran = [e["out"].strip() for e in log(FOREMAN2, "ran", "card2")]
-    check("a new report started after base advance sees the newer commit with no host clone",
-          c2_ran == [later_commit, "v2", "after-start"] and not os.path.exists(f"{HOME}/clones/{CARD2}"), c2_ran)
-    cleaned("`close`", lambda: ctl("close", CARD2, "demo close"))
 
 
 def run():
@@ -1219,8 +1228,8 @@ def run():
     losing()
     dying(good)
     codex()
-    later_commit = report_clones(start_commit)
-    finishing(later_commit)
+    report_clones(start_commit)
+    finishing()
 
 
 play(run)
