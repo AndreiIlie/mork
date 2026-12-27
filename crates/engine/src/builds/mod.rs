@@ -183,7 +183,7 @@ pub struct Made {
 }
 
 /// Puts a finished build from its job's `io/` in place (its `web-dist` as `web/dist` when made with one), refusing one
-/// of another commit: via `builds/.tmp-<c>`, renamed to `builds/<c>`, the source folder removed (1.8.3, step 5).
+/// of another commit: via a staging folder in `builds/`, renamed to `builds/<c>`, the source folder removed (1.8.3, step 5).
 pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(), BuildError> {
     use std::io::Read;
     // Already in place (a crash after the rename, before the state knew): done, once.
@@ -214,14 +214,24 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(
         mini_protocols: Some(list(&v["mini_protocols"])),
         built_ms: clock::now_ms(),
     };
-    let tmp = home.builds().join(format!(".tmp-{commit}"));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let builds = home.builds();
+    std::fs::create_dir_all(&builds).map_err(io(builds.display().to_string()))?;
+    let (tmp, ()) =
+        files::temporary(&builds, commit, |tmp| std::fs::create_dir(tmp)).map_err(io(builds.display().to_string()))?;
     if let Err(e) = stage(&tmp, io_dir, &m, made) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    std::fs::rename(&tmp, home.builds().join(commit)).map_err(io(tmp.display().to_string()))?;
-    let _ = std::fs::remove_dir_all(home.builds().join("src").join(commit));
+    if let Err(e) = std::fs::rename(&tmp, builds.join(commit)) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        // Another build of this commit finished its rename first.
+        if manifest(home, commit).is_some_and(|existing| existing.commit == commit) {
+            let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
+            return Ok(());
+        }
+        return Err(io(tmp.display().to_string())(e));
+    }
+    let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
     Ok(())
 }
 
@@ -374,7 +384,6 @@ pub fn finish(home: &Home, spec: &mork_types::job::JobSpec, exit_ok: bool, err: 
     };
     if result.is_err() && !made.contained {
         let _ = std::fs::remove_dir_all(home.builds().join("src").join(&commit));
-        let _ = std::fs::remove_dir_all(home.builds().join(format!(".tmp-{commit}")));
     }
     result
 }

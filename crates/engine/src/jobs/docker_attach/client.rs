@@ -275,10 +275,11 @@ impl DockerClient {
         }
     }
 
-    /// Force-removes one container by exact ID (`DELETE /containers/{id}?force=1`); treats 404 as already removed.
+    /// Force-removes one container and its anonymous volumes by exact ID (`DELETE /containers/{id}?force=1&v=1`);
+    /// treats 404 as already removed.
     pub fn remove_container(&self, id: &str) -> Result<(), AttachError> {
         let id = validate_container_id(id)?;
-        let target = self.path(&format!("/containers/{id}?force=1"));
+        let target = self.path(&format!("/containers/{id}?force=1&v=1"));
         let resp = request(&self.socket, "DELETE", &target, None, MAX_JSON_BODY, Some(CONTROL_TIMEOUT))?;
         if matches!(resp.status, 200 | 204 | 404) { Ok(()) } else { Err(docker_http_error(resp.status, &resp.body)) }
     }

@@ -145,10 +145,28 @@ def commit(subject, files=(), gone=(), side=False):
     return made
 
 
+def launched(home, after=0):
+    """The `build` jobs recorded in `logs/processes.log` after byte offset `after`."""
+    path = f"{home}/logs/processes.log"
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        f.seek(after)
+        return [e for e in (json.loads(line) for line in f if line.strip()) if e.get("kind") == "build"]
+
+
+def in_container(ran, home):
+    if len(ran) != 1:
+        return False
+    argv = ran[0]["argv"]
+    return (ran[0]["walled"] is False and len(argv) >= 3 and argv[-2] == "container-build"
+            and argv[-1].startswith(f"{home}/builds/src/"))
+
+
 def refused(what, name, commit, before, says=""):
     """Checks that a build failed with those words, installed nothing, moved no pin and left nothing."""
     words = settled(name)
-    wrong = [n for n in os.listdir(f"{HOME}/builds") if n in (commit, f".tmp-{commit}")]
+    wrong = [n for n in os.listdir(f"{HOME}/builds") if n == commit or n.startswith(f".{commit}.tmp-")]
     after = clean()
     check(f"{what}: the build fails, installs nothing and leaves the pin, the shortcut and Docker as they were",
           words != "applied" and says in words and not wrong and pinned() == before and not any(after),
@@ -203,7 +221,11 @@ def by_itself():
     wait("its build", lambda: builds(tip))
     end = settled(builds(tip)[0]["id"])
     wait("the pin", lambda: is_pinned(tip))
-    check("it is built once and pinned", end == "applied" and len(builds(tip)) == 1, (end, len(builds(tip))))
+    made = builds(tip)
+    spec = made[0]["spec"]
+    check("it is built once, in a container, and pinned",
+          end == "applied" and len(made) == 1 and spec["wall"] == "none" and spec["argv"][1:2] == ["container-build"],
+          (end, len(made), spec["wall"], spec["argv"][1:]))
     check("no web pages are installed", installed(tip) == ["manifest.json", "mork"], installed(tip))
     check("nothing is left", not any(clean()))
 
@@ -425,10 +447,14 @@ def without_mork():
     scene("8. `mork build` with no engine running")
     made = commit("Build without an engine", {"alone.txt": ""}, side=True)
     kill_main()
+    log_path = f"{HOME}/logs/processes.log"
+    before = os.path.getsize(log_path) if os.path.exists(log_path) else 0
     r = subprocess.run([BIN, "build", made], env=environment(), capture_output=True, text=True)
+    ran = launched(HOME, before)
     after = remains()
-    check("it builds in a container and leaves nothing", r.returncode == 0 and bool(installed(made)) and not any(after),
-          r.stderr.strip() or after)
+    check("it builds in a container and leaves nothing",
+          r.returncode == 0 and bool(installed(made)) and in_container(ran, HOME) and not any(after),
+          (r.stderr.strip(), ran, after))
 
 
 def real_source():
@@ -441,9 +467,10 @@ def real_source():
     env = environment() | {"MORK_HOME": home, "MORK_CONFIG": config}
     began = time.monotonic()
     r = subprocess.run([BIN, "build", commit], env=env, capture_output=True, text=True)
-    took, at = time.monotonic() - began, f"{home}/builds/{commit}"
+    took, at, ran = time.monotonic() - began, f"{home}/builds/{commit}", launched(home)
     pages = os.path.exists(f"{at}/web/dist/index.html")
-    check(f"{commit} is built with its web pages in {took:.0f} s", r.returncode == 0 and pages, r.stderr.strip()[-600:])
+    check(f"{commit} is built in a container with its web pages in {took:.0f} s",
+          r.returncode == 0 and pages and in_container(ran, home), (r.stderr.strip()[-600:], ran))
     after = remains(home)
     check("nothing is left", not any(after), after)
     said = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=env))
