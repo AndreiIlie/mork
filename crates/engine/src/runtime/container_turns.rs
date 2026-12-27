@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mork_core::agents::turns::TurnPlan;
+use mork_core::agents::{closing, turns::TurnPlan};
 use mork_core::container::{clones, of_seat};
 use mork_core::decide::{Event, JobEnd};
 use mork_types::JobId;
@@ -48,8 +48,11 @@ impl Engine {
             // What was put beside the review is its foreman's alone, as on the host.
             let inputs =
                 (a.role != Role::Reviewer).then(|| container_files::inputs_of(&self.opts.home, c.card.as_str()));
-            let left = container_files::renew(&folder, self.ctx.skills.as_deref(), inputs.as_deref())
-                .map_err(|e| format!("its container couldn't be handed its skills and inputs: {e}"))?;
+            // A closing turn reads no evidence, and an ended card's folder may be gone.
+            let run = card.lookback.as_ref().filter(|_| card.stage.is_live() && !closing::ending_turn(a));
+            let required = run.map_or(&[][..], super::lookback::required);
+            let left = container_files::renew(&folder, self.ctx.skills.as_deref(), inputs.as_deref(), required)
+                .map_err(container_files::Unhanded::words)?;
             job.stdin.push_str(&container_files::left_line(&left));
             if let Some(list) = self.findings_list(a)? {
                 job.io_files.insert(Handed::FILE.to_owned(), list);

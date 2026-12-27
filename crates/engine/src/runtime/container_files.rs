@@ -1,7 +1,7 @@
 // What a full card's seat finds read-only under `/run/mork` beside its login: the running build's skills, and a copy of
 // what the project's orchestrator put in its card's `work/` folder. Both are renewed before each turn.
 
-use std::fs::Permissions;
+use std::fs::{File, Permissions};
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -16,14 +16,50 @@ const MOST_FILES: usize = 5000;
 const NAMED: usize = 20;
 const LEFT_OUT: &str = "inputs.left-out";
 
+/// Why a container's folder couldn't be brought in step.
+pub(super) enum Unhanded {
+    Io(io::Error),
+    /// A file its seat can't work without is missing or can't be read, which whoever put it there can mend.
+    Lacks(String),
+    /// Such a file is past the limits.
+    Over(String),
+}
+
+impl From<io::Error> for Unhanded {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl Unhanded {
+    /// What holds the seat's turn, and what to do about it.
+    pub(super) fn words(self) -> String {
+        match self {
+            Self::Io(e) => format!("its container couldn't be handed its skills and inputs: {e}"),
+            Self::Lacks(why) => format!("{why}. Put it right, then `resume` the seat, or `close` the card"),
+            Self::Over(why) => format!("{why}. This run can't fit, so `close` the card"),
+        }
+    }
+}
+
 /// Brings the container's folder in step with `skills` and with the seat's `inputs`, if it gets any, and returns the
-/// inputs that were left out.
-pub(super) fn renew(folder: &Folder, skills: Option<&Path>, inputs: Option<&Path>) -> io::Result<Vec<String>> {
+/// inputs that were left out: never one of `required`, which go in first.
+pub(super) fn renew(
+    folder: &Folder,
+    skills: Option<&Path>,
+    inputs: Option<&Path>,
+    required: &[&str],
+) -> Result<Vec<String>, Unhanded> {
     if let Some(from) = skills {
         renew_skills(folder, from)?;
     }
-    let mut c = Copying { left: Vec::new(), files: 0, bytes: 0 };
+    let mut c = Copying::default();
     if let Some(from) = inputs {
+        std::fs::create_dir_all(folder.inputs())?;
+        for name in required {
+            c.first(&from.join(name), &folder.inputs().join(name))?;
+        }
+        c.required = required;
         c.folder(from, &folder.inputs(), Path::new(""))?;
     }
     let list = folder.inputs().with_file_name(LEFT_OUT);
@@ -44,7 +80,7 @@ fn renew_skills(folder: &Folder, from: &Path) -> io::Result<()> {
     if !to.exists() {
         let part = link.with_file_name(".skills");
         tree::remove(&part)?;
-        Copying { left: Vec::new(), files: 0, bytes: 0 }.folder(from, &part, Path::new(""))?;
+        Copying::default().folder(from, &part, Path::new(""))?;
         std::fs::rename(&part, &to)?;
     }
     if std::fs::read_link(&link).is_ok_and(|t| t == seen) {
@@ -61,13 +97,40 @@ fn renew_skills(folder: &Folder, from: &Path) -> io::Result<()> {
     Ok(())
 }
 
-struct Copying {
+#[derive(Default)]
+struct Copying<'a> {
     left: Vec<String>,
     files: usize,
     bytes: u64,
+    // Names at the top that were copied, and counted, before the rest.
+    required: &'a [&'a str],
 }
 
-impl Copying {
+impl Copying<'_> {
+    fn first(&mut self, from: &Path, to: &Path) -> Result<(), Unhanded> {
+        let lacks = |why: String| Unhanded::Lacks(format!("the required input {} {why}", from.display()));
+        let is = match std::fs::symlink_metadata(from) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(lacks("is missing".into())),
+            Err(e) => return Err(lacks(format!("can't be read: {e}"))),
+            Ok(is) if !is.is_file() => return Err(lacks("isn't a plain file".into())),
+            Ok(is) => is,
+        };
+        File::open(from).map_err(|e| lacks(format!("can't be read: {e}")))?;
+        if self.file(from, to)? {
+            return Ok(());
+        }
+        let before = match self.bytes {
+            0 => String::new(),
+            n => format!(", after {n} bytes of other required input"),
+        };
+        Err(Unhanded::Over(format!(
+            "the required input {} is {} bytes{before}, past the limit of {MOST_BYTES} bytes ({} MiB) for a seat's inputs",
+            from.display(),
+            is.len(),
+            MOST_BYTES >> 20
+        )))
+    }
+
     // Makes `to` hold what `from` does: plain files and folders alone, each readable by the container's user.
     fn folder(&mut self, from: &Path, to: &Path, rel: &Path) -> io::Result<()> {
         std::fs::create_dir_all(to)?;
@@ -83,6 +146,10 @@ impl Copying {
             let (src, name) = (e.path(), e.file_name());
             let (dest, rel) = (to.join(&name), rel.join(&name));
             let kind = e.file_type()?;
+            if rel.parent() == Some(Path::new("")) && self.required.iter().any(|r| name == *r) {
+                kept.push(name);
+                continue;
+            }
             if kind.is_dir() {
                 if std::fs::symlink_metadata(&dest).is_ok_and(|m| !m.is_dir()) {
                     std::fs::remove_file(&dest)?;
@@ -118,7 +185,7 @@ impl Copying {
         }
         let part = to.with_file_name(".mork-part");
         tree::remove(&part)?;
-        let mut out = std::fs::File::create(&part)?;
+        let mut out = File::create(&part)?;
         io::copy(&mut src, &mut out)?;
         let runs = is.permissions().mode() & 0o100 != 0;
         out.set_permissions(Permissions::from_mode(if runs { 0o755 } else { 0o644 }))?;

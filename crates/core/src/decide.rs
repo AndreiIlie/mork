@@ -5,10 +5,11 @@ use mork_types::Command;
 use mork_types::config::{Cli, Config};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::state::{Job, Sender};
-use mork_types::{AgentKey, CardId, JobId};
+use mork_types::{AgentKey, CardId, JobId, Sha};
 use serde_json::Value;
 
 use crate::agents::{turns, usage};
+use crate::lifecycle::lookback;
 use crate::maintenance::updates;
 use crate::reviews::registry::Folder;
 use crate::state::{Change, State};
@@ -87,6 +88,12 @@ pub enum Event {
     TurnUnmade {
         agent: AgentKey,
         reason: String,
+    },
+    /// A contained look-back's inputs were written, where its seats read them, from the commit its history starts at.
+    LookbackPrepared {
+        card: CardId,
+        from: Option<Sha>,
+        inputs: String,
     },
     /// A container seat's owed turn has no login to start on: it waits behind a red ask, its turn owed.
     LoginHeld {
@@ -344,6 +351,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::JobEnded { id, end } => crate::agents::ends::ended(state, id, end, ctx),
         Event::WallMissing { agent, reason } => crate::agents::seats::held(state, agent, reason, "wall.missing", ctx),
         Event::TurnUnmade { agent, reason } => crate::agents::seats::held(state, agent, reason, "turn.unmade", ctx),
+        Event::LookbackPrepared { card, from, inputs } => lookback::prepared(state, card, from.as_ref(), inputs, ctx),
         Event::BuildEnded { id, commit, result, pinned } => {
             updates::build_ended(state, id, commit, result, pinned, ctx)
         }

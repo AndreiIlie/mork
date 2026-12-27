@@ -237,7 +237,7 @@ Mork never pulls one.
 A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
-Report cards, full cards with the reviews of their branches, and standalone branch or PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews).
+Report cards, look-backs, full cards with the reviews of their branches, and standalone branch or PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews).
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
 Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
@@ -248,7 +248,8 @@ It is refused too when a plain `checks` command names the project's host `repo` 
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
 `preview`, `demo` and `visual` are refused for one that runs.
-`lookback` is refused with nothing made, automatic look-backs pass the project over, and fork PRs stay excluded.
+A look-back runs as a report card does and is refused with nothing made for the same `copy` files: scheduled and automatic look-backs pass such a project over.
+Fork PRs stay excluded.
 No seat of a container card runs on the host instead, and nothing of a container card does but Git (and a PR review's forge calls), even if the section is removed while the card lives.
 In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
 A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
@@ -380,6 +381,9 @@ Before each turn every container card's seat (a report card, a full card, its re
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Links and special files aren't copied, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
+A look-back's own inputs, `lookback.json` and for a Dream `corrections.json`, go in first and count once within those limits.
+When one of them is missing, unreadable or past the limits, the seat's turn doesn't start: its error names the file and the reason.
+Put a missing or unreadable file right and `resume` the seat; `close` a run whose inputs can't fit.
 
 **A full card's install, checks and suite.**
 Mork runs them in the builder's container and clone, never on the host, as its other work there.
@@ -1259,7 +1263,7 @@ Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card
 The `passes` rows give each read's mode, last completion and running card.
 Scheduled rows include thresholds.
 Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`.
-The bar is `null` when no eligible pool supplies a spare-quota value for the calculation.
+The bar uses the pools that the project's look-back foreman can run on, in its container for a project that has them, and is `null` when none of those gives a spare-quota value.
 An eligible pool with zero spare still gives a numeric bar.
 An auto Deep sweep row gives the completed `pulses` since its latest reset and the `target` of six.
 A local project has `local: true` and `forge: {"kind":"local"}`.
@@ -1275,10 +1279,12 @@ Example: `mork ctl projects`
 The default read is `pulse`.
 Its foreman runs at the read's fixed difficulty from the shipped score table, reading its `builder.reasoning` rows, and the engine chooses its model and effort at the command (see `pick`); the command names no model, effort or CLI.
 Only the operator may start a pass by command.
-The command refuses an unknown read or project, a project with a `container` section, a project with a live look-back, or a read for which the engine finds no open candidate, saying why and naming the pools without a price.
+The command refuses an unknown read or project, a project with a `container` section that lists `copy` files, a project with a live look-back, or a read for which the engine finds no open candidate, saying why and naming the pools without a price.
 
 Answers `{"lookback": {"card"}}`.
 The engine starts the report on a new card, `lookback-<project>-<n>`, with a fixed commit and a file of inputs named in its description.
+In a project with a `container` section its seats run in containers, each with a clone of its own at that commit, as "A report card's clones" under `### container` says.
+The engine writes its inputs once, before the first turn of any of its seats, into the card's `work/` folder, and every seat reads them under `/run/mork/inputs/`.
 Pulse covers commits since its last run, ended cards since that run started, and the instructions and open cards touched by the landed changes.
 With no saved commit, Pulse looks for the last recorded base tip before the seven-day cutoff; the skill gives the fallback if that tip is unavailable.
 With no ended-card cursor, Pulse reads the past seven days of ends.
@@ -1304,7 +1310,7 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps, computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps (for a project with a `container` section, only the Claude and Codex pools its containers take), computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
 In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations (or, on `vibe`, by the monthly headroom after live reservations: `100` minus current monthly use and reserved monthly points, rounded down within 0 through 100).
 Subtract the current five-hour use and reserved points from 88, express what remains as a percentage of 88, and round down within 0 through 100.
@@ -1312,7 +1318,7 @@ A missing or expired five-hour reading counts as zero use.
 A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, a `vibe` pool without verified `ready` Pro and PAYG-off status, a usable derived monthly rate from a verified allowance and supported currency (`USD` or `EUR`) and a fresh unexpired monthly reading (which `burn` never waives), or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
 An unread week or a missing Fable row on a signed-in Claude pool leaves that window open.
 A missing five-hour share permits a run unless the limit is reached.
-Using the highest spare among those open pools, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
+Using the highest spare among the open pools for its project, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
 The first eligible auto Deep sweep in project order starts before Pulse or Dream.
 Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
 Each project can have one live look-back, and only one auto pass can be live across all projects.
@@ -1329,6 +1335,7 @@ An earlier `done` or `close` ends the card without recording a run.
 Each Project Look back row shows the pass name and mode, with the mode linking to the project's settings.
 Idle rows show the last run's age (or `none yet`) and, when known, the number of commits since its fixed commit.
 Idle auto rows also show progress against the target and a waiting reason, using completed Pulses for Deep sweep.
+In a container project that lists `copy` files the reason is always that copy files can't go to containers.
 Without a target, an idle auto row shows only its score and waiting reason below the last-run line.
 During a run its row shows `running` and links to the card, and the other passes' buttons are hidden for that project.
 Otherwise each Look back button starts its pass at once, and a refusal shows above the list.
@@ -2608,6 +2615,8 @@ Answers `{"memory.write": {"memory", "name", "rewrote", "staged"?}}`.
 A held write returns `staged: true`.
 
 A live Dream foreman can edit its own project's memory immediately.
+In its room it can do so until the report ends, between its turns too, as from a script in its container, and after `report-ready` while a manual run waits for `done`.
+Its researchers and its direct-message seat can't.
 The engine refuses a name another writer changed or deleted during the run.
 Each applied edit records its previous and new contents in the card journal.
 
@@ -2699,7 +2708,7 @@ Example: `mork ctl --as orchestrator:example.com notes example.com`
 
 Deletes for good only the named notes of the project.
 The operator and orchestrators may delete notes.
-A live Dream foreman may delete only its project's lesson notes.
+A live Dream foreman may delete only its project's lesson notes, for as long as it may edit memory immediately (`memory.write`).
 A mixed selection is refused in full.
 `ids` is a non-empty list of ids as strings, separated by spaces or commas in the CLI.
 An id the project doesn't hold refuses the whole deletion.

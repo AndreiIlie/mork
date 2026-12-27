@@ -721,9 +721,8 @@ def refusals():
     check("manual `review` refused when no container can run `checks`", not ok and "container" in said and not made(), said)
     ok, said = ctl("review", "demo", "98", "--difficulty", "2.0")
     check("manual `review` refused for a GitHub fork PR", not ok and "fork" in said and not made(), said)
-    ok, said = ctl("lookback", "demo")
-    check("`lookback` stays refused in a container project with updated wording",
-          not ok and "branch or PR reviews" in said and not made(), said)
+    ok, said = ctl("lookback", "copied")
+    check("`lookback` refused on project with `copy` files", not ok and "`copy`" in said and not made(), said)
     ok, said = ctl("start", "demo-1", "--mode", "full", "--difficulty", "2.0")
     check("full card `start` stays refused on the hosted forge container project `demo`",
           not ok and "demo runs its seats in containers" in said and "GitHub" in said and not made(), said)

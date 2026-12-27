@@ -36,17 +36,6 @@ pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
     ctx.config.projects.get(project).is_some_and(|p| p.container.is_some())
 }
 
-/// Why `what` can't start in the project, whose seats would need containers it can't have yet.
-pub(crate) fn refusal(project: &str, what: &str, ctx: Ctx<'_>) -> Result<(), String> {
-    if !selected(project, ctx) {
-        return Ok(());
-    }
-    Err(format!(
-        "{project} runs its seats in containers ([projects.{project}.container]), where only report cards, full cards \
-         and branch or PR reviews run yet: {what} can't start there, and nothing of it runs on the host instead"
-    ))
-}
-
 /// Whether a CLI of a container's image can be signed in there by this host's Mork.
 pub(crate) fn runs(cli: Cli) -> bool {
     matches!(cli, Cli::Claude | Cli::Codex)

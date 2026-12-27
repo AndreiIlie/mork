@@ -320,8 +320,9 @@ def refusals():
     scene("1. A project with containers refuses what it can't run in them")
     made = lambda: (rows("select kind, id from entities where kind in ('card', 'agent', 'container')"), turns())
     before = made()
-    ok, said = ctl("lookback", "demo")
-    check("a look-back is refused, nothing made", not ok and "container" in said and made() == before, said)
+    ok, said = ctl("lookback", "copied")
+    check("a look-back of a project listing copy files is refused, nothing made",
+          not ok and "`copy`" in said and made() == before, said)
     ok, said = ctl("start", "copied-1", "--mode", "report", "--difficulty", "2.0")
     check("a report on a project listing copy files is refused, nothing made",
           not ok and "copy" in said and made() == before and not os.path.exists(f"{HOME}/clones/copied-1"), said)

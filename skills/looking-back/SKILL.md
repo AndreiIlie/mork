@@ -7,7 +7,7 @@ description: "Use for Pulse and Deep Sweep, the project look-back reads that lea
 
 Read `mork ctl card.show <card>` for the read, fixed commit and input file.
 Keep using that commit if `origin/<base>` moves.
-The file is under `.git/mork/`, read-only in the report wall.
+The description names the input file: under `.git/mork/` in the clone, read-only in the report wall, or under `/run/mork/inputs/` in a container.
 Change no code and write no card.
 
 ## Method
@@ -24,6 +24,7 @@ Change no code and write no card.
 - Keep files needed next turn in `.git/mork/handoff/`, the writable folder in the report wall.
   Remove scratch files before the final report.
   Files left there become a handoff note.
+  In a container that folder is scratch in your own clone: nothing in it becomes a note or reaches another seat, so put what others need into your report or a message.
 
 ## Pulse
 

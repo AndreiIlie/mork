@@ -46,10 +46,11 @@ fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
         card_words(&place, builds)
     };
     if a.role != Role::Reviewer {
-        out.push_str(
-            "`/run/mork/inputs/` holds a copy of what the project's orchestrator put in the card's `work/` folder, \
-             read-only and renewed before each turn.\n",
-        );
+        let own = if c.lookback.is_some() { "the look-back's inputs and " } else { "" };
+        out.push_str(&format!(
+            "`/run/mork/inputs/` holds a copy of {own}what the project's orchestrator put in the card's `work/` \
+             folder, read-only and renewed before each turn.\n",
+        ));
     }
     out.push_str(
         "`/run/mork/skills/` holds your skills, read-only and renewed before each turn. The shared `work/` folder \

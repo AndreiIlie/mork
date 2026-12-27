@@ -63,7 +63,8 @@ fn read_settings(path: &Path) -> Result<Settings, String> {
 }
 
 fn request(words: &[String]) -> Request {
-    let names_file = |w: &String| w.starts_with("--") && w.ends_with("-file");
+    // A bare `--file` names a path to cite, which travels as a word alone.
+    let names_file = |w: &String| w.strip_prefix("--").is_some_and(|w| w.len() > "-file".len() && w.ends_with("-file"));
     let named = words.windows(2).filter(|w| names_file(&w[0])).map(|w| w[1].clone());
     let files: BTreeMap<String, File> = named.map(|path| (path.clone(), read_file(&path))).collect();
     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();

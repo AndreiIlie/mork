@@ -1,9 +1,9 @@
 # Seats in Docker containers: the disposable run
 
-In a project with `[projects.<name>.container]`, each seat of a report card, of a full card and its review, or of a standalone branch or PR review, runs in a rootless Docker container of its own.
+In a project with `[projects.<name>.container]`, each seat of a report card or look-back, of a full card and its review, or of a standalone branch or PR review, runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs it on a host you can throw away, in one of six ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
+One script runs it on a host you can throw away, in one of seven ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
 [The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
 
@@ -24,16 +24,16 @@ One script runs it on a host you can throw away, in one of six ways: a report ca
   The run with the real CLIs needs a host without it.
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
 - `git`, `tar`, `python3` and a `bwrap` that can make a user namespace.
-  Mork uses `bwrap` for host-mode cards and reports, such as the host project in the real-CLI and builder runs.
+  Mork uses `bwrap` for host-mode cards and reports, such as the host project in the real-CLI, builder and look-back runs.
 - A local base image with Node, Git, `tar`, glibc 2.35 or newer, `libgcc_s` and a user `node`.
-  Use `docker pull node:24-trixie` for the report, builder, branch review and PR review runs (every container card now needs Git and `/work/<project>`).
+  Use `docker pull node:24-trixie` for the report, builder, branch review, PR review and look-back runs (every container card now needs Git and `/work/<project>`).
   Without CLIs and system certificates this base alone is [no image for live agents](#an-image-for-live-agents).
-  The builder's and the PR review's runs also run that image's Node on the host, which needs `libstdc++6` there.
+  The builder's, the PR review's and the look-backs' runs also run that image's Node on the host, which needs `libstdc++6` there.
   For both demos and live agents, use glibc 2.39 or newer to avoid a loader warning on Mork builds with a weak dependency on `GLIBC_2.39`.
   Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
-  The builder's run, the branch review's and the self-build's need the first alone; the PR review's run needs a third build with a bumped Mini-Mork protocol from a temporary patched copy of the source, as [The PR review's run](#the-pr-reviews-run) says.
+  The builder's run, the branch review's, the look-backs' and the self-build's need the first alone; the PR review's run needs a third build with a bumped Mini-Mork protocol from a temporary patched copy of the source, as [The PR review's run](#the-pr-reviews-run) says.
 
 The script checks these first, apart from the host loopback setting, the stand-ins' internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
@@ -61,6 +61,7 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 | `DEMO_REVIEW` | unset | `1` chooses [the branch review's run](#the-branch-reviews-run) |
 | `DEMO_PR` | unset | `1` chooses [the PR review's run](#the-pr-reviews-run) |
 | `INCOMPAT_MORK_BIN` | none, required for `DEMO_PR=1` | The third build with another Mini-Mork protocol, for the upgrade exception |
+| `DEMO_LOOKBACK` | unset | `1` chooses [the look-backs' run](#the-look-backs-run) |
 | `DEMO_SELF_BUILD` | unset | `1` chooses [the self-build's run](#the-self-builds-run) |
 | `DEMO_SOURCE` | the script's own checkout | The checkout whose last commit the self-build's run builds |
 | `BASE_IMAGE` | `node:24-trixie`; none for the self-build's, required | The local image the script builds on |
@@ -74,7 +75,7 @@ The exit code is 1 when a check failed.
 
 **What runs.**
 A real Mork, with its own home, configuration, board, repository and logins with made-up tokens in `/tmp/mork-demo.*`.
-It verifies that a container project listing `copy` files refuses a report start, then starts a report card whose foreman spawns initial and late researchers and runs a direct-message seat, each with its own detached container clone at `/work/demo` fixed to the starting commit (no host working clone or automatic install, skills and inputs delivered, scratch and `.git/mork/handoff/` isolated, pinned commit preserved across base advance and container-loss recovery, and cleaned up on `done` and `close`).
+It verifies that a container project listing `copy` files refuses a look-back and a report start, then starts a report card whose foreman spawns initial and late researchers and runs a direct-message seat, each with its own detached container clone at `/work/demo` fixed to the starting commit (no host working clone or automatic install, skills and inputs delivered, scratch and `.git/mork/handoff/` isolated, pinned commit preserved across base advance and container-loss recovery, and cleaned up on `done` and `close`).
 `claude` and `codex` in their containers are small Node programs, [one](container-agents-demo/claude) speaking Claude's stream format and [one](container-agents-demo/codex) Codex's app-server requests.
 Each shows the account of the login it was handed and does what `@demo` lines in its messages say.
 [run.py](container-agents-demo/run.py), with the helpers in [common.py](container-agents-demo/common.py), sends those lines with `mork ctl`, changes the made-up logins, kills parts of the setup, and compares what Mork saved.
@@ -233,7 +234,7 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 
 [pr.py](container-agents-demo/pr.py) runs a local simulated GitHub REST and GraphQL server backed by bare Git repositories and covers:
 
-- Refusals and exclusions: fork PRs, `copy` projects and unfit `checks` projects are skipped automatically and refused manually; `lookback` and full cards on hosted forges stay refused.
+- Refusals and exclusions: fork PRs, `copy` projects and unfit `checks` projects are skipped automatically and refused manually; a `lookback` of a `copy` project and full cards on hosted forges are refused.
 - Automatic base PR review with a moved base merged in: isolated verification container (no agent, no login, `mork ctl` refused, no host checkout mount), parallel suite and round, verification container removed while the round stays open, clean inline comments and a failed-suite comment posted.
 - Stopped seat containers: after posting, the foreman and both reviewers stop in Docker with no login and no Mini-Mork while findings stay on the host.
 - Colleague thread replies, retry and selective restart: a new commit reads colleague replies on the host before round 2, a tracked-file mutation holds the verification run behind a red ask and `resume` runs in a new container, the foreman and `reviewer-1` restart in their same container IDs while `reviewer-2` stays stopped, `reviewer-1` runs its kept script and resolves thread #1, `reviewer-2` restarts and drops #2, and a clean round posts `No findings.` and stops all three containers again.
@@ -241,6 +242,35 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 - Plain manual `review`, `reword` and `answer`: an untagged non-base PR starts on `review`, a finding hitting `[internals] words` is returned once, refused on post and posted cleanly after `mork ctl reword`, and a second manual `review` restarts its stopped container, reads a colleague reply and answers it with `mork ctl answer`.
 - Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-6 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
 - Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with only Git candidate jobs run on the host for container reviews.
+
+## The look-backs' run
+
+```sh
+DEMO_LOOKBACK=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
+```
+
+Its host, its stand-ins, its folder and its clean-up are those of the runs above, and it needs no internet.
+One more project runs its seats on the host, with the same stand-in, and another lists `copy` files.
+The landings, the failed tools and the quota stances that the look-backs read are made up in the scratch folder.
+
+[lookback.py](container-agents-demo/lookback.py) covers:
+
+- A look-back of the project with `copy` files is refused, and nothing is made.
+- Deep Sweep, started by command: the foreman, its researchers and its direct-message seat each have a detached clone at the commit it started on, and the same read-only `lookback.json`.
+  The host has no clone, port, clone job or install of it.
+- A proposal that cites three files of 800 KiB is filed with their names, while a text or a task given in a file or on standard input still arrives.
+- A newer base, a late researcher, a killed Mork and a container lost behind its back change neither the commit nor the inputs.
+- With 5,001 optional files the look-back's own input stays and the seat is told what was left out.
+  While that input is missing or over 256 MiB no turn starts, the seat's status says which file and what to do, and `resume` goes on once it is right again.
+- `done` records the commit that was read, not the newer base.
+- A scheduled Pulse starts by its threshold and reads from the last landing of more than a week ago, with the ended cards and the failed tools since.
+  An open question holds its end, and it records itself once that is answered.
+- Dream reads the operator's words on the card that landed.
+  Its foreman edits the project's memory and deletes lessons at once, in its turns, between them and after `report-ready`, and a script it left running can't once the card has ended.
+  Its researcher and its foreman's direct-message seat are refused both.
+- A look-back of the project on the host has its clone, its port and its inputs there, as before.
+- An auto Dream starts by the spare quota of the pools its own foreman can run on: agy's lowers the bar on the host alone, Claude's starts the one in containers, and the project with `copy` files neither starts nor holds the others back.
+- After the daily clean-up no clone, inputs or container folder of a look-back is left.
 
 ## The self-build's run
 
@@ -416,7 +446,7 @@ Only the build sandbox shows these, without Docker or with a stand-in that refus
 
 - A branch review is refused, and nothing is made, when no container can run the project's checks, and while a review of the branch that began on the host is live.
   Once that one is ended, the next runs in containers.
-- `lookback` is refused with nothing made.
+- `lookback` was refused with nothing made, as it was in every project with containers until look-backs ran in them.
 - Docker that can't name the image, or can't make the container, holds the review behind a red ask.
   `resume` tries again, and `close` leaves nothing.
 - In a clone made for verification alone, an install, checks or a suite that fail give their results, a file that Git doesn't track is no fault, and a changed tracked file or a moved commit is.
@@ -464,7 +494,7 @@ Not shown in any run:
 | Read-only mounts, no host files or sockets inside | only what Mork asks Docker for | shown |
 | Requests by root and by the image's user count as the container's seat | one user only | shown |
 | A host process is refused on a seat's socket | shown | shown |
-| A look-back and a researcher's `spawn` are refused | shown | shown |
+| A look-back, which every such project refused then, and a researcher's `spawn` are refused | shown | shown |
 | One request ID in two seats, a lost reply, a changed body | shown | shown |
 | A check outlives its turn and a reload, and wakes its seat once | shown | shown |
 | Two seats writing at the same time, each record once | shown | shown |
@@ -920,6 +950,6 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - A Mork that restarts after Codex's access was refused, while its first usage read gets no answer: it finds a refusal it has forgotten by that read, for which a Codex turn in a container waits 20 seconds at most, and without an answer that turn is refused once more.
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
-- Look-backs, which such a project refuses.
+- A look-back in containers: [its run](#the-look-backs-run) is written, and hasn't run on a host with Docker yet.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
 - A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.

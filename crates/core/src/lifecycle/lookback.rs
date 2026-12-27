@@ -80,9 +80,12 @@ pub(super) fn begin(
     start: Start<'_>,
     ctx: Ctx<'_>,
 ) -> Result<CardId, String> {
-    crate::container::refusal(project.as_str(), "a look-back", ctx)?;
     let state = p.state;
     let id = next_id(state, project.as_str());
+    let title = format!("{} on {project}", read.spec().button);
+    let mut c = Card::new(id.clone(), project.as_str(), &title, Mode::Report, 1, ctx.now);
+    c.contained = crate::container::selected(project.as_str(), ctx);
+    crate::container::clones::startable(&c, ctx)?;
     let trigger = match start {
         Start::Manual => Trigger::Manual,
         Start::Scheduled(_) => Trigger::Scheduled,
@@ -92,10 +95,9 @@ pub(super) fn begin(
     if let Start::Auto(quota, _) = &start {
         window.pool = Some(quota.pool.clone());
     }
-    let title = format!("{} on {project}", read.spec().button);
-    let mut c = Card::new(id.clone(), project.as_str(), &title, Mode::Report, 1, ctx.now);
-    c.port = super::start::port(p, ctx);
-    c.description = description(&window, ctx.now, false);
+    // Nothing in a container serves a preview, so its card takes none of the host's ports.
+    c.port = if c.contained { None } else { super::start::port(p, ctx) };
+    c.description = description(&window, ctx.now);
     c.lookback = Some(window);
     c.first_seq = p.next_seq;
     p.put_card(c.clone());
@@ -143,6 +145,7 @@ fn window(state: &State, project: &ProjectId, read: Read, trigger: Trigger, now:
         since_ms: None,
         ended_since_ms: None,
         through: None,
+        inputs: None,
         trigger,
         pool: None,
         at_start: Some(counts(state, project)),
@@ -182,15 +185,38 @@ pub fn withdrawals(state: &State, project: &ProjectId, cards: &[CardId]) -> BTre
 pub fn fetched(card: &mut Card, tip: &Sha) {
     let Some(run) = card.lookback.as_mut().filter(|r| r.through.is_none()) else { return };
     run.through = Some(tip.clone());
-    card.description = description(run, card.started_ms, false);
+    card.description = description(run, card.started_ms);
 }
 
 pub(super) fn cloned(card: &mut Card, result: &Value) {
-    let (Some(run), Some(inputs)) = (card.lookback.as_mut(), result.get("lookback")) else { return };
-    if let Some(from) = inputs.get("from").and_then(Value::as_str) {
-        run.from = Some(Sha::new(from));
+    if let Some(inputs) = result.get("lookback") {
+        written(card, inputs.get("from").and_then(Value::as_str).map(Sha::new), INPUT_FILE);
     }
-    card.description = description(run, card.started_ms, true);
+}
+
+fn written(card: &mut Card, from: Option<Sha>, inputs: &str) {
+    let Some(run) = card.lookback.as_mut() else { return };
+    if from.is_some() {
+        run.from = from;
+    }
+    run.inputs = Some(inputs.to_owned());
+    card.description = description(run, card.started_ms);
+}
+
+/// Whether a look-back's seats run in containers and its inputs are still to be written.
+pub fn unprepared(card: &Card) -> bool {
+    card.contained && card.stage.is_live() && card.lookback.as_ref().is_some_and(|r| r.inputs.is_none())
+}
+
+/// The inputs of a contained look-back were written, once for all its seats, which read them at `inputs`.
+pub(crate) fn prepared(state: &State, card: &CardId, from: Option<&Sha>, inputs: &str, ctx: Ctx<'_>) -> Decision {
+    let mut d = Decision::default();
+    let Some(mut c) = state.cards.get(card).filter(|c| unprepared(c)).cloned() else { return d };
+    written(&mut c, from.cloned(), inputs);
+    let mut p = Poster::for_ctx(state, ctx);
+    p.put_card(c);
+    p.finish(&mut d);
+    d
 }
 
 pub(super) fn dismissed(p: &mut Poster<'_>, card: &Card) {
@@ -244,7 +270,7 @@ pub fn sweep_pulses_after(count: u32, kind: &str, read: Read) -> Option<u32> {
     }
 }
 
-fn description(run: &Run, started_ms: i64, prepared: bool) -> String {
+fn description(run: &Run, started_ms: i64) -> String {
     let through = run.through.as_ref().map(Sha::as_str).unwrap_or("pending clone");
     let spec = run.read.spec();
     let scope = if let Some(ended_since) = run.ended_since_ms {
@@ -258,8 +284,8 @@ fn description(run: &Run, started_ms: i64, prepared: bool) -> String {
         format!("Run the `{}` read at `{through}`.", spec.name)
     };
     let mut inputs = String::new();
-    if prepared {
-        inputs = format!("\n\nRead the run's inputs in `{INPUT_FILE}`.");
+    if let Some(at) = &run.inputs {
+        inputs = format!("\n\nRead the run's inputs in `{at}`.");
         if run.read == Read::Pulse && run.from.is_none() {
             inputs.push_str(" No recorded landing supplies the starting commit. Use the skill's cutoff fallback.");
         }

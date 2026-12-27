@@ -5,9 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 89 gives Docker report seats private clones pinned at start: a pre-89 state with a live or winding-down
-/// container report is refused until that report finishes on its previous build. Nothing in the database is rewritten.
-pub const NEWEST: u32 = 89;
+/// Version 90 runs look-backs in containers, which an earlier build would run without their inputs: nothing in the
+/// database is rewritten, so it is there to keep such a build from opening this state.
+pub const NEWEST: u32 = 90;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

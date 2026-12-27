@@ -33,6 +33,11 @@ pub(crate) fn by_builder(card: &Card) -> bool {
 
 const COPY_REFUSED: &str = "it lists `copy` files, which come from your own checkout and would have to leave it";
 
+/// Whether the project runs its cards in containers and lists `copy` files, so that no report of it starts.
+pub(crate) fn copies(project: &str, ctx: Ctx<'_>) -> bool {
+    super::selected(project, ctx) && ctx.config.projects.get(project).is_some_and(|p| !p.copy.is_empty())
+}
+
 /// Why a report or full card can't start in a container project: what it needs would come from, or run on, the host.
 pub(crate) fn startable(c: &Card, ctx: Ctx<'_>) -> Result<(), String> {
     let Some(p) = ctx.config.projects.get(&c.project).filter(|_| owns(c)) else { return Ok(()) };

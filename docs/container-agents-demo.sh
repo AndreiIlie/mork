@@ -2,8 +2,8 @@
 # Reproducible demonstration of `[projects.<name>.container]` on a disposable host with rootless Docker:
 # a real Mork in a scratch folder runs seats in containers. With stand-in CLIs it runs a report card, with
 # DEMO_BUILDER=1 a full card to its landing, with DEMO_REVIEW=1 a branch's reviews, with DEMO_PR=1 pull request
-# reviews and the upgrade exception against a simulated GitHub forge or, with DEMO_SELF_BUILD=1, Mork's builds of
-# itself; on a host taken offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider.
+# reviews and the upgrade exception against a simulated GitHub forge, with DEMO_LOOKBACK=1 the look-backs or, with
+# DEMO_SELF_BUILD=1, Mork's builds of itself; on a host taken offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider.
 # See docs/container-agents.md.
 set -euo pipefail
 
@@ -12,10 +12,12 @@ REAL_CLIS="${REAL_CLIS:-}"
 DEMO_BUILDER="${DEMO_BUILDER:-}"
 DEMO_REVIEW="${DEMO_REVIEW:-}"
 DEMO_PR="${DEMO_PR:-}"
+DEMO_LOOKBACK="${DEMO_LOOKBACK:-}"
 DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
 BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
 # Builder, review, PR and self-build runs seed ignored node_modules/kept; only report and PR runs reload to OTHER_MORK_BIN.
 clones="$DEMO_BUILDER$DEMO_REVIEW$DEMO_PR$DEMO_SELF_BUILD"
+chosen="$clones$DEMO_LOOKBACK"
 # Every container card now gets a clone in its container, so all runs need an image with Git.
 BASE_IMAGE="${BASE_IMAGE:-node:24-trixie}"
 # The commits that the scenario's repository gives the other builds: the same in every run.
@@ -33,10 +35,10 @@ missing() {
 }
 
 modes=0
-for m in "$DEMO_BUILDER" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_SELF_BUILD"; do [ -z "$m" ] || modes=$((modes + 1)); done
+for m in "$DEMO_BUILDER" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_LOOKBACK" "$DEMO_SELF_BUILD"; do [ -z "$m" ] || modes=$((modes + 1)); done
 [ "$modes" -le 1 ] || missing "one run is made at a time" \
-    "set at most one of DEMO_BUILDER, DEMO_REVIEW, DEMO_PR and DEMO_SELF_BUILD"
-[ -z "$REAL_CLIS" ] || [ -z "$clones" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
+    "set at most one of DEMO_BUILDER, DEMO_REVIEW, DEMO_PR, DEMO_LOOKBACK and DEMO_SELF_BUILD"
+[ -z "$REAL_CLIS" ] || [ -z "$chosen" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
 if [ -n "$DEMO_SELF_BUILD" ]; then
     [ -n "$BASE_IMAGE_GIVEN" ] || missing "no image to build Mork in" \
         "set BASE_IMAGE to one with Mork's toolchain, made as docs/container-agents.md says"
@@ -63,7 +65,7 @@ if [ -z "${DOCKER_HOST:-}" ]; then
     [ -n "${XDG_RUNTIME_DIR:-}" ] || missing "XDG_RUNTIME_DIR is unset" "log in as the user that runs rootless Docker"
     DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 fi
-[ -n "$DEMO_PR" ] || [ -z "$clones" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
+[ -n "$DEMO_PR" ] || [ -z "$chosen" ] || OTHER_MORK_BIN="${OTHER_MORK_BIN:-$MORK_BIN}" OTHER_COMMIT=""
 made_for="$("${OTHER_MORK_BIN:-false}" version --json 2>/dev/null \
     | python3 -Ic 'import json, sys; print(json.load(sys.stdin)["commit"])' 2>/dev/null)" || made_for=none
 [ -z "$OTHER_COMMIT" ] || [ "$made_for" = "$OTHER_COMMIT" ] || missing "OTHER_MORK_BIN must name a second build, made for $OTHER_COMMIT" \
@@ -186,7 +188,7 @@ folder="mkdir -p /work/demo && chown -R node /work && command -v node"
 [ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
-if [ -n "$DEMO_BUILDER$DEMO_PR" ]; then
+if [ -n "$DEMO_BUILDER$DEMO_PR$DEMO_LOOKBACK" ]; then
     # The seats of a project without containers run their stand-in on the host.
     docker cp -L "$draft:$node" "$scratch/node" >/dev/null
     "$scratch/node" --version >/dev/null || missing "the image's Node doesn't run on this host" "install libstdc++6"
@@ -217,6 +219,7 @@ else
     [ -z "$DEMO_BUILDER" ] || scenario=builder.py
     [ -z "$DEMO_REVIEW" ] || scenario=review.py
     [ -z "$DEMO_PR" ] || scenario=pr.py
+    [ -z "$DEMO_LOOKBACK" ] || scenario=lookback.py
     [ -z "$DEMO_SELF_BUILD" ] || scenario=selfbuild.py
 fi
 docker commit "${own[@]}" "$draft" "$image" >/dev/null

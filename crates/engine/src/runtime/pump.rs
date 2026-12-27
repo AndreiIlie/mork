@@ -149,6 +149,11 @@ impl Engine {
             if contained && !self.login_ready(&key) {
                 continue;
             }
+            // Before the turn is planned: its prompt names them.
+            if contained && let Err(e) = self.prepare_lookback(&key) {
+                self.unmade(key, &e);
+                continue;
+            }
             // Its Codex could spend the refresh token that Mork's renewal is spending.
             if !boxed && self.renewing_codex() && seat.as_ref().is_ok_and(|s| s.cli == Cli::Codex) {
                 continue;
@@ -164,9 +169,7 @@ impl Engine {
             let (job, session) = match made {
                 Ok(j) => j,
                 Err(e) => {
-                    // Held until something changes, so it is said once, not every tick (fac-146).
-                    self.log(&format!("{key}: no turn: {e}"));
-                    self.apply(&Event::TurnUnmade { agent: key, reason: format!("no turn: {e}") });
+                    self.unmade(key, &e);
                     continue;
                 }
             };
@@ -174,6 +177,12 @@ impl Engine {
             self.apply(&Event::TurnPrepared { job: Box::new(job), session });
             self.launch(&id);
         }
+    }
+
+    // Held until something changes, so it is said once, not every tick (fac-146).
+    fn unmade(&mut self, key: AgentKey, why: &str) {
+        self.log(&format!("{key}: no turn: {why}"));
+        self.apply(&Event::TurnUnmade { agent: key, reason: format!("no turn: {why}") });
     }
 
     // The seat its next turn launches as: a pending pick's model and effort over it (fac-96). A

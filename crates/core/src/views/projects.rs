@@ -9,15 +9,15 @@ use crate::state::State;
 use super::outside::Outside;
 
 pub(super) fn projects(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<ProjectView> {
-    let quota = trigger::auto_headroom(state, ctx);
-    ctx.config.ordered_projects().map(|project| project_view(state, project, outside, quota.as_ref(), ctx)).collect()
+    let quotas = trigger::auto_headrooms(state, ctx);
+    ctx.config.ordered_projects().map(|project| project_view(state, project, outside, &quotas, ctx)).collect()
 }
 
 fn project_view(
     state: &State,
     project: &mork_types::ProjectId,
     outside: &Outside,
-    quota: Option<&trigger::Headroom>,
+    quotas: &trigger::Headrooms,
     ctx: Ctx<'_>,
 ) -> ProjectView {
     let live = crate::lifecycle::lookback::live(state, project);
@@ -36,7 +36,7 @@ fn project_view(
             let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id.clone());
             let mode = ctx.config.projects[project].passes.get(&read).map(|p| p.mode).unwrap_or_default();
             let auto = (mode == Trigger::Auto && running.is_none())
-                .then(|| trigger::auto_view(state, project, read, quota, ctx));
+                .then(|| trigger::auto_view(state, project, read, quotas, ctx));
             ReadView { read, last, running, mode, auto }
         })
         .collect();

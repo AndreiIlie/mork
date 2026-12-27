@@ -69,6 +69,10 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   Older builds can't open the state afterwards.
 - **Upgrading to state version 88.**
   Older builds can't open the state afterwards: they would build on the host what a container card's landing owes to a container.
+- **Upgrading to state version 90.**
+  Nothing recorded is rewritten, and live work may go on.
+  Look-backs of a project with a `container` section run in containers from then on, scheduled and automatic ones too, unless it lists `copy` files.
+  Older builds can't open the state afterwards: they would run such a look-back without its inputs.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

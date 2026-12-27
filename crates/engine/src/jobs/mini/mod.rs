@@ -67,6 +67,11 @@ pub fn handed_skills() -> PathBuf {
     Path::new(SOCKET_DIR).join(SKILLS)
 }
 
+/// Where a seat finds the copy of its card's `work/` folder.
+pub fn handed_inputs() -> PathBuf {
+    Path::new(SOCKET_DIR).join(INPUTS)
+}
+
 /// Where a process in a container reaches its Mini-Mork.
 pub fn call() -> io::Result<UnixStream> {
     UnixStream::connect(Path::new(SOCKET_DIR).join(CALLS))

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CardId, ProjectId, Sha};
 
-/// The engine's fixed inputs in a look-back clone.
+/// The engine's fixed inputs in a look-back clone on the host.
 pub const INPUT_FILE: &str = ".git/mork/lookback.json";
 
 /// The scope of one look-back.
@@ -108,6 +108,9 @@ pub struct Run {
     pub since_ms: Option<i64>,
     pub ended_since_ms: Option<i64>,
     pub through: Option<Sha>,
+    /// Where its seats read the engine's inputs; none until those are written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inputs: Option<String>,
     #[serde(default)]
     pub trigger: Trigger,
     #[serde(default, skip_serializing_if = "Option::is_none")]
