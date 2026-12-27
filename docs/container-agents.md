@@ -321,10 +321,9 @@ Two more things about Git in the project's checkout on the host were tried in th
 
 ### A branch's review
 
-**On a disposable host** [its run](#the-branch-reviews-run) passed all 45 checks twice in a row at `9fc0a169` on 2026-12-27, with no failures or skips, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+**On a disposable host** [its run](#the-branch-reviews-run) passed all 45 checks twice in a row at `9fc0a169` and again after PR reviews were added at `0f6a7835` on 2026-12-27, with no failures or skips, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
 In each run the host ran only the Git jobs that made the candidates, of 67 jobs in all, and no container, network, image or folder was left.
-The builder's run passed its 64 checks there too, once, at `f64c3d16`.
-Mork itself was built at `f64c3d16` for all of these: later commits changed the script and the text alone.
+The builder's run passed its 64 checks there too at `f64c3d16` and again at `0f6a7835`, with unmodified release binaries.
 
 Only the build sandbox shows these, without Docker or with a stand-in that refuses to make a container:
 
@@ -335,7 +334,12 @@ Only the build sandbox shows these, without Docker or with a stand-in that refus
   `resume` tries again, and `close` leaves nothing.
 - In a clone made for verification alone, an install, checks or a suite that fail give their results, a file that Git doesn't track is no fault, and a changed tracked file or a moved commit is.
 
-The refusal of `review`, `review.merge` and `rereview` for a pull request was superseded once standalone PR reviews were enabled.
+### A pull request's review
+
+**On the same disposable host** [its run](#the-pr-reviews-run) passed all 56 checks on 2026-12-27 at `b67fc573`, with no failures or skips, reusing the temporary patched release binaries built at `0f6a7835` (only `pr.py` changed between them) against the local simulated GitHub server and stand-in CLIs.
+Of all 89 `demo` PR review jobs, the host ran only the Git jobs that made the candidates, and no container, network, Mini-Mork, image or folder was left.
+
+Not shown in that run: a real forge (GitHub or Bitbucket), Bitbucket's PR endpoints, `stop` during a verification run, and slot contention between verification containers.
 
 ### With stand-ins
 
