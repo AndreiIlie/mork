@@ -29,7 +29,8 @@ cargo build --workspace
 cargo xtask web-types      # regenerate web/src/types.ts from the Rust wire types
 cargo xtask web            # install web/ when needed, run class checks, typecheck, and build web/dist
 cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings, the audits, and web/
-cargo xtask checks --base <b> --json <report> # the same checks plus repository paths cited by manuals, roles and skills at HEAD, with located findings
+cargo xtask checks         # all seven checks including doc paths at HEAD, with human-readable diagnostics (exit 0 or 1)
+cargo xtask checks --base <b> --json <report> # legacy reporting form of the same seven checks with located JSON findings
 cargo run -p mork-app -- --no-browser
 MORK_WEB_PORT=<port> npm --prefix web run dev # web UI dev server by hand, proxying /ws to the bridge
 ```
@@ -38,7 +39,7 @@ Mork's own automated tests were removed in fac-1015, and their redesign is defer
 
 Inside a card's wall (a builder of a Mork card), run commands in a slot with `mork test --run`, which runs exactly the words given. No form of `mork test` runs anything outside the wall.
 
-This repository has no suite, so verification runs its checks and review round alone; `mork test`, with arguments or none, is refused. `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error. `mork test --checks`, committed or not, checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, comments, clippy, the audits and `web/` (`cargo xtask checks`) from the clone's own code and reports located findings: run it before handing on. Its check of the repository paths that manuals, roles and skills cite reads them at HEAD, so commit doc edits before relying on its pass. `mork test --run` and `--checks` keep their whole output in `~/mork-test/` and print a summary with its path (a leading `--full` prints it all); log any other long run under `target/`, never `/tmp`, which is emptied after every turn.
+This repository has no suite, so verification runs its checks and review round alone; `mork test`, with arguments or none, is refused. `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error. `mork test --checks`, committed or not, checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, comments, clippy, the audits, doc paths at HEAD and `web/` (`cargo xtask checks`) from the clone's own code: run it before handing on. Its check of the repository paths that manuals, roles and skills cite reads them at HEAD, so commit doc edits before relying on its pass. `mork test --run` and `--checks` keep their whole output in `~/mork-test/` and print a summary with its path (a leading `--full` prints it all); log any other long run under `target/`, never `/tmp`, which is emptied after every turn.
 
 ## Tests
 

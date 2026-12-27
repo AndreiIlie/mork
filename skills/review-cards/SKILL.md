@@ -18,8 +18,9 @@ Nothing reviews a review card in turn.
    Your clone is at the round's commit.
    In a container it is yours alone, and each reviewer has one of its own at that commit.
    Our card's PR round request carries no plan: its card's specification and approved plans are under "Under review".
-   Our PRs and full colleague reviews receive the complete checks report when checks fail.
-   Standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
+   Our PRs and full colleague reviews receive the complete checks output or report when checks fail.
+   Plain checks pass their exit code and bounded failure output through verbatim without inventing line numbers, and structured legacy reports with an empty `findings` list pass through unchanged.
+   For structured legacy reports, standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
    Your session's "Under review" is the card's agreed specification, its marked later decisions included; the rest of its room stays out.
    A pull request comes against its destination, merged into it, a branch against the base, after their checks, its whole suite running beside your round.
 2. **Choose topics from this round’s changes.**

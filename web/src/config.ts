@@ -115,6 +115,7 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig,
       const differences: string[] = [];
       if (fresh && !latest?.stale) {
         const next = { ...draft };
+        const freshKeys = new Set(fresh.fields.map(f => f.key));
         for (const field of fresh.fields) {
           const pending = submitted.fields[field.key];
           if (!pending || !field.value) continue;
@@ -122,6 +123,13 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig,
             differences.push(submitted.labels[field.key] + " changed to " + shown(field, field.value) + " in another window since this page read it.");
           }
           if (draft[field.key]) next[field.key] = { ...draft[field.key], read: field.value, baseline: fresh };
+        }
+        for (const key of Object.keys(submitted.fields)) {
+          if (freshKeys.has(key)) continue;
+          if (key === "checks" || key.startsWith("checks.")) {
+            differences.push(submitted.labels[key] + " changed format in another window since this page read it.");
+            delete next[key];
+          }
         }
         if (differences.length) {
           if (compared.current) compared.current = fresh;

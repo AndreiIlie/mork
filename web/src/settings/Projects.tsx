@@ -7,7 +7,7 @@ import { Row } from "../ui/List";
 import { Segmented } from "../ui/Segmented";
 import { SettingsPage } from "./Page";
 import { type Config, ConfigState, locked } from "./ConfigTabs";
-import { Entries, Field, Group, Labelled, SaveBar, Setting, Withheld } from "./Fields";
+import { Entries, Field, Group, Labelled, MultilineField, SaveBar, Setting, Withheld } from "./Fields";
 
 const description = "Save writes these to mork.toml and applies them to the running engine.";
 
@@ -43,6 +43,7 @@ function ProjectPage({ section, config, live }: { section: ConfigSection; config
   const project = section.project!;
   // The heading sits outside the body's fieldset, so its Save and Discard take the same lock.
   const readOnly = locked(config, live);
+  const legacyChecks = editor.fields.has("checks.command") || editor.fields.has("checks.folder");
   return (
     <SettingsPage crumb="Projects" title={project} words={description}
       right={editor.dirty ? <SaveBar editor={editor} locked={readOnly} /> : undefined}>
@@ -55,9 +56,17 @@ function ProjectPage({ section, config, live }: { section: ConfigSection; config
           <Setting title="Test slots" words="Test and check runs this project may hold at one time.">
             <Field editor={editor} name="slots" label="Test slots" /></Setting>
         </Group>
-        <Group title="Checks" note="run on each submitted head, before review · leave both empty for none">
-          {["command", "folder"].map(k => <Labelled key={k} label={cap(k)}><Field editor={editor} name={"checks." + k} label={"Checks " + k} width="fill" /></Labelled>)}
-        </Group>
+        {legacyChecks ? (
+          <Group title="Checks" note="legacy table · run on each submitted head, before review · leave both empty for none">
+            {["command", "folder"].map(k => <Labelled key={k} label={cap(k)}><Field editor={editor} name={"checks." + k} label={"Checks " + k} width="fill" /></Labelled>)}
+          </Group>
+        ) : (
+          <Group title="Checks" note="run on each submitted head, before review · leave empty for none">
+            <Labelled label="Command" top={editor.value("checks") !== null}>
+              <MultilineField editor={editor} name="checks" label="Checks command" />
+            </Labelled>
+          </Group>
+        )}
         <Group title="Look back">
           {passes.map(([read, title, words]) => <Pass key={read} editor={editor} read={read} title={title} words={words} />)}
         </Group>

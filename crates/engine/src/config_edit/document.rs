@@ -111,7 +111,8 @@ fn update(s: &str, path: &[&str], value: Option<Value>) -> Result<String> {
         if !node.is_value() {
             return Err(SHAPE.into());
         }
-        result.replace_range(range.clone(), &super::arrays::formatted(&s[range], &v));
+        let inline = matches!(owner, Parent::Inline(_));
+        result.replace_range(range.clone(), &super::arrays::formatted(&s[range], &v, inline));
     } else if node.as_table_like().is_some_and(|t| !t.is_empty()) {
         return Err(SHAPE.into());
     } else {
@@ -124,7 +125,8 @@ fn update(s: &str, path: &[&str], value: Option<Value>) -> Result<String> {
 }
 
 fn add(s: &mut String, parent: Parent<'_>, path: &[&str], value: &Value) -> Result<()> {
-    let line = format!("{} = {value}", dotted(path));
+    let inline = matches!(parent, Parent::Inline(_));
+    let line = format!("{} = {}", dotted(path), super::arrays::formatted("", value, inline));
     match parent {
         Parent::Table(t) => {
             let last = t.get_values().iter().filter_map(|(_, v)| v.span()).map(|r| r.end).max();

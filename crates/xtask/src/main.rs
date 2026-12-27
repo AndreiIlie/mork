@@ -125,7 +125,7 @@ fn main() -> ExitCode {
             verdict("audit", &[("comments", a), ("audits", b)])
         }
         _ => {
-            eprintln!("usage: cargo xtask <check|checks --base <b> --json <report>|web|web-types|audit>");
+            eprintln!("usage: cargo xtask <check|checks [--base <b> --json <report>]|web|web-types|audit>");
             false
         }
     };

@@ -27,7 +27,17 @@ fn locate<'a>(v: &'a ConfigView, change: &ConfigChange) -> Result<&'a ConfigSect
 }
 
 fn compared<'a>(section: &'a ConfigSection, key: &str, update: &FieldChange) -> Result<&'a ConfigField> {
-    let field = section.fields.iter().find(|f| f.key == key).ok_or("Unknown setting.")?;
+    let Some(field) = section.fields.iter().find(|f| f.key == key) else {
+        let switched = (key == "checks" && section.fields.iter().any(|f| f.key.starts_with("checks.")))
+            || (key.starts_with("checks.") && section.fields.iter().any(|f| f.key == "checks"));
+        if switched {
+            return Err(
+                "checks changed in another window since this page read it. Check the current setting and save again."
+                    .into(),
+            );
+        }
+        return Err("Unknown setting.".into());
+    };
     let current = field.value.as_ref().ok_or(WITHHELD)?;
     if current != &update.read {
         let current = match current {
@@ -64,7 +74,10 @@ fn toml_value(key: &str, value: &ConfigValue, global: bool) -> Result<Value> {
     match value {
         ConfigValue::Entries(items) if matches!(key, "ports" | "host_ports" | "domains") => array(key, items, global),
         ConfigValue::Text(s)
-            if matches!(key, "mode" | "command" | "folder" | "colleague_review" | "memory_high" | "alias" | "url") =>
+            if matches!(
+                key,
+                "mode" | "checks" | "command" | "folder" | "colleague_review" | "memory_high" | "alias" | "url"
+            ) =>
         {
             Ok(s.as_str().into())
         }

@@ -5,7 +5,7 @@ import { RefusalLine } from "../offers";
 import { Button } from "../ui/Button";
 import { List, Row } from "../ui/List";
 import { SectionHead } from "../ui/Section";
-import { TextInput } from "../ui/TextInput";
+import { TextArea, TextInput } from "../ui/TextInput";
 
 export function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return <section className="mb-8 min-w-0">
@@ -37,8 +37,8 @@ function SettingText({ title, words }: { title: string; words: string }) {
   </div>;
 }
 
-export function Labelled({ label, children }: { label: string; children: ReactNode }) {
-  return <Row><span className="w-[144px] shrink-0 text-label-14 text-gray-1000">{label}</span>{children}</Row>;
+export function Labelled({ label, top = false, children }: { label: string; top?: boolean; children: ReactNode }) {
+  return <Row><span className={`w-[144px] shrink-0 text-label-14 text-gray-1000${top ? " self-start pt-[5px]" : ""}`}>{label}</span>{children}</Row>;
 }
 
 export function Setting({ title, words, children }: { title: string; words: string; children?: ReactNode }) {
@@ -55,6 +55,15 @@ export function Field({ editor, name, label, width = "sm", placeholder }: {
   const v = editor.value(name);
   if (!v || !("text" in v)) return <Withheld />;
   return <TextInput label={label} width={width} value={v.text} placeholder={placeholder}
+    onChange={e => editor.edit(name, { text: e.target.value }, label)} />;
+}
+
+export function MultilineField({ editor, name, label, placeholder }: {
+  editor: Editor; name: string; label: string; placeholder?: string;
+}) {
+  const v = editor.value(name);
+  if (!v || !("text" in v)) return <Withheld />;
+  return <TextArea label={label} width="fill" value={v.text} placeholder={placeholder}
     onChange={e => editor.edit(name, { text: e.target.value }, label)} />;
 }
 

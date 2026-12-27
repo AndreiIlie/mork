@@ -58,10 +58,12 @@ forge = { kind = "local" }
 # npm and Cargo registries for this project's builds.
 domains = ["registry.npmjs.org", "index.crates.io", "static.crates.io"]
 slots = 3
+# Optional: omit `test` or set it to "" when the project has no verification suite.
 test = "cargo test"
 # Optional:
 # Colleagues' PRs and branches use "standard" by default. Use "full" for our own PR review rules.
 # colleague_review = "full"
-# checks = { command = "cargo clippy -- -D warnings", folder = "/path/to/my-app" }
+# Plain checks command (run as written via `sh -c`, no added arguments); legacy `{ command, folder }` tables are still accepted during migration.
+# checks = "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings"
 # install = "npm ci"
 # preview = "PORT=$MORK_PORT npm run dev"

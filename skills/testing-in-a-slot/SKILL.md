@@ -22,11 +22,12 @@ Mork runs the checks and the whole suite itself in the builder's clone after the
 - **Each deliverable’s `built`:** on the committed change run the checks and tests covering the files it touched.
   Report the commit, commands and results in that reply.
 - **The checks gate, before you hand on:** `mork test --checks`, the project's checks command on your clone as it stands, uncommitted changes and new files included, so you can run it before you commit.
+  Plain `checks` commands run as configured via `sh -c` with no added arguments or report (exiting 0 on pass, 1 on failure and 2 on an exit the gate would hold, and running without a merge base while skipping the commit-message scan); legacy table checks still pass `--base` and `--json` and validate their report.
   The engine also scans committed history for known secrets when it checks the submission.
   Where the checks verify the repository paths manuals, roles and skills cite (Mork's do), they read them at HEAD: commit doc edits before relying on a pass.
   A review card's reviewer is refused `--checks`: its candidate's checks passed before the round, so it proves findings and runs mutation checks with `--run`.
 - **The project's linter:** use `mork test --checks` where checks are configured.
-  For Mork, it checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, the comment rules, clippy, the audits and `web/` (typecheck and build).
+  For Mork, `cargo xtask checks` checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, the comment rules, clippy, the audits, cited doc paths at HEAD and `web/` (class checks, typecheck and build).
   A bare linter command (`npx eslint`) may pick up a global one with no config, and there is no `--lint` form.
 - **Not the suite:** only verification runs a project's whole suite, in a clone of its own, once the card's gates pass, and the merge queue again when the base moved.
   Never run the suite's command through `--run` either.

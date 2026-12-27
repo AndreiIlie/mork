@@ -1,5 +1,5 @@
 use mork_types::config::view::{ConfigField, ConfigSection, ConfigValue, ConfigView};
-use mork_types::config::{self, ColleagueReview, Config, ProjectConfig, SliceConfig};
+use mork_types::config::{self, Checks, ColleagueReview, Config, ProjectConfig, SliceConfig};
 use mork_types::lookback::{Read, Trigger};
 
 use crate::secrets::Secrets;
@@ -61,17 +61,20 @@ fn ports(key: &str, ports: &[mork_types::config::Ports]) -> ConfigField {
 }
 
 fn project(name: &str, p: &ProjectConfig) -> ConfigSection {
-    let checks = p.checks.as_ref();
     let review = match p.colleague_review {
         ColleagueReview::Standard => "standard",
         ColleagueReview::Full => "full",
     };
-    let mut fields = vec![
-        text("colleague_review", review, "standard"),
-        text("slots", p.slots, config::default_slots()),
-        text("checks.command", checks.map_or("", |c| c.command()), ""),
-        text("checks.folder", checks.and_then(|c| c.folder()).unwrap_or_default(), ""),
-    ];
+    let mut fields =
+        vec![text("colleague_review", review, "standard"), text("slots", p.slots, config::default_slots())];
+    match &p.checks {
+        Some(Checks::Legacy { command, folder }) => {
+            fields.push(text("checks.command", command, ""));
+            fields.push(text("checks.folder", folder, ""));
+        }
+        Some(Checks::Plain(command)) => fields.push(text("checks", command, "")),
+        None => fields.push(text("checks", "", "")),
+    }
     for read in Read::ALL {
         let pass = p.passes.get(&read).cloned().unwrap_or_default();
         let key = |k| format!("passes.{}.{k}", read.spec().name);

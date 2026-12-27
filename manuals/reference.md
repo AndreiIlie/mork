@@ -70,8 +70,24 @@ Manual mode permits the operator's own token.
 GitHub also accepts `review_tag`.
 GitHub PRs from forks appear in `prs` and are excluded from review and merge.
 
-Set a project's `test` command to `""` when it has no verification suite.
-Its review still runs and the Suite row says `no suite configured`.
+### checks and test
+
+A project's `checks` and `test` commands are independently optional.
+Omit `test` or set it to `""` or whitespace when the project has no verification suite: its review still runs without running a fake test, and the Suite row says `no suite configured`.
+`test_file` keeps its behaviour for `mork test --file`.
+
+Set `checks` to a plain shell command string (`checks = "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings"`) or the legacy table `{ command, folder }`; a blank command in either form disables checks.
+A plain `checks` command runs via `sh -c` with the exact configured text from the clone's root, with no appended arguments, no report file and no checks checkout mounted or read.
+Exit 0 passes, any ordinary non-zero exit (including silent exits, 134 and 139) fails checks and returns the exit code and the masked last 60 lines of combined output to the builder or colleague review, and launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and configured `infra_exits` hold behind a red `checks` ask for `/resume`, reporting the observed exit and diagnostics without asserting a cause.
+An initial host plain check runs in the card's own clone and counts only when the clone is at the submitted commit and clean before it and at that commit with tracked files unchanged after it, otherwise returning to the builder to clean up.
+Host integration candidates remove untracked files left by a plain check before any suite starts, populate `origin/<base>` (plus `origin/<dest>` when a PR's destination differs, and the local base branch except on review cards or when the branch shares its name) from the base commit with no Git remote set, and remake their clone when a held plain run resumes or a stale pass rechecks.
+Legacy `checks = { command, folder }` keeps its `--base <fork> --json <report>` arguments, report validation and clean checks-folder rules through migration.
+
+Every checks pass records its commit, base, command kind and text, legacy folder and folder commit, and container image; passes recorded before state version 86 carry no record and run once more.
+A pass is reused only while every applicable field matches the current settings, folder commit and container image (and base when reusing the submitted head's pass).
+A stale pass runs again before verification starts, when verification completes and at the front of the merge queue (where the card keeps its queue place); published PRs are not rechecked for settings changes.
+A held or slot-waiting checks run whose setting was removed moves on instead of holding.
+`infra_exits` applies to the suite, `install` and plain `checks`.
 
 ### git_author
 
@@ -98,7 +114,7 @@ In `mork.toml`, `[mork] toolchains` lists folders shown read-only in every wall;
 An entry has `path` and optional `bin`, a folder inside it added to `PATH`.
 These entries also list ordinary folders inside the operator's otherwise hidden home.
 For agy, put the executable in a dedicated directory and list that directory in the global `toolchains` with `bin = "."`.
-A walled job showing its card's clone at `/work/<project>` refuses to start while a folder its wall binds, such as a toolchain or the checks checkout, is at, inside or above that path, in the wall or through the host's links; its error names the folder.
+A walled job showing its card's clone at `/work/<project>` refuses to start while a folder its wall binds, such as a toolchain or a legacy checks checkout, is at, inside or above that path, in the wall or through the host's links; its error names the folder.
 
 An entry's optional `hide = ["ACCESS*", ".env"]` lists names shown empty and read-only beneath that folder, including every alias such as `/data`.
 The default is no hidden names.
@@ -226,7 +242,7 @@ A full card is planned, built and fixed in its containers, Mork takes its builde
 Its review's foreman and reviewers have containers of their own.
 On the host Git alone works for it, in Mork's own repository and at the landing.
 A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, in Mork's own project, and for a visual card or one whose last run was visual.
-It is refused too when the project's `checks.folder` is neither its `repo` nor a folder in it, or when `checks.command` names one of them by its path in `mork.toml`: no container has those folders, so move the checks into the project or its image and set `checks.folder` to the project's `repo`.
+It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `preview`, `demo` and `visual` are refused for one that runs.
 `review`, `review.merge`, `review.branch`, `rereview` of an ended PR review and `lookback` are refused with nothing made, and automatic look-backs and PR reviews pass the project over.
@@ -369,9 +385,11 @@ A commit that moved, or a path that isn't clean, new files included, voids the r
 Its review's round, which starts beside the suite once the checks have passed, goes on then; one that had failed by then goes back in the same request.
 
 Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
-The checks stand only while all three stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
+The checks stand only while the commit, command kind and text, and image all stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
 The host's checks folder isn't read for such a card, and no dependency snapshot is used.
-Checks that write no valid report leave the card behind a red ask with the command's last lines, and so do settings that no container can run them under any more.
+Plain checks fail on any ordinary non-zero exit (including silent runs, 134 and 139) and hold behind a red ask on launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits`.
+Legacy table checks that write no valid report also hold behind a red ask with the command's last lines, as do settings that no container can run them under any more.
+A container made before plain checks were added runs an older `mork` binary that refuses a plain checks order, so replace that container before switching its project to a plain command.
 `resume` tries again: they are never skipped and never run on the host.
 A failed suite's whole log is copied to `.git/mork/suite-logs/` in the builder's clone, and the window shows no live counts for it.
 
@@ -699,7 +717,8 @@ Projects with `tickets` parse ticket numbers from card notes and PRs, format PR 
 ### colleague_review
 
 In `[projects.<name>]`, `colleague_review = "standard"` is the default for colleagues' PRs and branches.
-It filters known ESLint style, copies and words findings from the checks report.
+For structured legacy reports it filters known ESLint style, copies and words findings, while an empty `findings` list passes through unchanged.
+For plain `checks`, a failed run passes its exit code and bounded output through verbatim without inventing line numbers.
 Set `colleague_review = "full"` to send every check finding.
 Full reviews enforce the repository's AGENTS.md, architecture and test style.
 The author and stakeholders decide product behavior.
@@ -1032,8 +1051,9 @@ After a conflict, read the current value before retrying.
 A save preserves the resolved file’s permissions.
 A setting restored to its default is removed when omission has that effect.
 Clearing global Ports writes an explicit empty list.
+Project sections expose a single multiline-capable `checks` text field when checks are plain or unset, and keep `checks.command` and `checks.folder` for legacy tables so saving never converts a legacy table into a plain command.
 Project passes, checks, slots, colleague review, wall reach and system limits apply on their next use.
-A head that passed checks keeps its pass.
+Changing a project's checks command, mode or legacy folder invalidates earlier passes, so checks run again before verification, when verification completes and at the front of the merge queue (published PRs are not rechecked).
 Existing walls keep their reach.
 A port taken out of a project's `host_ports` is refused at once to new connections from its running containers.
 Job resources apply at the next reload.
@@ -2877,15 +2897,15 @@ Example: `mork test --run npm test -- src/reader.test.js`
 Runs the project's checks command on your clone as it stands, uncommitted changes and new files included, in a test slot: `mork test --checks`.
 Reviewers are refused because candidate checks already passed before their round.
 Reviewers use `mork test --run` for proofs and mutation checks.
-The checks command runs from the clone's root with the gate's arguments: `--base` the branch point of your HEAD with `origin/<base>` (in a clone with none, a review round's, the card's fork), `--json` its report, and no paths (paths given are ignored, and it says so).
+A plain `checks` command runs from the clone's root via `sh -c` exactly as configured, with no added arguments, no report file and no checks folder; paths given on the command line are ignored, and it says so.
+A legacy table `checks = { command, folder }` runs with the gate's `--base` (the branch point of HEAD with `origin/<base>`, or the card's fork) and `--json` report arguments, with its checks folder's checkout mounted read-only in the wall (the folder alone when it is in none).
 The engine scans the submitted commits for known secrets when the card reaches checks.
 When `[internals] hide` is on, a full card's run also checks the commit messages from that branch point to HEAD against the hide list, as the submission does, and prints each word found with the commits holding it; any hit makes it exit 1 even when the checks pass.
-Its checks folder's git checkout is mounted read-only in the wall (the folder alone when it is in none), so they can read their own commit.
+With a plain command and no merge base, the checks still run and the commit-message scan is skipped with a notice.
 
-The output names the checks command, the checks folder's commit and whether it is clean, then the checks' exit, the log's path and the findings their report names; nothing it finds is kept.
-A run the gate wouldn't trust (no report, a report without a findings list, a status that isn't the exit, exit 0 naming findings, exit 1 naming nothing, a finding outside the clone, any other exit) says why, after what failed, the log's last 30 lines and its path.
-It exits 0 when the checks pass, 1 for findings, 2 for a run the gate wouldn't trust or a checks folder with uncommitted changes, which isn't run.
-When the project has no separate checks command, the output says so and shows the configured test command verification runs, if any.
+For a plain command it prints the command, its exit, the summary and log path (unless `--full`), and exits 0 on pass (1 if the hide list hits), 1 on a normal failure and 2 on an exit the gate would hold (126, 127, 129, 130, 131, 137, 143 or configured `infra_exits`).
+For a legacy table it prints the checks folder's commit and clean state, the exit, the log's path and the report's findings (nothing is kept), exiting 0 on pass, 1 for findings and 2 for an untrusted run (missing or invalid report, status mismatch, unlocated finding, any other exit) or a checks folder with uncommitted changes, which isn't run.
+When the project has no active checks command, the output says so and shows the configured test command verification runs, if any.
 In that case it takes no test slot and exits 0 unless the commit-message scan fails.
 
 Example: `mork test --checks`

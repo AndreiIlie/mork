@@ -395,8 +395,8 @@ pub struct ProjectConfig {
     /// (fac-154); none, and `--file` is refused. The merge train never uses it.
     #[serde(default)]
     pub test_file: Option<String>,
-    /// The suite's exits that say its infrastructure failed, not its code (a test database down):
-    /// the merge queue holds on them for `/resume`, as on 126, 127 or a signal (fac-10).
+    /// Exits of the suite or a plain `checks` command that mark infrastructure failure, not code
+    /// (a test database down): the engine holds on them for `/resume`, as on 126, 127 or a signal.
     #[serde(default)]
     pub infra_exits: Vec<u8>,
     #[serde(default)]

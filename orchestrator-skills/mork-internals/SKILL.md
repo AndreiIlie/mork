@@ -28,9 +28,9 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   After a CLI upgrade, run a turn of a seat on it and check that it ends and `mork ctl usage` still reads its pool.
 - **Machine load:** every job runs in `mork_work.slice`, its CPU and IO weights and `memory_high` set in `[slice]`.
   Check a project's `test` command before blaming the machine.
-- **A project's checks:** `checks = { command, folder }` runs `command` from the card's clone root, with `--base <fork> --json <report>`.
-  `folder`'s git checkout is mounted read-only in its wall, its commit and whether it is clean reported; a checkout with uncommitted changes isn't run.
-  To ship a change to a checks tool kept in its own checkout, make a new checkout of the new commit, point `folder` and any path in `command` at it (backing up `mork.toml` first) and reload.
+- **A project's checks and test:** `checks` and `test` are independently optional; omit either or set its command to `""` to disable it without running a fake test.
+  Prefer a plain shell command (`checks = "cargo xtask checks"` for Mork itself): it runs via `sh -c` from the clone's root with no added arguments, no report file and no checks checkout, and exits 0 to pass or any ordinary non-zero exit (including silent runs, 134 and 139) to fail, while launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits` hold for `/resume`.
+  Legacy `checks = { command, folder }` stays readable and working through migration (`--base <fork> --json <report>`, `folder` mounted read-only and required clean); to update a legacy checkout-backed tool, point `folder` and `command` at a new checkout, back up `mork.toml` and reload.
 - **Dropping a project:** delete its memory and notes while it is still configured (`memory.delete` and `notes.delete` refuse a project that isn't).
   Then remove its `[projects.<name>]` section, and delete `mirrors/<name>` and `records/<name>`.
   Remove a config key a card retires before that card lands.
@@ -57,6 +57,9 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   Remove any `[seats.echo]` table from `mork.toml` first: no seat has that name any more.
   Reload when no run of the Mork project's suite and no `mork test --walls` run is under way; other live work may go on.
   Older builds can't open the state afterwards.
+- **Upgrading to state version 86.**
+  Checks passes recorded before version 86 lack the typed pass stamp, so live cards run their checks once more after reload.
+  A container made before this build holds an older `mork` binary that refuses a plain `checks` order: replace such containers before switching their project to a plain `checks` command.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

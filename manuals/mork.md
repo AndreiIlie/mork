@@ -100,7 +100,7 @@ A report foreman reads the clone and writes only its `.git/mork/handoff/` inside
 A full card's builder only reads the clone at brief unless its mock is open.
 While its card's mock is open, at a visual card's brief or at build on the operator's reopen, the builder writes the clone's `.git/mork-mock/` and `.git/mork/handoff/` alone; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
 From its plan's approval through merging, no mock open, the builder writes the whole clone, except while the engine captures its head; a turn in its DM only reads it.
-Mork's binary, builds, installed browsers and skills, your project's checks checkout and its data folder at `/data`, and your seat's credentials remain bound as before.
+Mork's binary, builds, installed browsers and skills, a legacy checks table's checkout and your project's data folder at `/data`, and your seat's credentials remain bound as before.
 
 A listed folder's `hide` names are shown empty and read-only wherever that folder is shown, `/data` included.
 Every wall masks every project's configured forge and tickets token files wherever its folder is shown.

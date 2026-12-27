@@ -63,11 +63,58 @@ fn edit(old: &Array, next: &Array) -> Array {
     result
 }
 
-pub(super) fn formatted(previous: &str, next: &Value) -> String {
+// TOML trims one newline directly after `"""`; escaping `"` before `"` or the end prevents closing early.
+fn multiline_basic(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    out.push_str("\"\"\"\n");
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' if matches!(chars.peek(), None | Some('"')) => out.push_str("\\\""),
+            '\n' | '\t' => out.push(ch),
+            '\r' => out.push_str("\\r"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push_str("\"\"\"");
+    out
+}
+
+// Inline tables stay single-line so multiline values remain valid TOML 1.0.
+fn single_line_basic(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+pub(super) fn formatted(previous: &str, next: &Value, inline: bool) -> String {
     if let Some(new) = next.as_array()
         && let Ok(Value::Array(old)) = previous.parse::<Value>()
     {
         return edit(&old, new).to_string();
+    }
+    if let Some(text) = next.as_str()
+        && text.contains('\n')
+    {
+        return if inline { single_line_basic(text) } else { multiline_basic(text) };
     }
     next.to_string()
 }

@@ -6,14 +6,21 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+enum Mode {
+    Plain,
+    Report { base: String, path: PathBuf },
+}
+
 struct Report {
     components: Vec<Value>,
     findings: Vec<Value>,
+    errors: Vec<(&'static str, String)>,
+    steps: Vec<(&'static str, bool)>,
     status: u8,
 }
 
 impl Report {
-    fn step(&mut self, name: &str, result: Result<Vec<Value>, String>) {
+    fn step(&mut self, name: &'static str, result: Result<Vec<Value>, String>, plain: bool) {
         let status = match result {
             Ok(found) => {
                 let status = u8::from(!found.is_empty());
@@ -21,18 +28,27 @@ impl Report {
                 status
             }
             Err(e) => {
-                eprintln!("xtask: {name}: untrusted: {e}");
+                if plain {
+                    self.errors.push((name, e));
+                } else {
+                    eprintln!("xtask: {name}: untrusted: {e}");
+                }
                 2
             }
         };
         self.status = self.status.max(status);
+        self.steps.push((name, status == 0));
         self.components.push(json!({"name": name, "status": status}));
-        eprintln!("xtask: {name}: {}", ["ok", "FAILED", "untrusted"][usize::from(status)]);
+        let label = if plain { ["ok", "FAILED", "FAILED"] } else { ["ok", "FAILED", "untrusted"] };
+        eprintln!("xtask: {name}: {}", label[usize::from(status)]);
     }
 }
 
-fn arguments() -> Result<(String, PathBuf), String> {
-    let mut args = std::env::args().skip(2);
+fn arguments() -> Result<Mode, String> {
+    let mut args = std::env::args().skip(2).peekable();
+    if args.peek().is_none() {
+        return Ok(Mode::Plain);
+    }
     let (mut base, mut path) = (None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -41,7 +57,7 @@ fn arguments() -> Result<(String, PathBuf), String> {
             _ => return Err(format!("unknown or repeated argument: {arg}")),
         }
     }
-    Ok((base.ok_or("--base is required")?, path.ok_or("--json is required")?))
+    Ok(Mode::Report { base: base.ok_or("--base is required")?, path: path.ok_or("--json is required")? })
 }
 
 fn output(mut command: Command) -> Result<std::process::Output, String> {
@@ -92,24 +108,61 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| format!("git {}: {e}", args.join(" ")))
 }
 
+fn collect(root: &Path, plain: bool) -> (Report, Result<String, String>) {
+    let mut report =
+        Report { components: Vec::new(), findings: Vec::new(), errors: Vec::new(), steps: Vec::new(), status: 0 };
+    let head = git(root, &["rev-parse", "HEAD"]).map(|sha| sha.trim().to_owned());
+    report.step(
+        doc_paths::NAME,
+        head.as_deref().map_err(Clone::clone).and_then(|sha| doc_paths::check(root, sha)),
+        plain,
+    );
+    report.step(
+        "web types",
+        problems(root, xtask::web_types::check(root).err().into_iter().collect(), "web types"),
+        plain,
+    );
+    report.step("rustfmt", child("rustfmt", super::rustfmt()), plain);
+    report.step("comments", problems(root, xtask::comments::check(root), "comments"), plain);
+    report.step("clippy", child("clippy", super::clippy(true)), plain);
+    report.step("audits", problems(root, super::audits(), "audits"), plain);
+    report.step("web", web(root), plain);
+    (report, head)
+}
+
+fn print_plain(report: &Report) -> u8 {
+    for finding in &report.findings {
+        let file = finding["file"].as_str().unwrap_or_default();
+        let line = finding["line"].as_u64().unwrap_or(0);
+        let tool = finding["tool"].as_str().unwrap_or_default();
+        let summary = finding["summary"].as_str().unwrap_or_default();
+        eprintln!("{file}:{line}: [{tool}] {summary}");
+        let proof = finding["proof"].as_str().unwrap_or_default();
+        if !(proof.lines().count() == 1 && proof.ends_with(summary)) {
+            for text in proof.lines() {
+                eprintln!("  {text}");
+            }
+        }
+    }
+    for (name, error) in &report.errors {
+        eprintln!("xtask: {name}: {error}");
+    }
+    u8::from(!super::verdict("checks", &report.steps))
+}
+
 pub(super) fn run() -> u8 {
-    let (base, path) = match arguments() {
-        Ok(args) => args,
+    let mode = match arguments() {
+        Ok(mode) => mode,
         Err(e) => {
             eprintln!("xtask checks: {e}");
             return 2;
         }
     };
     let root = xtask::root();
-    let mut report = Report { components: Vec::new(), findings: Vec::new(), status: 0 };
-    let head = git(&root, &["rev-parse", "HEAD"]).map(|sha| sha.trim().to_owned());
-    report.step(doc_paths::NAME, head.as_deref().map_err(Clone::clone).and_then(|sha| doc_paths::check(&root, sha)));
-    report.step("web types", problems(&root, xtask::web_types::check(&root).err().into_iter().collect(), "web types"));
-    report.step("rustfmt", child("rustfmt", super::rustfmt()));
-    report.step("comments", problems(&root, xtask::comments::check(&root), "comments"));
-    report.step("clippy", child("clippy", super::clippy(true)));
-    report.step("audits", problems(&root, super::audits(), "audits"));
-    report.step("web", web(&root));
+    let (report, head) = collect(&root, matches!(mode, Mode::Plain));
+    let Mode::Report { base, path } = mode else {
+        return print_plain(&report);
+    };
     let document = json!({"status": report.status, "components": report.components,
         "findings": report.findings, "base": base, "head": head.ok()});
     if let Err(e) = write(&path, &document) {

@@ -43,9 +43,10 @@ OUTLINE = ["'First part | Add one file | backend=2.0'", "'Second part | Add anot
 SOLO, SOLO_SPARE = "solo-1", f"{ROOT}/solo-spare.git"  # The card of the project without containers, and its backup.
 BACKED_UP = 'forge = { kind = "local", backup = "spare" }'
 # The project's own commands, by the settings that name them. The suite leaves a report that Git sees at first.
+CHECKS = 'test "$#" -eq 0 && sh tools/checks.sh'
 COMMANDS = {
     "install": "echo installed > node_modules/installed",
-    "checks": """echo '{"status": 0, "findings": []}' > "$4\"""",
+    "checks": 'test "$#" -eq 0',
     "test": "echo passed > report.txt",
 }
 # Each notes the commit it runs on, and goes on once nothing in its home holds it.
@@ -174,7 +175,7 @@ def asked(headline):
 
 
 def prepare():
-    checks = f'checks = {{ command = "sh tools/checks.sh", folder = "{ROOT}/repo" }}'
+    checks = f"checks = '{CHECKS}'"
     alone = f'{SEATS}[seats.builder]\nwall = "none"\n[seats.review-foreman]\nwall = "none"\n{SOLO_PROJECT}{BACKED_UP}\n'
     lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{BACKED_UP}', alone, ["A full card.", "Another full card."],
             own="", test="sh tools/test.sh")
@@ -414,7 +415,7 @@ def passing(tip):
     first = prompts(FOREMAN, 0)[0]
     check("nothing was installed in it, and its first turn is told so and given the project's commands",
           not noted(FOREMAN) and "Mork installed nothing in your clone" in first
-          and all(f"`sh tools/{name}.sh`" in first for name in COMMANDS))
+          and all(f"`{cmd}`" in first for cmd in ("sh tools/install.sh", CHECKS, "sh tools/test.sh")))
     tell(BUILDER, "meanwhile", outcome="working")
     sent = time.time() * 1000
     suites = lambda: [j for what, j in work() if what == "train-run"]
@@ -432,7 +433,7 @@ def passing(tip):
     of = lambda kind: [(r["head"], r["image"], r["command"]) for r in results(kind)]
     check("the journal ties the checks of three commits, and the one suite that counts, to one image and their commands",
           len({at for at, _, _ in of("checks.result")}) == 3
-          and {(i, c) for _, i, c in of("checks.result")} == {(image, "sh tools/checks.sh")}
+          and {(i, c) for _, i, c in of("checks.result")} == {(image, CHECKS)}
           and of("suite.result") == [(head, image, "sh tools/test.sh")], of("checks.result") + of("suite.result"))
     ran, turn = suites()[-1], turns(BUILDER)[-1]
     check("a message sent to the builder during the suite waited for its end",

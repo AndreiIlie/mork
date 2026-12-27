@@ -582,24 +582,22 @@ const { greet } = require('./greet.js')
 test('greets by name', () => assert.strictEqual(greet('Ada'), 'Hello, Ada!'))
 END
 cat > tools/checks.js <<'END'
-// Mork adds `--base <commit> --json <report>`. The exit code and the report's status must agree.
+// Plain checks run as written with no added arguments: exit 0 passes, any ordinary non-zero exit fails.
 const { execFileSync, spawnSync } = require('node:child_process')
-const { writeFileSync } = require('node:fs')
-const args = process.argv.slice(2)
-const jsonIndex = args.indexOf('--json')
-const report = jsonIndex === -1 ? undefined : args[jsonIndex + 1]
-if (!report || report.startsWith('-')) {
-  console.error('Usage: node tools/checks.js [--base <commit>] --json <report>')
-  process.exit(2)
+if (process.argv.length > 2) {
+  console.error('Expected no arguments, got:', process.argv.slice(2).join(' '))
+  process.exit(1)
 }
 const files = execFileSync('git', ['ls-files', '*.js'], { encoding: 'utf8' }).split('\n').filter(Boolean)
-const findings = files
-  .map((file) => ({ file, run: spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' }) }))
-  .filter(({ run }) => run.status !== 0)
-  .map(({ file, run }) => ({ file, line: 1, summary: "It doesn't parse", proof: run.stderr }))
-const status = findings.length ? 1 : 0
-writeFileSync(report, JSON.stringify({ status, findings }))
-process.exit(status)
+let failed = false
+for (const file of files) {
+  const run = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
+  if (run.status !== 0) {
+    console.error(`${file}: ${run.stderr.trim()}`)
+    failed = true
+  }
+}
+process.exit(failed ? 1 : 0)
 END
 git add -A && git commit -m 'Start'
 git init --bare ~/pilot-backup.git
@@ -615,7 +613,7 @@ Then complete its section in `mork.toml`, with your user's name in the paths:
 repo = "/home/<user>/pilot"
 base = "main"
 install = "npm ci"
-checks = { command = "node tools/checks.js", folder = "/home/<user>/pilot" }
+checks = "node tools/checks.js"
 test = "node --test"
 board = { kind = "markdown", path = "<the path that init wrote>" }
 forge = { kind = "local", backup = "backup" }
@@ -624,7 +622,7 @@ forge = { kind = "local", backup = "backup" }
 image = "pilot-agents:1"
 ```
 
-- `checks.folder` is the project's own checkout, and `checks.command` names no path of the host's.
+- `checks` names no path of the host's.
 - The Git config of `~/pilot` names no filter command and includes no file of its work tree: `git -C ~/pilot config --list --show-origin --local` shows it.
 - Mork lands the card in `~/pilot`.
   Leave it on `main` with a clean tree, and expect none of its hooks to run there.
@@ -699,7 +697,7 @@ Stop at the first step that goes otherwise, as [below](#when-something-goes-wron
 | A container is gone from Docker | Its ask names the commit that a new clone starts at. Work after it is lost. `mork ctl resume --agent <seat>` |
 | "The result counts for nothing" | A run left files that Git sees, or the commit moved. The builder is told and corrects it; have the repository ignore what the tools write |
 | "Join the base" | `main` moved. The builder merges it, and checks, suite and review start again on the new commit |
-| Checks wait behind a red ask | They wrote no valid report, or their settings name the host. Set it right, then `mork ctl resume --card pilot-1` |
+| Checks wait behind a red ask | The command couldn't run, ended on a held exit or signal, wrote no valid legacy report, or named the host. Set it right, then `mork ctl resume --card pilot-1` |
 | The backup push is held | The card has landed. Set the remote right, then `mork ctl action.retry <action>`, by the number in `mork ctl actions` |
 | The landing is held | The ask says what is wrong with `~/pilot`. Set it right, then `action.retry` too |
 | A turn was lost | `mork ctl resume --agent <seat>`: its container and files are still there |
