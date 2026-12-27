@@ -266,7 +266,7 @@ The landings, the failed tools and the quota stances that the look-backs read ar
 - A scheduled Pulse starts by its threshold and reads from the last landing of more than a week ago, with the ended cards and the failed tools since.
   An open question holds its end, and it records itself once that is answered.
 - Dream reads the operator's words on the card that landed.
-  Its foreman edits the project's memory and deletes lessons at once, in its turns, between them and after `report-ready`, and a script it left running can't once the card has ended.
+  Its foreman edits the project's memory and deletes lessons at once, in its turns, between them and after `report-ready`, and a script it left running is refused while its container stays live past manual `done` or automatic completion.
   Its researcher and its foreman's direct-message seat are refused both.
 - A look-back of the project on the host has its clone, its port and its inputs there, as before.
 - An auto Dream starts by the spare quota of the pools its own foreman can run on: agy's lowers the bar on the host alone, Claude's starts the one in containers, and the project with `copy` files neither starts nor holds the others back.
@@ -462,8 +462,8 @@ The script had one more check then, that a full card of Mork's own project is re
 
 ### The look-backs
 
-**On the same disposable host**, taken offline, [their run](#the-look-backs-run) passed all 53 checks on 2026-12-27 at `673cf352`, with no failures or skips, in 1 minute and 2 seconds, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
-Its binary was built at `306c0afe`, from which only the script differs.
+**On the same disposable host**, taken offline, [their run](#the-look-backs-run) passed all 59 checks on 2026-12-27 at `31dba82d`, with no failures or skips, in 1 minute and 1 second, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+Its binary was built at `306c0afe`, from which only the demo scripts, manuals, docs and a comment differ.
 No container, network or volume was left.
 
 The first run, at `306c0afe`, passed 27 checks and stopped in the scheduled Pulse by the script's own fault: it answered the open question with a plain message, which doesn't close one, and the Pulse went on waiting.
