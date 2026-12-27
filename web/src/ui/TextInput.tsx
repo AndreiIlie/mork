@@ -1,12 +1,33 @@
 import { type ChangeEventHandler, useEffect, useLayoutEffect, useRef } from "react";
 
-function fitHeight(el: HTMLTextAreaElement) {
+function fitHeight(el: HTMLTextAreaElement, maxHeight?: number) {
   // Hide scrollbars while measuring so their width cannot rewrap lines, and add border height for border-box.
   el.style.overflowY = "hidden";
   el.style.height = "auto";
-  const border = el.offsetHeight - el.clientHeight;
-  el.style.height = `${Math.min(208, el.scrollHeight + border)}px`;
+  const height = el.scrollHeight + (el.offsetHeight - el.clientHeight);
+  el.style.height = `${maxHeight === undefined ? height : Math.min(maxHeight, height)}px`;
   el.style.overflowY = "";
+}
+
+export function useAutoHeight(value: string, maxHeight?: number) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (box.current !== null) fitHeight(box.current, maxHeight);
+  }, [value, maxHeight]);
+  useEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    let width = -1;
+    // Refit only on unrounded width changes so wrapped lines adjust without overriding manual vertical resize.
+    const watch = new ResizeObserver(([entry]) => {
+      if (entry === undefined || entry.contentRect.width === width) return;
+      width = entry.contentRect.width;
+      fitHeight(el, maxHeight);
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [maxHeight]);
+  return box;
 }
 
 interface TextInputProps {
@@ -43,23 +64,7 @@ interface TextAreaProps {
 }
 
 export function TextArea({ id, label, width, value, onChange, placeholder }: TextAreaProps) {
-  const box = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    if (box.current !== null) fitHeight(box.current);
-  }, [value]);
-  useEffect(() => {
-    const el = box.current;
-    if (el === null) return;
-    let currentWidth = -1;
-    // Refit only on width changes so wrapped lines adjust without overriding manual vertical resize.
-    const watch = new ResizeObserver(([entry]) => {
-      if (entry === undefined || entry.contentRect.width === currentWidth) return;
-      currentWidth = entry.contentRect.width;
-      fitHeight(el);
-    });
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
+  const box = useAutoHeight(value, 208);
   return (
     <textarea
       ref={box}

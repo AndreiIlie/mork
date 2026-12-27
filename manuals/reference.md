@@ -85,7 +85,7 @@ Legacy `checks = { command, folder }` keeps its `--base <fork> --json <report>` 
 
 Every checks pass records its commit, base, command kind and text, legacy folder and folder commit, and container image; passes recorded before state version 86 carry no record and run once more.
 A pass is reused only while every applicable field matches the current settings, folder commit and container image (and base when reusing the submitted head's pass).
-A stale pass runs again before verification starts, when verification completes and at the front of the merge queue (where the card keeps its queue place); published PRs are not rechecked for settings changes.
+A stale pass runs again before verification starts, when verification completes, at the front of the merge queue and before any unstarted local base move runs on retry or recovery (where the card keeps its queue place); published PRs are not rechecked for settings changes.
 A held or slot-waiting checks run whose setting was removed moves on instead of holding.
 `infra_exits` applies to the suite, `install` and plain `checks`.
 
@@ -378,7 +378,7 @@ An install that fails at the start holds the card behind a red ask until `resume
 In a replaced container the builder's turns go on beside that ask, since only the builder can repair an install that its own commit broke.
 Mork installs nothing in the other seats' clones.
 
-After the last `built` the checks run on the commit Mork took, then the install and the whole suite.
+After the last `built` any configured checks run on the commit Mork took, then, when a suite is configured, any configured install and the whole suite.
 They wait for the builder's running turn, and its turns wait for them.
 Mork reads HEAD and `git status` before and after each run.
 A commit that moved, or a path that isn't clean, new files included, voids the result, and the card goes back to its builder with the paths named: the project must ignore what its tools write.
@@ -2270,7 +2270,9 @@ A researcher's run takes a project slot and a machine test run, but not its card
 
 `kind` is `checks`, `run`, `file` or `suite`; `command` the paths given, which `checks` ignores, or the whole command.
 A project with no checks needs no slot, and with no slot free the answer waits: the connection is first sent `{"waiting": {"id", "why"}}`, with no `id` of its own at the top, before the answer.
-Answers `{"lease": {"id", "argv"}}`; a `checks` lease's `argv` runs the project's checks command, with `{fork}` for the branch point, and its answer adds `base`, the project's base branch, `fork`, the card's branch point for a clone with no `origin/<base>`, `checks`, its `command`, `folder` and the folder's commit and state as Mork reads it (`at`: `commit`, `dirty`), or null.
+Answers `{"lease": {"id", "argv"}}`, and a `checks` answer adds `base`, the project's base branch, `fork`, the card's branch point for a clone with no `origin/<base>`, `internals`, and `checks` (null when none is configured).
+For a plain `checks` command, `argv` is `["sh", "-c", <command>]` with no added arguments and `checks` holds `command`, `plain` (`true`) and `infra_exits`.
+For a legacy table `checks`, `argv` runs the command with `--base {fork} --json {io}/checks.json` and `checks` holds `command`, `folder` and the folder's commit and state as Mork reads it (`at`: `commit`, `dirty`).
 The slot is held while the connection stays open.
 Refused with no clone to test in, a `file` on a project with no `test_file` or with no paths, and for a `suite`, with arguments or none: the suite's command is verification's and the merge queue's.
 A `checks` lease is refused to reviewers because candidate checks already passed before their round.

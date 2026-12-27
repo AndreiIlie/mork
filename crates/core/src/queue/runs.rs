@@ -61,7 +61,8 @@ fn test_changes(report: Option<&serde_json::Value>) -> TestChanges {
 
 /// Whether nothing its candidate's checks ran with has changed since they passed, or the project has none.
 pub(super) fn checks_stand(p: &Poster<'_>, c: &Card, k: &Candidate, ctx: Ctx<'_>) -> bool {
-    k.commit.as_ref().is_some_and(|commit| stands(p, c, k.pass.as_ref(), commit, ctx))
+    let pass = k.pass.as_ref().filter(|x| x.base == k.on);
+    k.commit.as_ref().is_some_and(|commit| stands(p, c, pass, commit, ctx))
 }
 
 // Its checks passed with something else than what they would run with now: they run again, on the host in a clone made

@@ -92,27 +92,13 @@ impl Engine {
     }
 
     pub(super) fn words(&self, dir: &crate::jobs::folder::JobDir) -> String {
-        let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
-        let tail: Vec<&str> = err.lines().rev().take(12).collect();
-        let w = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-        if w.trim().is_empty() { "it ended with no words".into() } else { w }
+        err_words(dir)
     }
 
     // An install's failure is in the last lines it printed, not the first of its warnings.
     fn failure_words(&self, job: &Job, purpose: &Purpose, dir: &crate::jobs::folder::JobDir, code: i32) -> String {
-        if matches!(purpose, Purpose::Check { .. }) && code == 1 && job.spec.container.is_none() {
-            let mut lines = std::fs::read_to_string(dir.out()).unwrap_or_default();
-            lines.push('\n');
-            lines.push_str(&std::fs::read_to_string(dir.err()).unwrap_or_default());
-            let tail: Vec<_> = lines.lines().rev().take(20).collect();
-            return tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-        }
-        if !matches!(purpose, Purpose::Install { .. }) || code == 0 {
-            return self.words(dir);
-        }
-        let tail = install_failure_tail(&dir.out(), &dir.err());
-        let tail = if tail.is_empty() { self.words(dir) } else { tail };
-        format!("{}{code}): {tail}", mork_core::decide::jobs::EXIT_MARK)
+        let plain_check = job.checks_by.as_ref().is_some_and(|by| by.plain);
+        job_failure_words(plain_check, job.spec.container.is_some(), purpose, dir, code)
     }
 
     fn work_result(&mut self, job: &Job, purpose: &Purpose, io: &Path, code: i32, words: &str) -> JobEnd {
@@ -186,7 +172,13 @@ impl Engine {
     fn check_result(&mut self, card: &CardId, head: &Sha, io: &Path, (code, words): (i32, &str), job: &Job) -> JobEnd {
         if let Some(by) = job.checks_by.clone().filter(|by| by.plain) {
             // Its own exit is in what the run wrote: this one is of the work around it.
-            let end = if code == 0 { self.plain_check(head, io, by) } else { Err(words.to_owned()) };
+            let end = if code == 0 {
+                self.plain_check(head, io, by)
+            } else {
+                let words = words.trim();
+                let words = if words.is_empty() { "it ended with no words" } else { words };
+                Err(self.settings_secrets().mask(words))
+            };
             return end.unwrap_or_else(failed);
         }
         let report = read_report(io, "checks.json");
@@ -195,8 +187,7 @@ impl Engine {
         finished(serde_json::to_value(run).unwrap_or_default())
     }
 
-    /// The checks folder's commit as a run read it. The poller's own read finds none in a subfolder or a linked worktree,
-    /// and a pass compared with none never stands.
+    /// Records the checks folder's commit as a run read it, before the next poll tick sees it.
     pub(super) fn folder_seen(&mut self, card: &CardId, commit: &str) {
         let Some(project) = self.state.cards.get(card).map(|c| c.project.clone()) else { return };
         if !commit.is_empty() && self.state.world.checks_folders.get(&project).map(String::as_str) != Some(commit) {
@@ -235,6 +226,35 @@ impl Engine {
             .filter(|root| !root.is_empty())
             .unwrap_or_else(|| folder.to_owned())
     }
+}
+
+fn err_words(dir: &crate::jobs::folder::JobDir) -> String {
+    let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
+    let tail: Vec<&str> = err.lines().rev().take(12).collect();
+    let w = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+    if w.trim().is_empty() { "it ended with no words".into() } else { w }
+}
+
+fn job_failure_words(
+    plain_check: bool,
+    contained: bool,
+    purpose: &Purpose,
+    dir: &crate::jobs::folder::JobDir,
+    code: i32,
+) -> String {
+    if matches!(purpose, Purpose::Check { .. }) && code == 1 && !contained && !plain_check {
+        let out = std::fs::read_to_string(dir.out()).unwrap_or_default();
+        let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
+        let tail: Vec<_> = out.lines().chain(err.lines()).rev().take(20).collect();
+        let combined = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+        return if combined.trim().is_empty() { err_words(dir) } else { combined };
+    }
+    if !matches!(purpose, Purpose::Install { .. }) || code == 0 {
+        return err_words(dir);
+    }
+    let tail = install_failure_tail(&dir.out(), &dir.err());
+    let tail = if tail.is_empty() { err_words(dir) } else { tail };
+    format!("{}{code}): {tail}", mork_core::decide::jobs::EXIT_MARK)
 }
 
 fn is_snapshot_status(line: &str) -> bool {

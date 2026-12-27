@@ -380,7 +380,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         }
         Event::Hooked { project, hooked } => crate::messages::streams::hooked(state, project, *hooked, ctx.now),
         Event::BoardsRead { cards, prefixes } => events::boards_read(state, cards, prefixes, ctx),
-        Event::ActionStarted { id, prepared } => actions::started(state, id, prepared.as_ref(), ctx.now),
+        Event::ActionStarted { id, prepared } => actions::started(state, id, prepared.as_ref(), ctx),
         Event::ActionReturned { id, result } => actions::returned(state, id, result, ctx),
         Event::ActionFound { id, found } => actions::found(state, id, found, ctx),
         Event::PrRead { card, seen, before_merge } => crate::queue::pr::pr_read(state, card, seen, *before_merge, ctx),

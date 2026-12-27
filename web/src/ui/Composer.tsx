@@ -1,14 +1,7 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { ImageThumbnail } from "./ImagePreview";
 import { Button } from "./Button";
-
-function fitHeight(el: HTMLTextAreaElement) {
-  // Hide the scrollbar while measuring: its width would rewrap the text and overstate the height.
-  el.style.overflowY = "hidden";
-  el.style.height = "auto";
-  el.style.height = `${el.scrollHeight}px`;
-  el.style.overflowY = "";
-}
+import { useAutoHeight } from "./TextInput";
 
 export interface Attachment {
   id: number;
@@ -57,24 +50,7 @@ export function Composer({
 }: ComposerProps) {
   const locked = disabled || sending;
   const ready = !locked && (value.trim() !== "" || attachments.length > 0);
-  const box = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    if (box.current !== null) fitHeight(box.current);
-  }, [value]);
-  useEffect(() => {
-    const el = box.current;
-    if (el === null) return;
-    let width = -1;
-    // A narrower or wider pane rewraps an unchanged draft, so refit on width changes only,
-    // read unrounded: a half-pixel change can rewrap a line.
-    const watch = new ResizeObserver(([entry]) => {
-      if (entry === undefined || entry.contentRect.width === width) return;
-      width = entry.contentRect.width;
-      fitHeight(el);
-    });
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
+  const box = useAutoHeight(value);
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();

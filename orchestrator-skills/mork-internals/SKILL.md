@@ -30,7 +30,7 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   Check a project's `test` command before blaming the machine.
 - **A project's checks and test:** `checks` and `test` are independently optional; omit either or set its command to `""` to disable it without running a fake test.
   Prefer a plain shell command (`checks = "cargo xtask checks"` for Mork itself): it runs via `sh -c` from the clone's root with no added arguments, no report file and no checks checkout, and exits 0 to pass or any ordinary non-zero exit (including silent runs, 134 and 139) to fail, while launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits` hold for `/resume`.
-  Legacy `checks = { command, folder }` stays readable and working through migration (`--base <fork> --json <report>`, `folder` mounted read-only and required clean); to update a legacy checkout-backed tool, point `folder` and `command` at a new checkout, back up `mork.toml` and reload.
+  Legacy `checks = { command, folder }` stays readable and working through migration (`--base <fork> --json <report>`, `folder` mounted read-only and required clean); to update a legacy checkout-backed tool, back up `mork.toml` first, point `folder` and any path in `command` at the new checkout and reload.
 - **Dropping a project:** delete its memory and notes while it is still configured (`memory.delete` and `notes.delete` refuse a project that isn't).
   Then remove its `[projects.<name>]` section, and delete `mirrors/<name>` and `records/<name>`.
   Remove a config key a card retires before that card lands.

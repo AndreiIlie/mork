@@ -100,20 +100,42 @@ fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
     if named.is_empty() {
         return String::new();
     }
-    let whose = match (builds, &p.install) {
-        (true, _) => OWN_RUNS,
-        (false, Some(_)) => NO_INSTALL,
-        (false, None) => "",
+    let whose = match (builds, p.install.is_some()) {
+        (true, has_install) => own_runs(has_install, checks.is_some(), test.is_some()),
+        (false, true) => NO_INSTALL.to_owned(),
+        (false, false) => String::new(),
     };
     let named = named.join(", ");
     format!("The project's commands, for you to run directly in the clone when you need them: {named}.\n{whose}")
 }
 
-const OWN_RUNS: &str = "\
-Mork runs them in this clone too: the install before your first turn, and after your last `built` the checks, then the \
-install and the whole suite, on the commit it took. Your turns wait while they run. A result counts only if HEAD and \
-`git status` are as clean after it as before, new files included. So stop your scripts before you end `built`, and \
-have Git ignore what your tools leave.\n";
+fn own_runs(install: bool, checks: bool, test: bool) -> String {
+    let mut parts = Vec::new();
+    if install {
+        parts.push("the install before your first turn");
+    }
+    let after = match (checks, install && test, test) {
+        (true, true, true) => {
+            Some("after your last `built` the checks, then the install and the whole suite, on the commit it took")
+        }
+        (true, false, true) => Some("after your last `built` the checks, then the whole suite, on the commit it took"),
+        (true, _, false) => Some("after your last `built` the checks, on the commit it took"),
+        (false, true, true) => Some("after your last `built` the install and the whole suite, on the commit it took"),
+        (false, false, true) => Some("after your last `built` the whole suite, on the commit it took"),
+        (false, _, false) => None,
+    };
+    if let Some(after) = after {
+        parts.push(after);
+    }
+    let singular = (install && !checks && !test) || (!install && !checks && test);
+    let (them, they) = if singular { ("it", "it runs") } else { ("them", "they run") };
+    format!(
+        "Mork runs {them} in this clone too: {}. Your turns wait while {they}. A result counts only if HEAD and \
+         `git status` are as clean after it as before, new files included. So stop your scripts before you end \
+         `built`, and have Git ignore what your tools leave.\n",
+        parts.join(", and ")
+    )
+}
 
 const NO_INSTALL: &str = "Mork installed nothing in your clone: run the install yourself if your work needs it.\n";
 

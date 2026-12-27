@@ -76,7 +76,7 @@ fn step(p: &mut Poster<'_>, c: Card, busy: bool, ctx: Ctx<'_>) -> bool {
 
 // Its checks would run with something else than what they passed with: the queue makes its candidate again on the base's
 // tip, in its place, since checking the old one again would be for nothing once the base moved.
-fn remake(p: &mut Poster<'_>, mut c: Card, at: i64) {
+pub(crate) fn remake(p: &mut Poster<'_>, mut c: Card, at: i64) {
     let text = "What the project's checks run with changed since they passed on its candidate: the merge queue makes the \
                 candidate again and runs them on it.";
     super::members::say(p, &c.id, "its checks run again", text);

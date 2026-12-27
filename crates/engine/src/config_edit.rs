@@ -1,6 +1,7 @@
 mod arrays;
 mod document;
 
+pub(crate) use arrays::toml_string;
 pub(crate) mod tunnels;
 mod view;
 
@@ -168,9 +169,24 @@ fn apply_settings(text: &mut String, section: &ConfigSection, change: &ConfigCha
     if let Some(project) = &change.project
         && change.fields.keys().any(|key| key.starts_with("checks."))
     {
-        document::prune(text, &["projects", project, "checks"])?;
+        prune_empty_legacy_checks(text, project)?;
     }
     Ok(())
+}
+
+// Clearing the remaining non-empty legacy field leaves the other field as ""; remove empty keys before pruning.
+fn prune_empty_legacy_checks(text: &mut String, project: &str) -> Result<()> {
+    let path = ["projects", project, "checks"];
+    let parsed = document::doc(text.as_str())?;
+    let empty_keys: Vec<String> = document::item(parsed.as_item(), &path)
+        .and_then(|v| v.as_table_like())
+        .filter(|t| t.iter().all(|(_, item)| item.as_str().is_some_and(str::is_empty)))
+        .map(|t| t.iter().map(|(k, _)| k.to_owned()).collect())
+        .unwrap_or_default();
+    for key in empty_keys {
+        document::set(text, &["projects", project, "checks", key.as_str()], None)?;
+    }
+    document::prune(text, &path)
 }
 
 pub(crate) fn save(

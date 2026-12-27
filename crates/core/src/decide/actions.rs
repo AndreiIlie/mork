@@ -3,6 +3,7 @@
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::ask::{AskKind, Color};
+use mork_types::card::{Landing, Stage};
 use mork_types::work::{ActionFailure, Found, Taken};
 use mork_types::{ActionId, CardId};
 use serde_json::{Value, json};
@@ -63,7 +64,7 @@ pub fn hold(p: &mut Poster<'_>, mut a: Action, why: &str) {
 
 /// A pending action, about to be carried out, is `started` (2.5.1); a cancelled or settled one
 /// isn't, and the engine leaves it.
-pub fn started(state: &State, id: &str, prepared: Option<&Value>, now: i64) -> Decision {
+pub fn started(state: &State, id: &str, prepared: Option<&Value>, ctx: Ctx<'_>) -> Decision {
     let Some(mut a) = state.actions.get(id).cloned().filter(|a| a.status == ActionStatus::Pending && !a.cancelled)
     else {
         return Decision::default();
@@ -72,12 +73,15 @@ pub fn started(state: &State, id: &str, prepared: Option<&Value>, now: i64) -> D
     if crate::queue::holds::landing_waits(state, &a.what) {
         return Decision::default();
     }
+    if let Some(d) = stale_move_base(state, &mut a, ctx) {
+        return d;
+    }
     let mut d = Decision::default();
     // A door call's guard runs here, so the operator's once is taken with the start, or not at all.
-    if let Err(why) = crate::door::approval::start_guard(&mut a, prepared, now) {
+    if let Err(why) = crate::door::approval::start_guard(&mut a, prepared, ctx.now) {
         a.status = ActionStatus::Dropped;
         a.words = Some(why.clone());
-        a.done_ms = Some(now);
+        a.done_ms = Some(ctx.now);
         d.journal("action.dropped", a.what.card().map(|c| c.as_str()), json!({"id": a.id, "words": why}));
         d.changes.push(Change::PutAction(Box::new(a)));
         return d;
@@ -90,6 +94,30 @@ pub fn started(state: &State, id: &str, prepared: Option<&Value>, now: i64) -> D
     d.journal("action.started", a.what.card().map(|c| c.as_str()), json!({"id": a.id, "key": a.key}));
     d.changes.push(Change::PutAction(Box::new(a)));
     d
+}
+
+// A local base move that hasn't started yet must not land a commit whose checks pass is missing or stale.
+fn stale_move_base(state: &State, a: &mut Action, ctx: Ctx<'_>) -> Option<Decision> {
+    let ActionWhat::MoveBase { card, from, target, .. } = &a.what else { return None };
+    let c = state.cards.get(card).filter(|c| c.stage == Stage::Merging).cloned()?;
+    let Some(Landing::Merge { base, commit, pass, .. }) = c.landing.as_ref() else { return None };
+    let mut p = Poster::for_ctx(state, ctx);
+    let same = commit.as_ref() == Some(target) && base == from;
+    let pass = pass.as_ref().filter(|x| same && x.base == *base);
+    if crate::lifecycle::check_pass::stands(&p, &c, pass, target, ctx) {
+        return None;
+    }
+    let why = "its checks pass is missing or stale: the candidate runs them again";
+    a.status = ActionStatus::Dropped;
+    a.words = Some(why.to_owned());
+    a.done_ms = Some(ctx.now);
+    p.journal("action.dropped", Some(card.as_str()), json!({"id": a.id, "words": why}));
+    p.put_action(a.clone());
+    let at = crate::queue::order::place(&c);
+    crate::queue::train::remake(&mut p, c, at);
+    let mut d = Decision::default();
+    p.finish(&mut d);
+    Some(d)
 }
 
 pub fn returned(state: &State, id: &str, result: &Result<Value, ActionFailure>, ctx: Ctx<'_>) -> Decision {

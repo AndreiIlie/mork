@@ -120,6 +120,44 @@ fn hide_scan(root: &Path, fork: &str, internals: &Value) -> bool {
     }
 }
 
+const PLAIN_STATUS: &str = "checks-status.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PlainStatus {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signal: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// Runs a plain checks command inside the slot guard and writes its raw exit code or signal for `finish`.
+pub(super) fn plain_status(args: &[String]) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    let [path, sep, program, rest @ ..] = args else {
+        return fail("mork test --plain-status <file> -- <program> [args...]", 2);
+    };
+    if sep != "--" {
+        return fail("mork test --plain-status <file> -- <program> [args...]", 2);
+    }
+    let (record, code) = match Command::new(program).args(rest).status() {
+        Ok(status) => {
+            let (code, signal) = (status.code(), status.signal());
+            let exit = code.or_else(|| signal.map(|s| 128 + s)).unwrap_or(1);
+            (PlainStatus { code, signal, error: None }, exit)
+        }
+        Err(e) => {
+            eprintln!("mork test: {program}: {e}");
+            (PlainStatus { code: None, signal: None, error: Some(e.to_string()) }, 127)
+        }
+    };
+    if let Ok(text) = serde_json::to_string(&record) {
+        let _ = std::fs::write(path, text);
+    }
+    code
+}
+
 // The gate never runs a checks folder with uncommitted changes (4.7.2): neither does this.
 fn checks_stage(
     mut link: Link,
@@ -145,18 +183,47 @@ fn checks_stage(
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).map(filled).collect())
         .unwrap_or_default();
-    let checks = CheckCompletion { root: root.to_owned(), report: Path::new(&io).join("checks.json"), hidden, plain };
+    let (report, run_argv) = plain_argv(&io, plain.is_some(), argv);
+    let checks = CheckCompletion { root: root.to_owned(), report, hidden, plain };
     let _ = std::fs::remove_file(&checks.report);
     let log = if full { None } else { Log::open("checks") };
-    let code = run_leased(link, lease, &argv, Some(root), own, log.as_ref(), Purpose::Checks(&checks)).code();
-    finish(&checks, code, log.map(CheckLog::Open))
+    match run_leased(link, lease, &run_argv, Some(root), own, log.as_ref(), Purpose::Checks(&checks)) {
+        Ok(end) => finish(&checks, end.code(), log.map(CheckLog::Open)),
+        Err(code) => {
+            let _ = std::fs::remove_file(&checks.report);
+            if let Some(log) = log {
+                log.tell(false);
+            }
+            code
+        }
+    }
+}
+
+fn plain_argv(io: &str, is_plain: bool, argv: Vec<String>) -> (PathBuf, Vec<String>) {
+    if is_plain
+        && !io.is_empty()
+        && !argv.is_empty()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let status = Path::new(io).join(PLAIN_STATUS);
+        let mut wrapped = vec![
+            exe.display().to_string(),
+            "test".into(),
+            "--plain-status".into(),
+            status.display().to_string(),
+            "--".into(),
+        ];
+        wrapped.extend(argv);
+        return (status, wrapped);
+    }
+    (Path::new(io).join("checks.json"), argv)
 }
 
 pub(super) fn finish(checks: &CheckCompletion, code: i32, log: Option<CheckLog<'_>>) -> i32 {
-    println!("checks: exit {code}");
     if let Some(infra_exits) = &checks.plain {
-        return finish_plain(code, infra_exits, checks.hidden, log);
+        return finish_plain(checks, code, infra_exits, log);
     }
+    println!("checks: exit {code}");
     let report = std::fs::read_to_string(&checks.report).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
     // The seat's folder outlives the turn (fac-654): no later run reads this one's report.
     let _ = std::fs::remove_file(&checks.report);
@@ -182,19 +249,43 @@ pub(super) fn finish(checks: &CheckCompletion, code: i32, log: Option<CheckLog<'
     }
 }
 
-// A plain command's exit is its whole result, sorted as the gate sorts it.
-fn finish_plain(code: i32, infra_exits: &[u8], hidden: bool, log: Option<CheckLog<'_>>) -> i32 {
+// A plain command's exit or direct signal is its whole result, sorted as the gate sorts it.
+fn finish_plain(checks: &CheckCompletion, code: i32, infra_exits: &[u8], log: Option<CheckLog<'_>>) -> i32 {
+    let expects_status = checks.report.file_name().is_some_and(|n| n == PLAIN_STATUS);
+    let recorded =
+        std::fs::read_to_string(&checks.report).ok().and_then(|t| serde_json::from_str::<PlainStatus>(&t).ok());
+    let _ = std::fs::remove_file(&checks.report);
+    let status = match recorded {
+        Some(s) => s,
+        // A handover from an older build wrote no status file; if ours did not write one, it was killed before ending.
+        None if expects_status => PlainStatus { code: None, signal: None, error: None },
+        None => PlainStatus { code: Some(code), signal: None, error: None },
+    };
+    let passed = status.code == Some(0) && status.signal.is_none() && status.error.is_none();
+    match (status.code, status.signal, status.error.as_deref()) {
+        (Some(exit), None, None) => println!("checks: exit {exit}"),
+        (None, Some(sig), None) => println!("checks: signal {sig}"),
+        (_, _, Some(err)) => println!("checks: launch failed: {err}"),
+        _ => println!("checks: exit {code}"),
+    }
     if let Some(log) = log {
-        log.tell(code == 0);
+        log.tell(passed);
     }
-    if code == 0 {
-        return i32::from(hidden);
+    if passed {
+        return i32::from(checks.hidden);
     }
-    if mork_core::queue::run_faults::no_result(code, infra_exits) {
-        return fail(&format!("checks: the gate would hold exit {code} as no result for the code"), 2);
+    match (status.code, status.signal, status.error.as_deref()) {
+        (None, Some(sig), _) => fail(&format!("checks: the gate would hold signal {sig} as no result for the code"), 2),
+        (_, _, Some(_)) => fail("checks: the gate would hold this launch failure as no result for the code", 2),
+        (Some(exit), None, None) if mork_core::queue::run_faults::no_result(exit, infra_exits) => {
+            fail(&format!("checks: the gate would hold exit {exit} as no result for the code"), 2)
+        }
+        (Some(_), None, None) => {
+            println!("checks: failed");
+            1
+        }
+        _ => fail(&format!("checks: the gate would hold exit {code} as no result for the code"), 2),
     }
-    println!("checks: failed");
-    1
 }
 
 fn print_findings(findings: &[Value]) {

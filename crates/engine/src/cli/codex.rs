@@ -4,6 +4,8 @@ use mork_types::config::Seat;
 use mork_types::seen::{DetailKind, StepStatus};
 use serde_json::Value;
 
+use crate::config_edit::toml_string;
+
 use super::{StreamState, turn};
 
 /// Reads one complete line of the stream into the state. A `turn.completed` only marks the
@@ -300,24 +302,6 @@ fn style_settings(style: Option<&str>) -> Vec<String> {
         .into_iter()
         .flatten()
         .collect()
-}
-
-// A TOML basic string: one line, its control characters escaped.
-fn toml_string(s: &str) -> String {
-    let mut out = String::from('"');
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04X}", u32::from(c))),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// A TOML key, quoted when it holds more than letters, digits, `_` and `-` (1.4.8, Codex 2).

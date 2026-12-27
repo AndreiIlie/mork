@@ -45,11 +45,66 @@ impl Checks {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct Table {
     command: String,
     folder: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadTable {
+    command: PlainString,
+    folder: PlainString,
+}
+
+const EXPECTED_STRING: &str = "expected a string";
+
+struct PlainString(String);
+
+impl<'de> Deserialize<'de> for PlainString {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(ReadString).map(Self)
+    }
+}
+
+struct ReadString;
+
+// Serde's default String error echoes rejected scalars, which may hold secrets.
+impl<'de> Visitor<'de> for ReadString {
+    type Value = String;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a string")
+    }
+
+    fn visit_str<E: Error>(self, v: &str) -> Result<String, E> {
+        Ok(v.to_owned())
+    }
+
+    fn visit_bool<E: Error>(self, _: bool) -> Result<String, E> {
+        Err(E::custom(EXPECTED_STRING))
+    }
+
+    fn visit_i64<E: Error>(self, _: i64) -> Result<String, E> {
+        Err(E::custom(EXPECTED_STRING))
+    }
+
+    fn visit_u64<E: Error>(self, _: u64) -> Result<String, E> {
+        Err(E::custom(EXPECTED_STRING))
+    }
+
+    fn visit_f64<E: Error>(self, _: f64) -> Result<String, E> {
+        Err(E::custom(EXPECTED_STRING))
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, _: A) -> Result<String, A::Error> {
+        Err(A::Error::custom(EXPECTED_STRING))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, _: A) -> Result<String, A::Error> {
+        Err(A::Error::custom(EXPECTED_STRING))
+    }
 }
 
 impl Serialize for Checks {
@@ -84,8 +139,8 @@ impl<'de> Visitor<'de> for Read {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Checks, A::Error> {
-        let Table { command, folder } = Table::deserialize(MapAccessDeserializer::new(map))?;
-        Ok(Checks::Legacy { command, folder })
+        let ReadTable { command, folder } = ReadTable::deserialize(MapAccessDeserializer::new(map))?;
+        Ok(Checks::Legacy { command: command.0, folder: folder.0 })
     }
 
     fn visit_bool<E: Error>(self, _: bool) -> Result<Checks, E> {
@@ -96,8 +151,16 @@ impl<'de> Visitor<'de> for Read {
         Err(E::custom(EXPECTED))
     }
 
+    fn visit_u64<E: Error>(self, _: u64) -> Result<Checks, E> {
+        Err(E::custom(EXPECTED))
+    }
+
     fn visit_f64<E: Error>(self, _: f64) -> Result<Checks, E> {
         Err(E::custom(EXPECTED))
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, _: A) -> Result<Checks, A::Error> {
+        Err(A::Error::custom(EXPECTED))
     }
 }
 

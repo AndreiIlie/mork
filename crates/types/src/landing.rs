@@ -53,6 +53,9 @@ pub enum Landing {
         base: crate::ids::Sha,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit: Option<crate::ids::Sha>,
+        /// What its checks passed with; none when checks were off or the landing came from before version 86.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass: Option<crate::checks::CheckPass>,
     },
 }
 

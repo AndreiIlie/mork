@@ -113,6 +113,8 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig,
       const latest = await refresh().catch(() => null);
       const fresh = latest?.sections.find(s => s.section === section.section && s.project === section.project);
       const differences: string[] = [];
+      let droppedChecks = 0;
+      let keptCount = 0;
       if (fresh && !latest?.stale) {
         const next = { ...draft };
         const freshKeys = new Set(fresh.fields.map(f => f.key));
@@ -128,15 +130,28 @@ export function useConfigSection(section: ConfigSection, refresh: RefreshConfig,
           if (freshKeys.has(key)) continue;
           if (key === "checks" || key.startsWith("checks.")) {
             differences.push(submitted.labels[key] + " changed format in another window since this page read it.");
-            delete next[key];
+            if (key in next) {
+              delete next[key];
+              droppedChecks += 1;
+            }
           }
         }
+        keptCount = Object.keys(next).length;
         if (differences.length) {
           if (compared.current) compared.current = fresh;
           setDraft(next);
         }
       }
-      setRefusal(differences.length ? differences.join(" ") + " Your edit is kept: check it and save again." : e instanceof Error ? e.message : String(e));
+      let message = e instanceof Error ? e.message : String(e);
+      if (differences.length) {
+        const suffix = droppedChecks > 0
+          ? keptCount > 0
+            ? ` ${droppedChecks === 1 ? "That checks edit was" : "Those checks edits were"} not kept; ${keptCount === 1 ? "your other edit is kept: check it and save again." : "your other edits are kept: check them and save again."}`
+            : ` ${droppedChecks === 1 ? "Your edit was" : "Those edits were"} not kept: check the current setting.`
+          : " Your edit is kept: check it and save again.";
+        message = differences.join(" ") + suffix;
+      }
+      setRefusal(message);
     } finally { setBusy(false); }
   }
   function discard() { setDraft({}); setRefusal(""); }

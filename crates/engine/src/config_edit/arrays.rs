@@ -84,8 +84,8 @@ fn multiline_basic(s: &str) -> String {
     out
 }
 
-// Inline tables stay single-line so multiline values remain valid TOML 1.0.
-fn single_line_basic(s: &str) -> String {
+// A TOML basic string: one line, its control characters escaped (for inline tables and Codex `-c` overrides).
+pub(crate) fn toml_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for ch in s.chars() {
@@ -114,7 +114,7 @@ pub(super) fn formatted(previous: &str, next: &Value, inline: bool) -> String {
     if let Some(text) = next.as_str()
         && text.contains('\n')
     {
-        return if inline { single_line_basic(text) } else { multiline_basic(text) };
+        return if inline { toml_string(text) } else { multiline_basic(text) };
     }
     next.to_string()
 }

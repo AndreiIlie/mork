@@ -55,7 +55,7 @@ pub fn publish(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
         p.act(ActionWhat::Push { card: id, branch, commit });
         return;
     }
-    c.landing = Some(Landing::Merge { tree, base, commit: commit_at });
+    c.landing = Some(Landing::Merge { tree, base, commit: commit_at, pass: k.pass });
     c.base_tip = Some(k.on);
     super::landing::move_base(p, c, commit, ctx);
 }

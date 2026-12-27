@@ -210,6 +210,9 @@ fn run_within(args: &[String], own: &str, limit: Duration) -> i32 {
     if args.first().map(String::as_str) == Some("--resume") {
         return resume_cmd(args, own);
     }
+    if args.first().map(String::as_str) == Some("--plain-status") {
+        return local_checks::plain_status(&args[1..]);
+    }
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
         print!("{}", mork_core::maintenance::manuals::test_help());
         return 0;
@@ -247,7 +250,7 @@ fn run_within(args: &[String], own: &str, limit: Duration) -> i32 {
         .unwrap_or_default();
     let log = if kind == "run" && !full { Log::open("run") } else { None };
     let purpose = if kind == "run" { Purpose::Run(limit) } else { Purpose::Other };
-    let end = run_leased(link, &lease, &argv, None, own, log.as_ref(), purpose);
+    let end = run_leased(link, &lease, &argv, None, own, log.as_ref(), purpose).unwrap_or_else(End::Exited);
     let code = end.code();
     if let Some(log) = log {
         log.tell(code == 0);
@@ -263,7 +266,7 @@ fn run_within(args: &[String], own: &str, limit: Duration) -> i32 {
 }
 
 /// Runs a lease's `argv` under a guard, in `cwd` or here, its output into `log` when given, while holding
-/// the lease; its end.
+/// the lease; `Err` when the lease was lost or had no command to run.
 pub(super) fn run_leased(
     mut link: Link,
     lease: &str,
@@ -272,8 +275,8 @@ pub(super) fn run_leased(
     own: &str,
     log: Option<&Log>,
     purpose: Purpose<'_>,
-) -> End {
-    let Some(program) = argv.first() else { return End::Exited(fail("the lease named no command", 2)) };
+) -> Result<End, i32> {
+    let Some(program) = argv.first() else { return Err(fail("the lease named no command", 2)) };
     // Under a guard leading its group: if this client is killed, the run ends with it (M3.25).
     let mut cmd = super::launch::guard(argv);
     if let Some(dir) = cwd {
@@ -287,7 +290,7 @@ pub(super) fn run_leased(
         Ok(c) => c,
         Err(e) => {
             let _ = link.ask(json!({"test.done": {"lease": lease, "exit": 127}}));
-            return End::Exited(fail(&format!("{program}: {e}"), 127));
+            return Ok(End::Exited(fail(&format!("{program}: {e}"), 127)));
         }
     };
     let (deadline, checks) = match purpose {
@@ -297,7 +300,7 @@ pub(super) fn run_leased(
     };
     let output = ResumeOutput { log: log.map(Log::path), checks, deadline };
     let watch = Watch::new(Running::Child(child), deadline);
-    hold(link, lease, watch, own, output).unwrap_or_else(End::Exited)
+    hold(link, lease, watch, own, output)
 }
 
 fn to_log(cmd: &mut Command, log: &Log) -> std::io::Result<()> {
@@ -411,6 +414,9 @@ fn resume_cmd(args: &[String], own: &str) -> i32 {
     };
     if let (Ok(end), Some(checks)) = (end, output.checks) {
         return local_checks::finish(checks, end.code(), output.log.map(CheckLog::Resumed));
+    }
+    if let Some(checks) = output.checks {
+        let _ = std::fs::remove_file(&checks.report);
     }
     let end = end.unwrap_or_else(End::Exited);
     if let Some(path) = output.log {

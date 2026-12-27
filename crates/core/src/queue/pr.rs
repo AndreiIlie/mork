@@ -101,7 +101,7 @@ pub fn pr_read(state: &State, card: &CardId, seen: &PrSeen, before_merge: bool, 
 /// A PR read after a merge's guard dropped the merge (2.5.8), its slot held (fac-10): what moved outside is alarmed;
 /// else the base is fetched again and the merge goes on, a moved base validated again first.
 pub fn reread(p: &mut Poster<'_>, mut c: Card, seen: &PrSeen, ctx: Ctx<'_>) {
-    if let Some(Landing::Merge { tree, base, commit }) = c.landing.clone() {
+    if let Some(Landing::Merge { tree, base, commit, .. }) = c.landing.clone() {
         c.landing = Some(Landing::Published { tree, base, commit, verified: false });
         c.gates.approved = None;
         p.put_card(c.clone());
