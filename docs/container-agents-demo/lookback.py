@@ -369,8 +369,12 @@ def pulsing(first, tip):
     did(f, "asks")
     check("an open question holds its end", card(PULSE)["stage"] == "report" and not cursor("demo", "pulse"))
 
+    # A message closes a question only when it names it.
+    asked = next(a["id"] for a in entities("ask") if a["open"] and a["kind"] == "answer" and a["agent"] == f)
+
     def ends():
-        ready(f, "ends")
+        did_ctl("say", PULSE, "--to", "foreman", "--ask", asked, "--text",
+                f"Yes, go on.\n{line(f, 'ends', outcome='report-ready')}")
         wait("the Pulse to end", lambda: card(PULSE)["stage"] == "done")
         return True, card(PULSE)["stage"]
 
@@ -494,8 +498,7 @@ def sparing():
     began = journal("card.start", ours[0])[0]
     check("with Claude's spare the one in containers starts on it, past the copied project's higher score",
           (ours, began["pool"]) == ([NEXT], "claude main"), began)
-    wait("its first turn", lambda: turns(foreman(NEXT)), losing=True)
-    idle(foreman(NEXT))
+    begun(foreman(NEXT))
     check("it runs Claude in a container", agent(foreman(NEXT))["choice"]["cli"] == "claude"
           and handed(foreman(NEXT))[0]["read"] == "dream", agent(foreman(NEXT))["choice"])
     cleaned("`close`", lambda: ctl("close", NEXT, "only its start was wanted"))
