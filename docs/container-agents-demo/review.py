@@ -4,7 +4,6 @@ container of its own and the project's commands in one that is made for them alo
 usage: review.py <scratch folder> <image> <the other build's commit>, as common.py says.
 """
 
-import json
 import os
 import sqlite3
 import subprocess
@@ -53,7 +52,8 @@ def card(of=REVIEW):
 def candidate():
     """The commit that the review's candidate is, and its container, once that has a clone and nothing older is left."""
     made = lambda: [c for c in entities("container") if c["agent"] == VERIFY]
-    wait("the verification container", lambda: len(made()) == 1 and made()[0]["phase"] == "live" and made()[0].get("stands"))
+    ready = lambda: len(made()) == 1 and made()[0]["phase"] == "live" and made()[0].get("stands")
+    wait("the verification container", ready)
     return made()[0]["stands"], made()[0]
 
 
@@ -147,7 +147,7 @@ def a_day_passes():
 
 
 def prepare():
-    # Two more projects with containers: one whose reviews would need files of the host's checkout, one with a suite alone.
+    # Two more projects with containers: one whose reviews would need the host's own files, and one with a suite alone.
     more = "\n".join(f"""[projects.{name}]
 repo = "{ROOT}/{at}"
 test = "true"
@@ -208,8 +208,9 @@ def verifying():
     under_way("test", at)
     round_asked(1)
     common.PLACES[FOREMAN] = REVIEW
-    check("the install, the checks and the suite ran on that commit, each once, though the container's Mini-Mork was"
-          " killed during the checks", noted() == [f"{n} {at}" for n in ("install", "checks", "install", "test")], noted())
+    ran = [f"{name} {at}" for name in ("install", "checks", "install", "test")]
+    check("the checks and the suite ran on that commit, each once and after an install, though the container's Mini-Mork"
+          " was killed during the checks", noted() == ran, noted())
     check("the round began beside the suite, in a container and a clone of the foreman's own, with nothing installed",
           there("rev-parse", "HEAD", seat=FOREMAN) == at and container(FOREMAN)["id"] != box["id"]
           and inside(FOREMAN, "ls", f"{CLONE}/node_modules")[1] == "kept")
@@ -244,6 +245,7 @@ def failing():
     begun(REVIEWER)
     did(REVIEWER, "look")
     common.PLACES[REVIEWER] = f"{REVIEWER}/dm"
+    common.quiet()
     n = found()["reviewer-1"]["n"]
     wrote = holds(REVIEWER, "new/text")
     check("the reviewer's finding, in a clone of its own, has a number and is in the foreman's clone",
@@ -296,7 +298,8 @@ def distrusting(wrote):
           and holds(FOREMAN, "existing/1") == wrote, numbers(FOREMAN))
     docker("rm", "-f", second["id"])
     words = held()
-    check("a container that Docker lost during the suite holds the review too", REVIEW in words and "resume" in words, words)
+    check("a container that Docker lost during the suite holds the review too", REVIEW in words and "resume" in words,
+          words)
     ok, said = resumed()
     third = candidate()[1]
     let("install")
@@ -404,8 +407,9 @@ def host():
     elsewhere = {what for what, j in work() if not j["spec"].get("container")}
     check(f"of all {len(work())} jobs, turns or not, the host made the candidates alone", elsewhere == {"candidate"},
           elsewhere)
-    left = [n for d in ("clones", "trains") if os.path.isdir(f"{HOME}/{d}") for n in os.listdir(f"{HOME}/{d}")]
-    check("no command of the project ran there, and no clone is left", not os.path.exists(MARK) and not left, left)
+    left = lambda: [n for d in ("clones", "trains") if os.path.isdir(f"{HOME}/{d}") for n in os.listdir(f"{HOME}/{d}")]
+    check("no command of the project ran there, and no clone is left",
+          within("the candidates' clones to go", lambda: not left()) and not os.path.exists(MARK), left())
     heads = subprocess.run(["git", "-C", MIRROR, "branch", "--list", "master", "--format=%(objectname)"],
                            env=environment(), capture_output=True, text=True).stdout.strip()
     check("nothing landed: the base is where it was moved to", heads == git("rev-parse", "master"), heads)
