@@ -406,7 +406,23 @@ class FakeGitHub:
 
 
 github = None
+allowed_refusals = 0
 _base_env = common.environment
+_base_wait = common.wait
+
+
+def pr_wait(what, ready, patience=common.PATIENCE, losing=False):
+    def checked():
+        refused = results("reply.refused")
+        if len(refused) > allowed_refusals:
+            raise common.Stuck(f"waiting for {what}: unexpected reply.refused: {refused[-1]}")
+        return ready()
+
+    return _base_wait(what, checked, patience=patience, losing=losing)
+
+
+wait = pr_wait
+common.wait = pr_wait
 
 
 def pr_environment():
@@ -421,6 +437,18 @@ def pr_environment():
 
 
 common.environment = pr_environment
+
+
+def wait_pr_polled(repo_name):
+    """Waits for two full open-PR polls of `repo_name` so Mork's `open_prs` reflects the latest forge state."""
+    path = f"/repos/{OWNER}/{repo_name}/pulls"
+
+    def polls():
+        with github.lock:
+            return sum(1 for r in github.requests if r == ("GET", path))
+
+    before = polls()
+    wait(f"open PR poll of {repo_name}", lambda: polls() >= before + 2)
 
 
 def card(cid):
@@ -956,7 +984,8 @@ def host_rereview_setup():
     pr_foreman = f"{PR_LEGACY}/foreman"
     idle(pr_foreman)
     tell(pr_foreman, "fail-host-pr", outcome="review-fail", hand=HAND,
-         reply={"findings": [{"file": "a.txt", "line": 1, "summary": "Host finding on a.txt",
+         reply={"fix_difficulty": "backend=2.0",
+                "findings": [{"file": "a.txt", "line": 1, "summary": "Host finding on a.txt",
                               "proof": "Check a.txt against the card."}]})
     wait("host pr-legacy-1 ended", lambda: card(PR_LEGACY)["stage"] == "done")
     idle(builder_seat)
@@ -977,7 +1006,7 @@ def reload_rereview_and_external_rm(parked2):
     # `rereview` reopens the ended host PR review (`pr-legacy-1`) in containers while `legacy-1` stays on the host.
     ok, said = ctl("rereview", LEGACY, "--difficulty", "2.0")
     check("`rereview` reopens ended PR review in containers while full card stays on host",
-          ok and card(PR_LEGACY)["contained"] is True and card(LEGACY)["contained"] is False, said)
+          ok and card(PR_LEGACY).get("contained") is True and not card(LEGACY).get("contained", False), said)
     round_asked(PR_LEGACY, 2)
     leg_foreman = f"{PR_LEGACY}/foreman"
     check("reopened `rereview` runs foreman in a container carrying host finding #1",
@@ -1025,15 +1054,17 @@ def reload_rereview_and_external_rm(parked2):
 
 
 def manual_review_reword_and_answer():
+    global allowed_refusals
     scene("5. Plain manual `review`, `reword` of refused comment, and `answer` on colleague reply")
     head4 = commit_push("feat-manual", "Manual PR initial", base="release", **{"manual.txt": "bad\n"})
     n = github.open_pr("demo-repo", "feat-manual", "release", head4, "Manual release PR", number=4)
     assert n == 4
-    time.sleep(1.5)
+    wait_pr_polled("demo-repo")
     check("untagged non-base PR #4 does not start automatically", not has_card(PR4))
 
     ok, said = ctl("review", "demo", "4", "--difficulty", "2.0")
-    check("plain manual `review` starts in a container project", ok and has_card(PR4), said)
+    check("plain manual `review` starts in a container project",
+          ok and has_card(PR4) and card(PR4).get("head") == head4, said)
     at4, box4 = candidate(PR4)
     let(PR4, "install", "checks", "test")
     round_asked(PR4, 1)
@@ -1043,6 +1074,7 @@ def manual_review_reword_and_answer():
     # comment refused on post, foreman rewords with `mork ctl reword` and comment posts cleanly.
     f4 = finding("hitch", "manual.txt", "manual.txt has an issue", "Reading manual.txt confirms secretword defect.")
     repeat = {"name": "fail-reword-2", "outcome": "review-fail", "hand": HAND, "reply": {"accepted": ["new/hitch"]}}
+    allowed_refusals += 1
     ends(FOREMAN4, "fail-reword", "review-fail", f4, corrected=repeat, accepted=["new/hitch"])
     wait("reword ask after refused comment", lambda: bool(card(PR4)["review"].get("reword")))
     idle(FOREMAN4)
@@ -1062,17 +1094,24 @@ def manual_review_reword_and_answer():
     github.add_reply("demo-repo", 4, c4["id"], "No, manual.txt is intentional.")
     head4b = commit_push("feat-manual", "Manual PR follow-up", **{"manual.txt": "still-bad\n"})
     github.update_head("demo-repo", 4, head4b)
+    wait_pr_polled("demo-repo")
     ok, said = ctl("review", "demo", "4", "--difficulty", "2.0")
-    check("second manual `review` reopens PR #4 carrying its stopped container", ok, said)
+    check("second manual `review` reopens PR #4 on the polled head carrying its stopped container",
+          ok and card(PR4).get("head") == head4b, (said, card(PR4).get("head"), head4b))
     at4b, box4b = candidate(PR4)
     let(PR4, "install", "checks", "test")
     round_asked(PR4, 2)
     check("PR #4 foreman restarted in same container and read colleague reply",
           container(FOREMAN4)["id"] == parked4[FOREMAN4]["id"]
+          and rounds(PR4)[-1].get("head") == head4b
           and any("No, manual.txt is intentional." in p for p in prompts(FOREMAN4, 0)))
     wait("PR 4 run 2 verify container gone", lambda: gone(box4b, losing=False))
     answer_text = "It still violates the specification."
-    ruled(PR4, "answer-r2", "review-fail", [f"mork ctl answer {PR4} 1 '{answer_text}'"], accepted=["1"])
+    clean_finding = (
+        f"printf 'file: manual.txt\\nline: 1\\nsummary: manual.txt has an issue\\n\\n"
+        f"Reading manual.txt confirms the defect.\\n' > {FOUND}/existing/1/finding.md"
+    )
+    ruled(PR4, "answer-r2", "review-fail", [clean_finding, f"mork ctl answer {PR4} 1 '{answer_text}'"], accepted=["1"])
     pr4_after = github.pr_data("demo-repo", 4)
     answered = any(
         c.get("in_reply_to_id") == c4["id"] and c["user"]["login"] == BOT and answer_text in c["body"]
@@ -1152,7 +1191,7 @@ def merge_and_closure(pr1_boxes):
     head3 = commit_push("feat-merge", "Approval merge change", base="release", **{"merge_ok.txt": "yes\n"})
     n = github.open_pr("demo-repo", "feat-merge", "release", head3, "Untagged release PR", number=3)
     assert n == 3
-    time.sleep(2.0)
+    wait_pr_polled("demo-repo")
     check("untagged non-base PR #3 does not start automatically", not has_card(PR3))
 
     ok, said = ctl("review.merge", "demo", "3", "--difficulty", "2.0")
