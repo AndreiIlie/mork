@@ -14,7 +14,7 @@ DEMO_REVIEW="${DEMO_REVIEW:-}"
 DEMO_PR="${DEMO_PR:-}"
 DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
 BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
-# All four have clones in their containers; only the PR run reloads to the other builds.
+# Builder, review, PR and self-build runs seed ignored node_modules/kept; only report and PR runs reload to OTHER_MORK_BIN.
 clones="$DEMO_BUILDER$DEMO_REVIEW$DEMO_PR$DEMO_SELF_BUILD"
 # Every container card now gets a clone in its container, so all runs need an image with Git.
 BASE_IMAGE="${BASE_IMAGE:-node:24-trixie}"
@@ -90,7 +90,7 @@ high="$(systemctl --user show agents.slice --property MemoryHigh --value)"
 [ "$high" = 17179869184 ] \
     || missing "agents.slice has MemoryHigh=$high, not 16G" "make its unit as docs/container-agents.md says"
 bwrap --ro-bind / / --unshare-user --unshare-net true 2>/dev/null \
-    || missing "bwrap can't make a user namespace" "Mork makes the card's clone in one: allow them for bwrap"
+    || missing "bwrap can't make a user namespace" "Mork uses bwrap for host-mode cards and reports: allow user namespaces for bwrap"
 docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 \
     || missing "the image $BASE_IMAGE isn't here, and this never pulls" "docker pull $BASE_IMAGE, or set BASE_IMAGE"
 

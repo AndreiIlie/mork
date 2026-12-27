@@ -42,7 +42,7 @@ Use the least work that answers the task.
   Only the command can; a reply's `messages` can't.
 - **One writer at a time.**
   A full card's builder alone writes its clone, in its writable turns after approval, and merges the base before submission and on joins.
-  Researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
+  On host cards, researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
   On a full card whose seats run in containers, each has a clone of its own, made at the last commit Mork took from you by then; a later one reaches it only as `origin/<branch>`, its own files unmoved.
   On a report card whose seats run in containers, each seat has its own detached clone fixed to the report's starting commit, with no automatic install and no base updates; nothing written there reaches any other seat or Mork.
   A visual card's builder alone writes its mock, in `.git/mork-mock/`, while the mock is open.

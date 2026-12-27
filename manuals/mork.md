@@ -50,7 +50,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   They review independently of the room's discussion and each other's verdicts.
   From Round 2, Mork supplies unattributed summaries of open and resolved kept findings from earlier rounds under the current plan raised outside each reviewer's own name.
   Their verdicts return to the foreman, and move nothing.
-- **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only, and reports to whoever asked.
+- **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only (or, in a container, its own isolated scratch clone), and reports to whoever asked.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -141,7 +141,7 @@ If a problem only slowed you, file a feedback note afterwards.
 ## A card's life
 
 A card starts in one of three modes.
-A **report** card produces a report from a read-only clone and ends with `done`, which also closes it as done on its board.
+A **report** card produces a report from a read-only host clone (or, in a container project, from each seat's own detached scratch clone at the starting commit) and ends with `done`, which also closes it as done on its board.
 A **review** card covers our card's branch, a pull request or a colleague's branch.
 
 A **full** card starts with “Check the specification”.

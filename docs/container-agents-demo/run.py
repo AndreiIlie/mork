@@ -1199,8 +1199,14 @@ def report_clones(start_commit):
     did(FOREMAN, "submit-report")
     ok, shown = ctl("card.show", CARD)
     done_asks = [a for a in entities("ask") if a["open"] and a["place"] == CARD and a["kind"] == "done"]
+    done_seqs = {a["seq"] for a in done_asks if a.get("seq") is not None}
+    report_hands = [
+        m for m in messages("Report findings at v1.")
+        if m["place"] == CARD and m["kind"] == "hand" and m["from"] == {"agent": FOREMAN}
+        and m["seq"] in done_seqs and m["text"] == "Report findings at v1."
+    ]
     check("report-ready completes cleanly with findings recorded",
-          ok and bool(done_asks) and bool(messages("Report findings at v1.")), (ok, len(done_asks), shown[:200]))
+          ok and bool(done_asks) and bool(report_hands), (ok, done_asks, report_hands, shown[:200]))
 
 
 def finishing():

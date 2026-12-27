@@ -20,7 +20,7 @@ A full card has no foreman: its builder runs it.
 
 ## Delegating
 
-A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone; a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`, or in a container in its findings' folders.
+A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the card's clone (in a container it has a scratch clone of its own that no other seat sees); a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`, or in a container in its findings' folders.
 A reviewer in a container has a clone of its own that you can't read: Mork puts its findings into yours as folders, and only it changes them.
 The `delegating` skill says how to rate, task, reuse and steer them.
 
@@ -63,5 +63,5 @@ The outcomes `review-pass` and `review-fail` with its findings move a review car
 When your review's seats run in containers, a `review-fail` names the findings it accepts in `accepted` and leaves `findings` empty, as step 4 of the `review-cards` skill says.
 A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
 
-What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.
-Mork saves no handoff files from a report or review seat's container, including a completed standalone PR review whose stopped containers stay while the PR stays open: put what must outlive a container report or review into your reply.
+What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a host report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.
+In a container, a report or review seat's clone is its own scratch copy, and Mork saves no handoff files from it (including a completed standalone PR review whose stopped containers stay while the PR stays open): put what must outlive a container report or review into your reply.

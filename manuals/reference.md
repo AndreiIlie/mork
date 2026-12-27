@@ -554,7 +554,7 @@ If that can't be saved, the container stays and its removal is held.
 Nothing can be saved from a container that Docker no longer has.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol, except for stopped seat containers of completed standalone PR reviews: an otherwise valid upgrade discards only those whose protocol the target build can't speak, when the target build starts, and preserves compatible ones, while live cards, running agents, closing turns and containers still stopping still block incompatible upgrades.
-Upgrading a state from before schema 89 is refused before writing or migrating while any container report card from an older build is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), naming the affected reports so the operator can finish or close them on the previous build and let cleanup finish before retrying; unrelated cards, host reports and completed history with no pending cleanup do not block the upgrade.
+Upgrading a state from schema versions 76 through 88 is refused before writing or migrating while any container report card from an older build is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), naming the affected reports so the operator can finish or close them on the previous build and let cleanup finish before retrying; on versions 76 through 88, unrelated cards, host reports and completed history with no pending cleanup do not block the upgrade (states from before version 76 still require everything live to drain, as `### reload` says).
 
 Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker: with stand-in CLIs, or with the real `claude` and `codex`, made-up accounts and a stand-in provider.
 `docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, how to pilot one full card with it, and what only a live account can show.
@@ -1407,6 +1407,7 @@ Before the hold, the target build reads and validates the live `mork.toml` using
 If the file fails validation or the check cannot run, including on older builds that lack it, `reload` returns the error and the current build keeps running.
 An incompatible unsettled reply schema can refuse reload before the target's config check runs.
 When that check runs, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
+Likewise, a target build of state version 89 or later refuses a state from versions 76 through 88 while any container report card is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), leaving unrelated cards, host reports and completed history with no pending cleanup unblocked.
 A plain start of such a build on that state stops with the same reason and leaves the state untouched, until the previous build is pinned again and started.
 A plain start of a build that doesn't speak a live or active container's Mini-Mork protocol also stops before touching the state or moving the pin, naming the containers and any installed builds that speak that protocol, until one of those builds is pinned again and started.
 From Mork home, run `./builds/<commit>/mork pin <commit>` with the full commit of the build that wrote the state.
@@ -1577,7 +1578,7 @@ A retry or correction keeps them.
 A report reaching a parent held by a `cut` ask leaves it held.
 Resuming the parent restores a wake that a stop dropped or a held cut kept, after the replay if one is owed.
 A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before the checks run in its clone.
-A researcher works in a folder of its own, the clone read-only at `$MORK_CLONE`; a full card's in a container has a clone of its own instead.
+A researcher works in a folder of its own, the clone read-only at `$MORK_CLONE`; in a container (on a report, full or review card), it has a scratch clone of its own instead.
 A review card's reviewer (`pr-ex-12/reviewer-1`) is one of its blind reviewers, one per topic, with its topic in the first task in its DM.
 Its `review-pass`, `review-fail` or `blocked` reports to the foreman with its findings and decides nothing.
 A verdict the foreman gives for its round drops a wake caused only by queued reports, which stay in the room's history.
@@ -1616,8 +1617,8 @@ Starts a run of a board card: `full` (the default) or `report`.
 Use `--fixes <card>` for a regression in a landed full card of this project.
 The link identifies its landed run and feeds Quality's run outcomes with one failure on the builder and passing reviewers the landing evidence identifies.
 
-Its earlier run's agents go; the card is fetched, cloned, installed, and its board status set to started.
-Its first run's clone is on a new branch, the base's tip beside it as `origin/<base>` and the local `<base>`, which every import of the base moves too (a review round's clone has only `origin/<branch>`, and no local base beside a branch named like the base); a later run goes on with the card's branch at its head, its published head and PR kept, or from the base once an earlier run landed.
+Its earlier run's agents go; the card is fetched, cloned, installed (a container report skips host clone, branch and automatic install, giving each seat a detached clone at the starting commit), and its board status set to started.
+Otherwise its first run's clone is on a new branch, the base's tip beside it as `origin/<base>` and the local `<base>`, which every import of the base moves too (a review round's clone has only `origin/<branch>`, and no local base beside a branch named like the base); a later run goes on with the card's branch at its head, its published head and PR kept, or from the base once an earlier run landed.
 A full card's start seats its builder in the card room (`<card>/builder`).
 Its first session checks the agreed specification on the card against the code, resolves any challenges with the project's orchestrator and records settled decisions.
 On a visual card its first turn, “Check the specification”, opens the mock for it, served at its link.
@@ -2688,7 +2689,7 @@ Besides files from `.git/mork/handoff/`, a full card's builder in a container le
 Either file alone produces a note, even with no handoff folder.
 If the handoff already uses `container`, Mork saves these files under `container.mork/`.
 A sandbox uses `sandbox/` or `sandbox.mork/` in the same way.
-A review card's handoff holds what its foreman left through every round; a review whose seats run in containers leaves none.
+A review card's handoff holds what its foreman left through every round; a report or review whose seats run in containers leaves none.
 A note whose project nothing accounted for is listed under Mork project when `[mork] project` is configured, and under no project when it is unset.
 An unknown project is refused.
 

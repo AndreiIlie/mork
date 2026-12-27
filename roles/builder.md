@@ -84,7 +84,7 @@ After outline approval a fresh session plans and builds each deliverable in orde
 
 ## Delegating
 
-A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the clone.
+A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the card's clone (in a container it has a scratch clone of its own that no other seat sees).
 The `delegating` skill says how to rate, task, reuse and steer them.
 
 Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9: per topic for a researcher (`code`, `web`), rating every topic the task has (`--difficulty code=3.5,web=2.0`).
