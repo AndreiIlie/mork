@@ -119,4 +119,7 @@ pub struct Candidate {
     /// The ID that the project's image had when a container review's candidate was made: a pass is remembered under it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Post-suite checks recheck of a standalone container review: passing checks skip asking another round.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recheck: bool,
 }

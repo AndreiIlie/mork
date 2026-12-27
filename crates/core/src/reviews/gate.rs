@@ -205,6 +205,9 @@ fn wanted(
         }
     };
     let head = subject.head.clone().filter(|_| entry(subject));
+    let image = crate::queue::order::candidate(subject)
+        .filter(|_| crate::container::verify::serves(subject))
+        .and_then(|k| k.image.clone());
     Round {
         size: if entry(subject) {
             review.entry_size
@@ -216,6 +219,7 @@ fn wanted(
         head,
         commit: commit.clone(),
         base: base.clone(),
+        image,
         files,
         carried,
         asked: None,

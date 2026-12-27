@@ -144,8 +144,8 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: T
         say(p, &c.id, "verification started again outside the merge queue", &text);
     }
     let Some(commit) = k.commit.clone() else { return };
-    // A PR entry's new head that keeps its failed round asks no round; its suite still runs (fac-350).
-    let kept = gate::keeps(p, &c, k.review_changes.as_ref());
+    // A post-suite recheck or a PR entry keeping its failed round asks no round; its suite still runs (fac-350).
+    let kept = std::mem::take(&mut k.recheck) || gate::keeps(p, &c, k.review_changes.as_ref());
     let passed = gate::settles(p, &c, &k.contents) || gate::declined(p, &c, on, &k.contents);
     let owed = !kept && gate::reviewed(&c) && !passed;
     if let Some(rid) = gate::blocked(p, &c).filter(|_| owed) {
@@ -400,7 +400,7 @@ fn dispatch_run(
         // A failed install never ran checks, so it fails verification instead of entering `checked()` (fac-998).
         (false, Purpose::TrainRun { on, test: None, .. }) if !k.checked && !k.install_failed && gate::entry(&c) => {
             c.checks_output = Some(failures.join("\n\n"));
-            verify::clear_approvals(p, &mut c, &k);
+            verify::clear_approvals(p, &mut c, &mut k);
             checked(p, c, k, on, flags, ctx);
         }
         (true, _) => suite_passed(p, c, k, purpose, run, ctx),
@@ -438,7 +438,7 @@ fn tested(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, failure: Option<Str
 fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
     if gate::entry(&c) {
         if k.failure.is_none() && verify::needs_recheck(&c) && !checks_stand(p, &c, &k, ctx) {
-            return recheck(p, c, k, ctx);
+            return recheck(p, c, Candidate { recheck: true, ..k }, ctx);
         }
         let failure = k.failure.clone();
         return super::entries::finish(p, c, k, failure, ctx);

@@ -345,7 +345,7 @@ fn host_finding_content(
     content.0.insert(FINDING.to_owned(), Entry::File { exec: false, bytes: md.into_bytes() });
     let kept: Vec<&super::review_proofs::Proof> =
         round.proofs.iter().filter(|p| !belongs_to_other(&p.rel, pos, count)).collect();
-    let single_sh = entry_script(&kept, pos, count);
+    let single_sh = entry_script(&kept, pos);
     let mut omitted: Vec<String> = round
         .skipped
         .iter()
@@ -378,7 +378,7 @@ fn belongs_to_other(rel: &Path, pos: usize, count: usize) -> bool {
     n >= 1 && n != pos && (count == 0 || n <= count)
 }
 
-fn entry_script(kept: &[&super::review_proofs::Proof], pos: usize, count: usize) -> Option<usize> {
+fn entry_script(kept: &[&super::review_proofs::Proof], pos: usize) -> Option<usize> {
     if kept.iter().any(|p| p.rel == Path::new("index.sh")) {
         return None;
     }
@@ -392,14 +392,7 @@ fn entry_script(kept: &[&super::review_proofs::Proof], pos: usize, count: usize)
         .filter(|(_, p)| is_top_sh(p) && p.rel.to_str().is_some_and(|s| s.starts_with(&prefix)))
         .map(|(i, _)| i)
         .collect();
-    if prefixed.len() == 1 {
-        return Some(prefixed[0]);
-    }
-    if !prefixed.is_empty() || count > 1 {
-        return None;
-    }
-    let all_sh: Vec<usize> = kept.iter().enumerate().filter(|(_, p)| is_top_sh(p)).map(|(i, _)| i).collect();
-    (all_sh.len() == 1).then(|| all_sh[0])
+    (prefixed.len() == 1).then(|| prefixed[0])
 }
 
 fn plain_rel(rel: &Path) -> Option<String> {

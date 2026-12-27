@@ -4,6 +4,7 @@
 use mork_types::card::{Candidate, Card, Landing};
 use mork_types::config::Config;
 use mork_types::container::{Container, Phase};
+use mork_types::review::Verdict;
 use mork_types::work::{FinalRun, Purpose};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
@@ -188,16 +189,22 @@ pub(crate) fn needs_recheck(c: &Card) -> bool {
     serves(c) && c.checks_output.is_none()
 }
 
-/// Clears a container review's prior approvals on its candidate's files when its checks fail, so a recheck or run in
-/// another image that now fails opens a round to weigh the check output.
-pub(crate) fn clear_approvals(p: &mut Poster<'_>, c: &mut Card, k: &Candidate) {
+/// Clears a container review's prior approvals on its candidate's files when a post-suite recheck fails or when checks
+/// fail in a different image than the latest passed round weighed, so a new round weighs that check output.
+pub(crate) fn clear_approvals(p: &mut Poster<'_>, c: &mut Card, k: &mut Candidate) {
+    let recheck = std::mem::take(&mut k.recheck);
     if !serves(c) {
         return;
     }
-    if let Some(r) = c.review.as_deref_mut() {
-        r.approved.retain(|path, _| !k.contents.contains_key(path));
+    if recheck {
+        k.review_changes = None;
     }
-    p.put_card(c.clone());
+    let Some(r) = c.review.as_deref_mut() else { return };
+    let passed = r.current().rev().find(|round| round.verdict == Some(Verdict::Passed));
+    if recheck || passed.is_some_and(|round| round.image != k.image) {
+        r.approved.retain(|path, _| !k.contents.contains_key(path));
+        p.put_card(c.clone());
+    }
 }
 
 /// Why no review can start in a container project: what it needs would come from the host.
