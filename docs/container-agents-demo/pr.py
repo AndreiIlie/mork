@@ -1213,6 +1213,23 @@ def merge_and_closure(pr1_boxes):
           and all(gone(b, losing=False) for b in pr1_boxes))
 
 
+def files_under(path):
+    if os.path.islink(path) or not os.path.isdir(path):
+        return []
+    found = []
+    for base, dirs, files in os.walk(path):
+        rel_base = os.path.relpath(base, path)
+        prefix = "" if rel_base == "." else f"{rel_base}/"
+        for name in dirs:
+            if os.path.islink(os.path.join(base, name)):
+                found.append(f"{prefix}{name}")
+        for name in files:
+            found.append(f"{prefix}{name}")
+        if not dirs and not files and rel_base != ".":
+            found.append(prefix)
+    return sorted(found)
+
+
 def host_isolation():
     scene("8. Host ran nothing of the container project's scripts and no container leftovers remain")
     demo_jobs = [(what, j) for what, j in work() if j["owner"].startswith("pr-demo-")
@@ -1220,11 +1237,27 @@ def host_isolation():
     elsewhere = {what for what, j in demo_jobs if not j["spec"].get("container")}
     check(f"of all {len(demo_jobs)} `demo` PR review jobs, the host ran Git candidate jobs alone",
           elsewhere == {"candidate"}, elsewhere)
-    left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
-                    [n for d in ("clones", "trains") if os.path.isdir(f"{HOME}/{d}") for n in os.listdir(f"{HOME}/{d}")])
-    check("no project script ran on the host and no containers, Mini-Morks or clones remain",
-          within("all clones and containers gone", lambda: not any(left()), patience=20)
-          and not os.path.exists(MARK), left())
+    # Completed reopenable host reviews keep only `.git/mork/` after `RemoveClone { keep_proofs: true }`
+    # (stops::end, doctor::proofs_only and upkeep::prune_cards).
+    expected_legacy = [".git/mork/proofs/round-1/1-check.sh"]
+
+    def residue():
+        containers = entities("container")
+        minis = list(processes("mini"))
+        container_dirs = sorted(os.listdir(f"{HOME}/containers")) if os.path.isdir(f"{HOME}/containers") else []
+        trains = sorted(os.listdir(f"{HOME}/trains")) if os.path.isdir(f"{HOME}/trains") else []
+        clones = sorted(os.listdir(f"{HOME}/clones")) if os.path.isdir(f"{HOME}/clones") else []
+        other_clones = [n for n in clones if n != PR_LEGACY]
+        legacy_files = files_under(f"{HOME}/clones/{PR_LEGACY}")
+        return containers, minis, container_dirs, trains, other_clones, legacy_files
+
+    def clean():
+        *left, legacy_files = residue()
+        return not any(left) and legacy_files == expected_legacy
+
+    check("no project script ran on the host, no containers or other clones remain, and `pr-legacy-1` keeps only its host proof",
+          within("all clones and containers cleaned", clean, patience=20)
+          and not os.path.exists(MARK), residue())
 
 
 def run():
