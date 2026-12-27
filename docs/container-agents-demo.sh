@@ -164,8 +164,8 @@ folder=true
 [ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
-if [ -n "$DEMO_BUILDER" ]; then
-    # The seats of the project without containers run their stand-in on the host.
+if [ -n "$DEMO_BUILDER$DEMO_PR" ]; then
+    # The seats of a project without containers run their stand-in on the host.
     docker cp -L "$draft:$node" "$scratch/node" >/dev/null
     "$scratch/node" --version >/dev/null || missing "the image's Node doesn't run on this host" "install libstdc++6"
 fi

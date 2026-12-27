@@ -1,6 +1,7 @@
-"""The PR review's scenario of docs/container-agents-demo.sh: automatic, tagged and manual PR reviews in containers,
-stopped seat containers kept while their PR stays open, thread reads, external deletion, compatible reload, the
-incompatible-protocol upgrade exception, approval merging and PR closure clean-up against a local simulated GitHub.
+"""The PR review's scenario of docs/container-agents-demo.sh: automatic, tagged, manual (`review` and `review.merge`)
+and `rereview` PR flows in containers, stopped seat containers kept while their PR stays open, thread reads, `reword`,
+`answer`, `resolve --dropped`, external deletion, compatible reload, the incompatible-protocol upgrade exception,
+approval merging and PR closure clean-up against a local simulated GitHub.
 
 usage: pr.py <scratch folder> <image> <the other build's commit>, as common.py says, with INCOMPAT_MORK_BIN and
 INCOMPAT_COMMIT set for the incompatible-protocol build.
@@ -20,11 +21,11 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import builder
 import common
-from builder import CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, finding, holds, in_clone, numbers, results, work
+from builder import CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, finding, holds, in_clone, results, work
 from common import (
     BIN, HOME, IMAGE, OTHER, ROOT, SEATS, TOOLS, board, check, container, ctl, did, docker, entities, git, idle,
-    inside, line, log, play, processes, prompts, reload, rows, run_inside, scene, sign_in, start, stuck, tell, turns,
-    wait, within, write,
+    inside, line, log, messages, play, processes, prompts, reload, rows, run_inside, scene, sign_in, start, stuck,
+    tell, turns, wait, within, write,
 )
 
 INCOMPAT = os.environ["INCOMPAT_COMMIT"]
@@ -33,9 +34,10 @@ BOT = "review-bot"
 APPROVER = "approver"
 OWNER = "demo-org"
 SUITE = "sh tools/test.sh"
-PR1, PR2, PR3 = "pr-demo-1", "pr-demo-2", "pr-demo-3"
+PR1, PR2, PR3, PR4 = "pr-demo-1", "pr-demo-2", "pr-demo-3", "pr-demo-4"
 FOREMAN1, REV1, REV2 = f"{PR1}/foreman", f"{PR1}/reviewer-1", f"{PR1}/reviewer-2"
-FOREMAN2, FOREMAN3 = f"{PR2}/foreman", f"{PR3}/foreman"
+FOREMAN2, FOREMAN3, FOREMAN4 = f"{PR2}/foreman", f"{PR3}/foreman", f"{PR4}/foreman"
+LEGACY, PR_LEGACY = "legacy-1", "pr-legacy-1"
 
 # Fails on `one.txt != "fixed\n"` and passes once fixed, without naming forbidden words in the proof text.
 SCRIPT = '#!/bin/sh\ntest "$(cat one.txt)" = "$(cat "$(dirname "$0")/wanted")"\n'
@@ -71,33 +73,36 @@ class FakeGitHub:
     def repo(self, name):
         return self.repos.setdefault(name, {"next_pr": 1, "prs": {}})
 
+    def _open_pr_locked(self, repo_name, branch, dest, head, title, author="colleague", fork=False, body="", number=None):
+        r = self.repo(repo_name)
+        n = number if number is not None else r["next_pr"]
+        r["next_pr"] = max(r["next_pr"], n + 1)
+        head_repo = f"other-org/{repo_name}" if fork else f"{OWNER}/{repo_name}"
+        r["prs"][n] = {
+            "number": n,
+            "title": title,
+            "body": body,
+            "state": "open",
+            "merged": False,
+            "merged_at": None,
+            "merge_commit_sha": None,
+            "mergeable": True,
+            "author": author,
+            "branch": branch,
+            "head": head,
+            "head_repo": head_repo,
+            "dest": dest,
+            "updated_at": "2026-01-01T00:00:00Z",
+            "reviews": [],
+            "review_comments": [],
+            "issue_comments": [],
+            "threads": {},
+        }
+        return n
+
     def open_pr(self, repo_name, branch, dest, head, title, author="colleague", fork=False, body="", number=None):
         with self.lock:
-            r = self.repo(repo_name)
-            n = number if number is not None else r["next_pr"]
-            r["next_pr"] = max(r["next_pr"], n + 1)
-            head_repo = f"other-org/{repo_name}" if fork else f"{OWNER}/{repo_name}"
-            r["prs"][n] = {
-                "number": n,
-                "title": title,
-                "body": body,
-                "state": "open",
-                "merged": False,
-                "merged_at": None,
-                "merge_commit_sha": None,
-                "mergeable": True,
-                "author": author,
-                "branch": branch,
-                "head": head,
-                "head_repo": head_repo,
-                "dest": dest,
-                "updated_at": "2026-01-01T00:00:00Z",
-                "reviews": [],
-                "review_comments": [],
-                "issue_comments": [],
-                "threads": {},
-            }
-            return n
+            return self._open_pr_locked(repo_name, branch, dest, head, title, author, fork, body, number)
 
     def update_head(self, repo_name, n, head):
         with self.lock:
@@ -153,6 +158,12 @@ class FakeGitHub:
             "updated_at": p["updated_at"],
             "html_url": f"http://127.0.0.1:{self.port}/{OWNER}/{repo_name}/pull/{p['number']}",
         }
+
+    def _branch_sha(self, repo_name, branch):
+        bare = f"{self.git_root}/{OWNER}/{repo_name}.git"
+        return subprocess.check_output(
+            ["git", "-C", bare, "rev-parse", f"refs/heads/{branch}"], env=common.environment(), text=True
+        ).strip()
 
     def _merge_git(self, repo_name, branch, dest):
         bare = f"{self.git_root}/{OWNER}/{repo_name}.git"
@@ -240,6 +251,26 @@ class FakeGitHub:
                                 return self._send(200, list(p["issue_comments"]))
                 self._send(404, {"message": f"Unhandled GET {parsed.path}"})
 
+            def do_PATCH(self):
+                if not self._auth():
+                    return
+                parsed = urlparse(self.path)
+                parts = [x for x in parsed.path.split("/") if x]
+                body = self._body()
+                with gh.lock:
+                    gh.requests.append(("PATCH", parsed.path))
+                    if len(parts) == 5 and parts[0] == "repos" and parts[1] == OWNER and parts[3] == "pulls" and parts[4].isdigit():
+                        repo_name, n = parts[2], int(parts[4])
+                        p = gh.repos.get(repo_name, {}).get("prs", {}).get(n)
+                        if p is None:
+                            return self._send(404, {"message": "Not Found"})
+                        if "title" in body:
+                            p["title"] = body["title"]
+                        if "body" in body:
+                            p["body"] = body["body"]
+                        return self._send(200, gh._pr_json(repo_name, p))
+                self._send(404, {"message": f"Unhandled PATCH {parsed.path}"})
+
             def do_POST(self):
                 if not self._auth():
                     return
@@ -250,6 +281,16 @@ class FakeGitHub:
                     gh.requests.append(("POST", parsed.path))
                     if parts == ["graphql"]:
                         return self._graphql(body)
+                    if len(parts) == 4 and parts[0] == "repos" and parts[1] == OWNER and parts[3] == "pulls":
+                        repo_name = parts[2]
+                        if repo_name not in gh.repos:
+                            return self._send(404, {"message": "Not Found"})
+                        head_sha = gh._branch_sha(repo_name, body["head"])
+                        n = gh._open_pr_locked(
+                            repo_name, body["head"], body["base"], head_sha, body["title"],
+                            author=BOT, body=body.get("body", ""),
+                        )
+                        return self._send(201, gh._pr_json(repo_name, gh.repos[repo_name]["prs"][n]))
                     if len(parts) >= 6 and parts[0] == "repos" and parts[1] == OWNER:
                         repo_name = parts[2]
                         r = gh.repos.get(repo_name)
@@ -429,12 +470,17 @@ def under_way(cid, name, commit):
     wait(f"{cid} {name} to begin", lambda: noted(cid)[-1:] == [f"{name} {commit}"])
 
 
-def gone(box):
+def gone(box, losing=True):
+    """Whether nothing is left of a container, in Docker, its network, Mork's records or its folder."""
     left = lambda: (any(c["name"] == box["name"] for c in entities("container"))
                     or docker("container", "inspect", box["id"], ok=False).returncode == 0
                     or docker("network", "inspect", box["name"], ok=False).returncode == 0
                     or os.path.exists(f"{HOME}/containers/{box['name']}"))
-    return within(f"{box['name']} to go", lambda: not left(), patience=30)
+    try:
+        return bool(wait(f"{box['name']} to go", lambda: not left(), patience=30, losing=losing))
+    except TimeoutError as e:
+        print(e)
+        return False
 
 
 def rounds(cid):
@@ -450,9 +496,10 @@ def round_asked(cid, n):
     idle(foreman)
 
 
-def ends(seat, step, outcome, run=(), **reply):
+def ends(seat, step, outcome, run=(), corrected=None, **reply):
     idle(seat)
-    tell(seat, step, run=in_clone(run), outcome=outcome, hand=HAND, reply=reply)
+    spec = {"then": corrected} if corrected else {}
+    tell(seat, step, run=in_clone(run), outcome=outcome, hand=HAND, reply=reply, **spec)
     did(seat, step)
     wrong = [r for r in log(seat, "ran", step) if r["code"] != 0]
     if wrong:
@@ -503,26 +550,26 @@ def parked(seats):
     return out
 
 
-def commit_push(branch, message, base=None, delete=(), **files):
+def commit_push(branch, message, base=None, delete=(), at="repo", **files):
     if base is not None:
-        git("checkout", "-q", "-B", branch, base)
+        git("checkout", "-q", "-B", branch, base, at=at)
     else:
-        git("checkout", "-q", branch)
+        git("checkout", "-q", branch, at=at)
     for name in delete:
-        path = f"{ROOT}/repo/{name}"
+        path = f"{ROOT}/{at}/{name}"
         if os.path.exists(path):
             os.remove(path)
     for name, text in files.items():
-        write(f"{ROOT}/repo/{name}", text)
-    git("add", "-A")
-    git("commit", "-qm", message)
-    head = git("rev-parse", "HEAD")
-    git("push", "-q", "origin", branch)
-    git("checkout", "-q", "master")
+        write(f"{ROOT}/{at}/{name}", text)
+    git("add", "-A", at=at)
+    git("commit", "-qm", message, at=at)
+    head = git("rev-parse", "HEAD", at=at)
+    git("push", "-q", "origin", branch, at=at)
+    git("checkout", "-q", "master", at=at)
     return head
 
 
-def install_build(bin_path, commit, subject):
+def install_build(bin_path, commit, subject, beside=()):
     git("commit", "-q", "--allow-empty", "-m", subject, at="mork-repo")
     got = git("rev-parse", "HEAD", at="mork-repo")
     if got != commit:
@@ -530,6 +577,8 @@ def install_build(bin_path, commit, subject):
     at = f"{HOME}/builds/{commit}"
     os.makedirs(at)
     shutil.copy2(bin_path, f"{at}/mork")
+    for program in beside:
+        shutil.copy2(program, at)
     code = open(f"{at}/mork", "rb").read()
     manifest = json.loads(subprocess.check_output([f"{at}/mork", "version", "--json"], env=common.environment()))
     manifest |= {
@@ -547,16 +596,30 @@ def make_bare(name):
     return bare
 
 
+def make_board(folder, prefix, cards):
+    for sub in ("backlog/tasks", "backlog/completed", "backlog/archive/tasks"):
+        os.makedirs(f"{ROOT}/{folder}/{sub}", mode=0o700)
+    board(f"{ROOT}/{folder}", prefix, cards)
+
+
 def prepare():
     global github
-    for d in ("home/agent-home", "user", "run", "tools", "bin", "mork-repo", "repo", "copied", "unfit",
-              "mork-board/backlog/tasks", "mork-board/backlog/completed", "mork-board/backlog/archive/tasks",
-              "board/backlog/tasks", "board/backlog/completed", "board/backlog/archive/tasks",
-              "home/logins/claude/main", "home/logins/codex"):
+    for d in ("home/agent-home", "user", "run", "tools", "bin", "lib", "mork-repo", "repo", "copied", "unfit",
+              "legacy", "home/logins/claude/main", "home/logins/codex"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     for tool in ("git", "sh", "tar", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
     shutil.copy2(os.environ["MORK_BIN"], BIN)
+    # Stand-in `claude` for host seats (used by `legacy-1` before `legacy` switches to containers).
+    here = os.path.dirname(os.path.realpath(__file__))
+    shutil.copy(f"{here}/steps.js", f"{ROOT}/lib/steps.js")
+    host_claude = (
+        open(f"{here}/claude").read()
+        .replace("/usr/bin/env node", f"{ROOT}/node", 1)
+        .replace("../lib/steps.js", f"{ROOT}/lib/steps.js", 1)
+    )
+    write(f"{ROOT}/bin/claude", host_claude)
+    os.chmod(f"{ROOT}/bin/claude", 0o755)
     write(f"{ROOT}/gh.token", f"{TOKEN}\n")
     github = FakeGitHub(f"{ROOT}/github")
 
@@ -565,8 +628,9 @@ def prepare():
     git("init", "-q", "-b", "master", "--object-format=sha1", at="mork-repo")
     git("add", "-A", at="mork-repo")
     git("commit", "-qm", "Start", at="mork-repo")
-    install_build(os.environ["OTHER_MORK_BIN"], OTHER, "The other build")
-    install_build(os.environ["INCOMPAT_MORK_BIN"], INCOMPAT, "An incompatible protocol build")
+    beside = [f"{ROOT}/bin/claude"]
+    install_build(os.environ["OTHER_MORK_BIN"], OTHER, "The other build", beside=beside)
+    install_build(os.environ["INCOMPAT_MORK_BIN"], INCOMPAT, "An incompatible protocol build", beside=beside)
 
     # Main GitHub-backed repository `demo-repo`.
     demo_bare = make_bare("demo-repo")
@@ -586,6 +650,16 @@ def prepare():
     fork_head = commit_push("fork-branch", "Fork change", base="master", **{"fork.txt": "fork\n"})
     github.open_pr("demo-repo", "fork-branch", "master", fork_head, "Fork PR", fork=True, number=98)
 
+    # Host-first hosted repository `legacy-repo` for testing `rereview` of an ended host PR review after adding containers.
+    legacy_bare = make_bare("legacy-repo")
+    github.repo("legacy-repo")
+    write(f"{ROOT}/legacy/README.md", "Legacy host repository.\n")
+    git("init", "-q", "-b", "master", "--object-format=sha1", at="legacy")
+    git("remote", "add", "origin", legacy_bare, at="legacy")
+    git("add", "-A", at="legacy")
+    git("commit", "-qm", "Start", at="legacy")
+    git("push", "-q", "origin", "master", at="legacy")
+
     # Secondary repos for `copy` and unfit-`checks` refusal/skip checks.
     for name in ("copied", "unfit"):
         bare = make_bare(f"{name}-repo")
@@ -603,8 +677,11 @@ def prepare():
         git("push", "-q", "origin", "pr-branch", at=name)
         github.open_pr(f"{name}-repo", "pr-branch", "master", head, f"Open {name} PR", number=99)
 
-    board(f"{ROOT}/mork-board", "mork", ["Not started."])
-    board(f"{ROOT}/board", "demo", ["Not started."])
+    make_board("mork-board", "mork", ["Not started."])
+    make_board("board", "demo", ["Not started."])
+    make_board("copied-board", "copied", ["Not started."])
+    make_board("unfit-board", "unfit", ["Not started."])
+    make_board("legacy-board", "legacy", ["A hosted full card."])
     gh_forge = lambda repo, extra="": (
         f'forge = {{ kind = "github", owner = "{OWNER}", repo = "{repo}", token = "{ROOT}/gh.token"{extra} }}'
     )
@@ -612,12 +689,17 @@ def prepare():
 project = "mork"
 poll_seconds = 1
 update_check_url = ""
+[internals]
+hide = true
+words = ["secretword"]
 [git]
 author = "Demo <demo@example.invalid>"
 [pools.main]
 cli = "claude"
 monthly = 200
-{SEATS}[seats.review-foreman]
+{SEATS}[seats.builder]
+wall = "none"
+[seats.review-foreman]
 wall = "none"
 [seats.reviewer]
 wall = "none"
@@ -639,15 +721,20 @@ repo = "{ROOT}/copied"
 test = "true"
 copy = ["settings.local"]
 {gh_forge("copied-repo")}
-board = {{ kind = "markdown", path = "{ROOT}/board" }}
+board = {{ kind = "markdown", path = "{ROOT}/copied-board" }}
 container = {{ image = "{IMAGE}" }}
 [projects.unfit]
 repo = "{ROOT}/unfit"
 checks = "sh {ROOT}/unfit/check.sh"
 test = "true"
 {gh_forge("unfit-repo")}
-board = {{ kind = "markdown", path = "{ROOT}/board" }}
+board = {{ kind = "markdown", path = "{ROOT}/unfit-board" }}
 container = {{ image = "{IMAGE}" }}
+[projects.legacy]
+repo = "{ROOT}/legacy"
+test = "true"
+{gh_forge("legacy-repo")}
+board = {{ kind = "markdown", path = "{ROOT}/legacy-board" }}
 """)
     sign_in("demo-access-1")
     return release_tip
@@ -670,9 +757,11 @@ def refusals():
     check("`lookback` stays refused in a container project with updated wording",
           not ok and "branch or PR reviews" in said and not made(), said)
     ok, said = ctl("start", "demo-1", "--mode", "full", "--difficulty", "2.0")
-    check("full card `start` stays refused on a hosted forge container project", not ok and not made(), said)
+    check("full card `start` stays refused on the hosted forge container project `demo`",
+          not ok and "demo runs its seats in containers" in said and "GitHub" in said and not made(), said)
     ok, said = ctl("start", "mork-1", "--mode", "full", "--difficulty", "2.0")
-    check("full card `start` stays refused on Mork's own project", not ok and not made(), said)
+    check("full card `start` stays refused on Mork's own project",
+          not ok and "mork runs its seats in containers" in said and not made(), said)
 
 
 def automatic_pr_and_park():
@@ -711,7 +800,8 @@ def automatic_pr_and_park():
     let(PR1, "test")
     wait("failed suite result", lambda: results("suite.result"))
     check("failed suite recorded and verification container removed while round 1 stays open",
-          results("suite.result")[-1]["passed"] is False and gone(box) and not rounds(PR1)[0].get("verdict"))
+          results("suite.result")[-1]["passed"] is False and gone(box, losing=False)
+          and not rounds(PR1)[0].get("verdict"))
 
     ends(FOREMAN1, "spawn", "working", [
         f"mork ctl spawn {PR1} reviewer 'Check one.txt.' --topic correctness --difficulty correctness=2.0",
@@ -735,7 +825,7 @@ def automatic_pr_and_park():
           and all(not c["body"].startswith(("[reviewer-", "#")) for c in pr1["review_comments"])
           and any("one.txt has wrong content" in c["body"] for c in pr1["review_comments"])
           and any("two.txt has wrong content" in c["body"] for c in pr1["review_comments"])
-          and any("suite" in c["body"].lower() or "test" in c["body"].lower() for c in pr1["issue_comments"]),
+          and any("Tests failed" in c["body"] for c in pr1["issue_comments"]),
           (pr1["review_comments"], pr1["issue_comments"]))
 
     parked1 = parked([FOREMAN1, REV1, REV2])
@@ -764,13 +854,13 @@ def threads_selective_restart_and_retry(parked1, pr1, wrote1):
     let(PR1, "checks")
     words = wait("red ask for dirty tracked file", stuck, losing=True)[0]
     check("tracked file mutation in verification container holds behind red ask and discards container",
-          "discarded" in words and "its verification container" in words and gone(box1), words)
+          "discarded" in words and "its verification container" in words and gone(box1, losing=True), words)
 
     ok, said = ctl("resume", PR1)
     wait("red ask closed after resume", lambda: not stuck(), losing=True)
     again, box2 = candidate(PR1)
-    check("`resume` creates a new verification container at the same commit",
-          ok and again == at and box2["name"] != box1["name"], said)
+    check("`resume` creates a new verification container under a new tag at the same commit",
+          ok and again == at and box2["name"] != box1["name"] and box2["candidate"] != box1["candidate"], said)
     let(PR1, "install", "checks", "test")
     round_asked(PR1, 2)
     check("foreman restarted in the exact same Docker container and read colleague thread replies",
@@ -778,7 +868,6 @@ def threads_selective_restart_and_retry(parked1, pr1, wrote1):
           and any("Fixed one.txt in the next commit." in p and "two.txt content is intentional by spec." in p
                   for p in prompts(FOREMAN1, 0)))
 
-    # While only foreman and reviewer-1 work, reviewer-2 must stay stopped with no Mini-Mork.
     rev2_info = common.inspect(parked1[REV2]["id"])
     check("untouched reviewer-2 stays stopped in Docker with no Mini-Mork while round 2 runs",
           container(REV2)["phase"] == "stopped" and not rev2_info["State"]["Running"]
@@ -795,16 +884,22 @@ def threads_selective_restart_and_retry(parked1, pr1, wrote1):
     check("reviewer-2 still stayed stopped while reviewer-1 verified finding #1",
           not common.inspect(parked1[REV2]["id"])["State"]["Running"])
 
+    drop_words = "Agreed, intentional by spec."
     ask_reviewer(PR1, REV2, "drop-2", "review-pass",
-                 [f"mork ctl resolve {PR1} 2 --dropped 'Agreed, intentional by spec.'"])
-    t2_resolved = within(
-        "thread #2 resolved on GitHub",
-        lambda: next(t for t in github.pr_data("demo-repo", 1)["threads"].values() if t["root_id"] == c2["id"])["isResolved"],
-    )
-    check("reviewer-2 restarted in its exact same container and dropped finding #2 with reply",
-          container(REV2)["id"] == parked1[REV2]["id"] and t2_resolved)
+                 [f"mork ctl resolve {PR1} 2 --dropped '{drop_words}'"])
+    def dropped_posted():
+        data = github.pr_data("demo-repo", 1)
+        resolved = next(t for t in data["threads"].values() if t["root_id"] == c2["id"])["isResolved"]
+        replied = any(
+            c.get("in_reply_to_id") == c2["id"] and c["user"]["login"] == BOT and drop_words in c["body"]
+            for c in data["review_comments"]
+        )
+        return resolved and replied
+    t2_dropped = within("thread #2 drop reply posted and resolved on GitHub", dropped_posted)
+    check("reviewer-2 restarted in its exact same container, posted its drop reply and resolved thread #2",
+          container(REV2)["id"] == parked1[REV2]["id"] and t2_dropped)
 
-    wait("verification container gone", lambda: gone(box2))
+    wait("verification container gone", lambda: gone(box2, losing=False))
     ruled(PR1, "pass-r2", "review-pass")
     pr1_after = github.pr_data("demo-repo", 1)
     check("clean round posts `No findings.`",
@@ -816,14 +911,93 @@ def threads_selective_restart_and_retry(parked1, pr1, wrote1):
     return parked2
 
 
-def compatible_reload_and_external_rm(parked2):
-    scene("4. Compatible reload preserves stopped containers; externally removed one recreates cleanly")
+def host_rereview_setup():
+    """Runs a host-only hosted full card (`legacy-1`) through PR publication and a failed host PR review so that
+    adding `[projects.legacy.container]` and reloading can test `rereview` into containers."""
+    builder_seat, clone = f"{LEGACY}/builder", f"{HOME}/clones/{LEGACY}"
+    asked_legacy = lambda headline: [m for m in messages("") if m["place"] == LEGACY and m["headline"] == headline
+                                     and m["from"] == "engine"]
+
+    def takes(seat, step, outcome, run=(), **reply):
+        idle(seat)
+        tell(seat, step, run=[f"cd {clone} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
+
+    ok, said = ctl("start", LEGACY, "--mode", "full", "--difficulty", "2.0")
+    if not ok:
+        raise RuntimeError(f"start {LEGACY}: {said}")
+    wait(f"{builder_seat}'s first turn", lambda: turns(builder_seat))
+    takes(builder_seat, "outline", "brief-ready",
+          [f"{BIN} ctl deliverables {LEGACY} 'Only | Add a file | backend=2.0'"], handoff="Begin.")
+    wait("legacy outline approval ask",
+         lambda: any(a["open"] and a["kind"] == "approve-brief" and a["place"] == LEGACY for a in entities("ask")))
+    ok, said = ctl("approve", LEGACY)
+    if not ok:
+        raise RuntimeError(f"approve {LEGACY}: {said}")
+    wait("legacy planning turn", lambda: asked_legacy("Plan the next deliverable"))
+    takes(builder_seat, "plan", "brief-ready")
+    wait("legacy build request", lambda: asked_legacy("Build it"))
+    takes(builder_seat, "build-a", "built", ["echo a > a.txt", "git add a.txt", "git commit -qm 'Add a'"], review=2.0)
+    gate = lambda: [c for c in entities("card") if c["mode"] == "review" and c["project"] == "legacy"
+                    and c["id"].startswith("branch-")]
+    wait("legacy branch review round",
+         lambda: gate() and gate()[0]["review"]["rounds"] and gate()[0]["review"]["rounds"][-1].get("asked"))
+    gate_foreman = f"{gate()[0]['id']}/foreman"
+    idle(gate_foreman)
+    tell(gate_foreman, "pass-gate", outcome="review-pass", hand=HAND)
+    wait("legacy PR published", lambda: card(LEGACY).get("pr") == 1)
+
+    # Push an unverified commit to PR #1 so the standalone PR review card `pr-legacy-1` runs on the host and fails.
+    branch = card(LEGACY).get("branch") or LEGACY
+    git("fetch", "-q", "origin", at="legacy")
+    unverified = commit_push(branch, "Unverified follow-up", base=f"origin/{branch}",
+                             at="legacy", **{"a.txt": "needs-check\n"})
+    github.update_head("legacy-repo", 1, unverified)
+    wait("host pr-legacy-1 round 1", lambda: has_card(PR_LEGACY) and rounds(PR_LEGACY) and rounds(PR_LEGACY)[0].get("asked"))
+    pr_foreman = f"{PR_LEGACY}/foreman"
+    idle(pr_foreman)
+    tell(pr_foreman, "fail-host-pr", outcome="review-fail", hand=HAND,
+         reply={"findings": [{"file": "a.txt", "line": 1, "summary": "Host finding on a.txt",
+                              "proof": "Check a.txt against the card."}]})
+    wait("host pr-legacy-1 ended", lambda: card(PR_LEGACY)["stage"] == "done")
+    idle(builder_seat)
+    # Now switch `legacy` to containers in mork.toml before `reload(OTHER)` picks it up.
+    with open(f"{ROOT}/mork.toml", "a") as f:
+        f.write(f'container = {{ image = "{IMAGE}" }}\n')
+
+
+def reload_rereview_and_external_rm(parked2):
+    scene("4. Compatible reload, `rereview` into containers, and externally removed stopped container")
+    host_rereview_setup()
     reload(OTHER)
     after = parked([FOREMAN1, REV1, REV2])
     check("compatible reload preserves all 3 stopped containers with identical IDs and no Mini-Mork",
           {s: p["id"] for s, p in after.items()} == {s: p["id"] for s, p in parked2.items()}
           and not processes("mini"), after)
 
+    # `rereview` reopens the ended host PR review (`pr-legacy-1`) in containers while `legacy-1` stays on the host.
+    ok, said = ctl("rereview", LEGACY, "--difficulty", "2.0")
+    check("`rereview` reopens ended PR review in containers while full card stays on host",
+          ok and card(PR_LEGACY)["contained"] is True and card(LEGACY)["contained"] is False, said)
+    round_asked(PR_LEGACY, 2)
+    leg_foreman = f"{PR_LEGACY}/foreman"
+    check("reopened `rereview` runs foreman in a container carrying host finding #1",
+          container(leg_foreman)["phase"] == "live"
+          and any("Host finding on a.txt" in p for p in prompts(leg_foreman, 0)))
+    ruled(PR_LEGACY, "resolve-legacy", "review-pass", [f"mork ctl resolve {PR_LEGACY} 1"])
+    leg_parked = parked([leg_foreman])
+    leg_box = container(leg_foreman)
+    check("completed container `rereview` posts `No findings.` and stops its container",
+          not leg_parked[leg_foreman]["running"]
+          and any(c["body"].strip() == "No findings." for c in github.pr_data("legacy-repo", 1)["issue_comments"]))
+    ctl("close", LEGACY, "rereview verified")
+    github.close_pr("legacy-repo", 1, merged=False)
+    check("closing legacy PR removes its stopped container",
+          within("pr-legacy-1 container removed",
+                 lambda: card(PR_LEGACY)["review"].get("pr_closed")
+                 and not any(c["card"] == PR_LEGACY for c in entities("container")), patience=30)
+          and gone(leg_box, losing=False))
+
+    # Externally delete reviewer-1's stopped container -> auto-recreates cleanly on commit 3.
     docker("rm", "-f", parked2[REV1]["id"])
     head3 = commit_push("feat-pr1", "Introduce three.txt", **{"three.txt": "bad3\n"})
     github.update_head("demo-repo", 1, head3)
@@ -844,14 +1018,82 @@ def compatible_reload_and_external_rm(parked2):
     check("new finding continues numbering at #3 while reviewer-2 stays stopped in its original container",
           nums == [1, 2, 3] and not common.inspect(parked2[REV2]["id"])["State"]["Running"], nums)
     wrote3 = holds(REV1, "new/three")
-    wait("run 3 verify container gone", lambda: gone(box))
+    wait("run 3 verify container gone", lambda: gone(box, losing=False))
     ruled(PR1, "fail-r3", "review-fail", accepted=["3"])
     parked3 = parked([FOREMAN1, REV1, REV2])
     return parked3, wrote3
 
 
+def manual_review_reword_and_answer():
+    scene("5. Plain manual `review`, `reword` of refused comment, and `answer` on colleague reply")
+    head4 = commit_push("feat-manual", "Manual PR initial", base="release", **{"manual.txt": "bad\n"})
+    n = github.open_pr("demo-repo", "feat-manual", "release", head4, "Manual release PR", number=4)
+    assert n == 4
+    time.sleep(1.5)
+    check("untagged non-base PR #4 does not start automatically", not has_card(PR4))
+
+    ok, said = ctl("review", "demo", "4", "--difficulty", "2.0")
+    check("plain manual `review` starts in a container project", ok and has_card(PR4), said)
+    at4, box4 = candidate(PR4)
+    let(PR4, "install", "checks", "test")
+    round_asked(PR4, 1)
+    wait("PR 4 run 1 verify container gone", lambda: gone(box4, losing=False))
+
+    # Finding proof hits `[internals] words = ["secretword"]`: first try sent back by verdict_hits, repeat confirmed,
+    # comment refused on post, foreman rewords with `mork ctl reword` and comment posts cleanly.
+    f4 = finding("hitch", "manual.txt", "manual.txt has an issue", "Reading manual.txt confirms secretword defect.")
+    repeat = {"name": "fail-reword-2", "outcome": "review-fail", "hand": HAND, "reply": {"accepted": ["new/hitch"]}}
+    ends(FOREMAN4, "fail-reword", "review-fail", f4, corrected=repeat, accepted=["new/hitch"])
+    wait("reword ask after refused comment", lambda: bool(card(PR4)["review"].get("reword")))
+    idle(FOREMAN4)
+    tell(FOREMAN4, "do-reword",
+         run=in_clone([f"mork ctl reword {PR4} 1 --proof 'Reading manual.txt confirms the defect.'"]),
+         outcome="working", hand=HAND)
+    wait("PR 4 completes after reword", lambda: card(PR4)["stage"] == "done")
+    pr4 = github.pr_data("demo-repo", 4)
+    check("`reword` replaces refused comment and posts clean text without hidden word",
+          len(pr4["review_comments"]) == 1
+          and "Reading manual.txt confirms the defect." in pr4["review_comments"][0]["body"]
+          and "secretword" not in pr4["review_comments"][0]["body"], pr4["review_comments"])
+    parked4 = parked([FOREMAN4])
+
+    # Colleague replies; a second manual `review` restarts the stopped container, reads the reply and calls `answer`.
+    c4 = pr4["review_comments"][0]
+    github.add_reply("demo-repo", 4, c4["id"], "No, manual.txt is intentional.")
+    head4b = commit_push("feat-manual", "Manual PR follow-up", **{"manual.txt": "still-bad\n"})
+    github.update_head("demo-repo", 4, head4b)
+    ok, said = ctl("review", "demo", "4", "--difficulty", "2.0")
+    check("second manual `review` reopens PR #4 carrying its stopped container", ok, said)
+    at4b, box4b = candidate(PR4)
+    let(PR4, "install", "checks", "test")
+    round_asked(PR4, 2)
+    check("PR #4 foreman restarted in same container and read colleague reply",
+          container(FOREMAN4)["id"] == parked4[FOREMAN4]["id"]
+          and any("No, manual.txt is intentional." in p for p in prompts(FOREMAN4, 0)))
+    wait("PR 4 run 2 verify container gone", lambda: gone(box4b, losing=False))
+    answer_text = "It still violates the specification."
+    ruled(PR4, "answer-r2", "review-fail", [f"mork ctl answer {PR4} 1 '{answer_text}'"], accepted=["1"])
+    pr4_after = github.pr_data("demo-repo", 4)
+    answered = any(
+        c.get("in_reply_to_id") == c4["id"] and c["user"]["login"] == BOT and answer_text in c["body"]
+        for c in pr4_after["review_comments"]
+    )
+    still_open = not next(t for t in pr4_after["threads"].values() if t["root_id"] == c4["id"])["isResolved"]
+    check("`answer` posts reply on colleague thread and leaves it open", answered and still_open,
+          pr4_after["review_comments"])
+
+    pr4_box = container(FOREMAN4)
+    parked([FOREMAN4])
+    github.close_pr("demo-repo", 4, merged=False)
+    check("closing PR #4 removes its stopped container",
+          within("PR 4 container removed",
+                 lambda: card(PR4)["review"].get("pr_closed")
+                 and not any(c["card"] == PR4 for c in entities("container")), patience=30)
+          and gone(pr4_box, losing=False))
+
+
 def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
-    scene("5. Tagged non-base PR (`origin/release`) and incompatible-protocol upgrade exception")
+    scene("6. Tagged non-base PR (`origin/release`) and incompatible-protocol upgrade exception")
     head_rel = commit_push("feat-rel", "Release PR change", base="release", **{"rel_change.txt": "ok\n"})
     n = github.open_pr("demo-repo", "feat-rel", "release", head_rel, "[review] Release fix", number=2)
     assert n == 2
@@ -870,7 +1112,7 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     check("incompatible `pin` and `reload` are refused while a PR review is live",
           not ok_pin and not ok_rel and "protocol" in said_pin and "protocol" in said_rel, (said_pin, said_rel))
 
-    wait("PR 2 verify container gone", lambda: gone(box))
+    wait("PR 2 verify container gone", lambda: gone(box, losing=False))
     ruled(PR2, "pass-pr2", "review-pass")
     parked_all = parked([FOREMAN1, REV1, REV2, FOREMAN2])
     old_boxes = [container(s) for s in (FOREMAN1, REV1, REV2, FOREMAN2)]
@@ -880,7 +1122,7 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     reload(INCOMPAT)
     check("incompatible reload succeeds once only stopped completed-PR containers remain, and discards all 4 on startup",
           within("incompatible containers discarded", lambda: not entities("container"), patience=30)
-          and all(gone(b) for b in old_boxes))
+          and all(gone(b, losing=False) for b in old_boxes))
 
     # Next commit on PR 1 recreates containers on protocol 6 with fresh sessions, preserving finding #3 and its script.
     head4 = commit_push("feat-pr1", "Fix three.txt", **{"three.txt": "fixed3\n"})
@@ -890,13 +1132,14 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     round_asked(PR1, 4)
     check("after upgrade discard, foreman recreated on protocol 6 with fresh session and finding #3",
           container(FOREMAN1)["protocol"] == 6 and not log(FOREMAN1, "launch")[0]["resumed"]
-          and numbers(FOREMAN1) == ["3"], (container(FOREMAN1)["protocol"], numbers(FOREMAN1)))
+          and sorted(inside(FOREMAN1, "ls", f"{CLONE}/{FOUND}/existing")[1].split()) == ["3"],
+          container(FOREMAN1)["protocol"])
     ask_reviewer(PR1, REV1, "verify-3", "review-pass",
                  [f"sh {FOUND}/existing/3/index.sh", f"mork ctl resolve {PR1} 3"])
     check("reviewer-1 recreated on protocol 6 with fresh session, ran finding #3's script and resolved it",
           container(REV1)["protocol"] == 6 and not log(REV1, "launch")[0]["resumed"]
           and holds(REV1, "existing/3") == wrote3, container(REV1)["protocol"])
-    wait("run 4 verify container gone", lambda: gone(box4))
+    wait("run 4 verify container gone", lambda: gone(box4, losing=False))
     ruled(PR1, "pass-r4", "review-pass")
     parked4 = parked([FOREMAN1, REV1])
     check("new protocol-6 seat containers stop cleanly once PR 1 run 4 completes",
@@ -905,19 +1148,19 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
 
 
 def merge_and_closure(pr1_boxes):
-    scene("6. Manual `review.merge` (approval merge) and external PR closure remove stopped containers")
+    scene("7. Manual `review.merge` (approval merge) and external PR closure remove stopped containers")
     head3 = commit_push("feat-merge", "Approval merge change", base="release", **{"merge_ok.txt": "yes\n"})
     n = github.open_pr("demo-repo", "feat-merge", "release", head3, "Untagged release PR", number=3)
     assert n == 3
     time.sleep(2.0)
-    check("untagged non-base PR does not start automatically", not has_card(PR3))
+    check("untagged non-base PR #3 does not start automatically", not has_card(PR3))
 
     ok, said = ctl("review.merge", "demo", "3", "--difficulty", "2.0")
     check("manual `review.merge` starts on a container project", ok and has_card(PR3), said)
     at3, box3 = candidate(PR3)
     let(PR3, "install", "checks", "test")
     round_asked(PR3, 1)
-    wait("PR 3 verify container gone", lambda: gone(box3))
+    wait("PR 3 verify container gone", lambda: gone(box3, losing=False))
     ruled(PR3, "pass-pr3", "review-pass")
     parked3 = parked([FOREMAN3])
     pr3_box = container(FOREMAN3)
@@ -929,21 +1172,23 @@ def merge_and_closure(pr1_boxes):
           within("PR 3 merged and container removed",
                  lambda: github.pr_data("demo-repo", 3)["merged"] and card(PR3)["review"].get("pr_closed")
                  and not any(c["card"] == PR3 for c in entities("container")), patience=30)
-          and gone(pr3_box))
+          and gone(pr3_box, losing=False))
 
-    # Close PR 1 as declined and PR 2 as externally merged -> watch::left + ReadPr removes PR 1's stopped containers.
     github.close_pr("demo-repo", 1, merged=False)
     github.close_pr("demo-repo", 2, merged=True)
     check("declining PR 1 removes its stopped seat containers, networks and folders",
           within("PR 1 containers removed on decline",
                  lambda: card(PR1)["review"].get("pr_closed") and not entities("container"), patience=30)
-          and all(gone(b) for b in pr1_boxes))
+          and all(gone(b, losing=False) for b in pr1_boxes))
 
 
 def host_isolation():
-    scene("7. Host ran nothing of the project's scripts and no container leftovers remain")
-    elsewhere = {what for what, j in work() if not j["spec"].get("container")}
-    check(f"of all {len(work())} jobs, the host ran Git candidate jobs alone", elsewhere == {"candidate"}, elsewhere)
+    scene("8. Host ran nothing of the container project's scripts and no container leftovers remain")
+    demo_jobs = [(what, j) for what, j in work() if j["owner"].startswith("pr-demo-")
+                 or (j.get("purpose") or {}).get("card", "").startswith("pr-demo-")]
+    elsewhere = {what for what, j in demo_jobs if not j["spec"].get("container")}
+    check(f"of all {len(demo_jobs)} `demo` PR review jobs, the host ran Git candidate jobs alone",
+          elsewhere == {"candidate"}, elsewhere)
     left = lambda: (entities("container"), list(processes("mini")), os.listdir(f"{HOME}/containers"),
                     [n for d in ("clones", "trains") if os.path.isdir(f"{HOME}/{d}") for n in os.listdir(f"{HOME}/{d}")])
     check("no project script ran on the host and no containers, Mini-Morks or clones remain",
@@ -957,7 +1202,8 @@ def run():
     refusals()
     parked1, pr1, wrote1 = automatic_pr_and_park()
     parked2 = threads_selective_restart_and_retry(parked1, pr1, wrote1)
-    parked3, wrote3 = compatible_reload_and_external_rm(parked2)
+    parked3, wrote3 = reload_rereview_and_external_rm(parked2)
+    manual_review_reword_and_answer()
     pr1_boxes = tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3)
     merge_and_closure(pr1_boxes)
     host_isolation()

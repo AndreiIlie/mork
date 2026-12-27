@@ -223,11 +223,16 @@ impl Engine {
         if self.links.open.get(name).is_none_or(|link| link.asked) {
             return;
         }
-        let gone = Folder::of(&self.opts.home, name).and_then(|f| crate::container_login::take_back(&f.login()));
-        if let Err(e) = gone {
-            self.log(&format!("{name}: its turn's login couldn't be removed: {e}"));
+        match Folder::of(&self.opts.home, name).and_then(|f| crate::container_login::take_back(&f.login())) {
+            Ok(()) => self.links.logins.clear_copy(name),
+            Err(e) => {
+                let words = format!("{name}: its turn's login couldn't be removed: {e}");
+                self.log(&words);
+                let said = Said::Failed { words, gone: false };
+                self.apply(&Event::ContainerSaid { name: name.to_owned(), said });
+                return;
+            }
         }
-        self.links.logins.clear_copy(name);
         let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.open.get_mut(name)) else { return };
         link.asked = link.ask(Ask::Stop(Recorded::of(c)));
         link.waiting = if link.asked { None } else { link.waiting.or_else(|| Some(clock::instant())) };
