@@ -925,7 +925,8 @@ def host_rereview_setup():
     idle(pr_foreman)
     host_proof_dir = f"{HOME}/clones/{PR_LEGACY}/.git/mork/proofs/round-1"
     os.makedirs(host_proof_dir, exist_ok=True)
-    write(f"{host_proof_dir}/1-check.sh", '#!/bin/sh\ntest "$(cat a.txt)" = "fixed-a"\n')
+    write(f"{host_proof_dir}/wanted", "fixed-a\n")
+    write(f"{host_proof_dir}/1-check.sh", '#!/bin/sh\nset -eu\ntest "$(cat a.txt)" = "$(cat "$(dirname "$0")/wanted")"\n')
     os.chmod(f"{host_proof_dir}/1-check.sh", 0o755)
     tell(pr_foreman, "fail-host-pr", outcome="review-fail", hand=HAND,
          reply={"fix_difficulty": "backend=2.0",
@@ -954,12 +955,14 @@ def reload_rereview_and_external_rm(parked2):
     round_asked(PR_LEGACY, 2)
     leg_foreman = f"{PR_LEGACY}/foreman"
     imported_files = sorted(inside(leg_foreman, "ls", f"{LEGACY_CLONE}/{FOUND}/existing/1")[1].split())
-    imported_fails = inside(leg_foreman, "sh", "-c", f"cd {LEGACY_CLONE} && sh {FOUND}/existing/1/index.sh")[0] != 0
+    imported_rc, imported_out = inside(leg_foreman, "sh", "-c", f"cd {LEGACY_CLONE} && sh {FOUND}/existing/1/index.sh 2>&1")
+    imported_fails = imported_rc == 1 and not imported_out.strip()
     check("reopened `rereview` runs foreman in a container with host finding #1 and its proof imported as `existing/1/`",
           container(leg_foreman)["phase"] == "live"
-          and imported_files == ["finding.md", "index.sh"]
+          and imported_files == ["finding.md", "index.sh", "wanted"]
           and imported_fails
-          and any("Host finding on a.txt" in p for p in prompts(leg_foreman, 0)), (imported_files, imported_fails))
+          and any("Host finding on a.txt" in p for p in prompts(leg_foreman, 0)),
+          (imported_files, imported_rc, imported_out))
     # Re-raise imported host finding #1 under its original number and verify its folder is copied to the host fixer.
     ruled(PR_LEGACY, "reraise-legacy", "review-fail", clone=LEGACY_CLONE, accepted=["1"], fix_difficulty="backend=2.0")
     idle(f"{LEGACY}/builder")
@@ -968,7 +971,7 @@ def reload_rereview_and_external_rm(parked2):
     raised_nums = [x["n"] for x in card(PR_LEGACY)["review"]["raised"]]
     leg_parked1 = parked([leg_foreman])
     check("re-raised host finding keeps #1 and copies `existing/1/` into the host builder's clone",
-          raised_nums == [1] and host_files == ["finding.md", "index.sh"]
+          raised_nums == [1] and host_files == ["finding.md", "index.sh", "wanted"]
           and os.access(f"{host_copied}/index.sh", os.X_OK)
           and any(m["place"] == LEGACY for m in messages(f"{FOUND}/existing/")),
           (raised_nums, host_files))
@@ -1241,7 +1244,7 @@ def host_isolation():
           elsewhere == {"candidate"}, elsewhere)
     # Completed reopenable host reviews keep only `.git/mork/` after `RemoveClone { keep_proofs: true }`
     # (stops::end, doctor::proofs_only and upkeep::prune_cards).
-    expected_legacy = [".git/mork/proofs/round-1/1-check.sh"]
+    expected_legacy = [".git/mork/proofs/round-1/1-check.sh", ".git/mork/proofs/round-1/wanted"]
 
     def residue():
         containers = entities("container")

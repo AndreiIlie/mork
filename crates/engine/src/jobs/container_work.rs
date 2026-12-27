@@ -25,10 +25,8 @@ pub const KEPT: &str = "kept.tar";
 /// The report of a run's checks, and the output of its suite or of the install that failed before it.
 pub const REPORT: &str = "final-checks.json";
 pub const LOG: &str = "suite.out";
-/// The most of that output that leaves the container: a longer one's end.
+/// The most of a builder's output that leaves the container: a longer one's end.
 pub const LOG_MOST: u64 = 64 << 20;
-/// The largest JSON header line a container work result may carry.
-pub const HEADER_MOST: u64 = 1 << 20;
 /// In a clone: no turn has run in it yet, so its files are still Mork's to put back.
 pub const UNUSED: &str = ".git/mork/unused";
 // How often a clone may move under its reader before the reader gives up.
@@ -256,41 +254,24 @@ pub(super) fn changed((branch, head, dirty): &Found, now: &Found) -> Option<Stri
 // The run's own files are beside the clone; a failed one's log is copied into its builder's, for `job`, to read there.
 fn ran(dir: &Path, order: &super::work::Order, job: Option<&str>, io: &Path) -> Result<Outcome, WorkError> {
     super::runner::final_run(dir, io, order, job.is_some())?;
-    let mut status: Value = files::read_json(&io.join("final.json"))
+    let status: Value = files::read_json(&io.join("final.json"))
         .map_err(io_err("the run's result"))?
         .ok_or_else(|| WorkError::Order("the run left no result".into()))?;
     let log = io.join(LOG);
-    let suite_failed = status["ran"] == true && status["exit"] != 0;
-    let failed = status["install"].is_object() || suite_failed;
+    let failed = status["install"].is_object() || (status["ran"] == true && status["exit"] != 0);
     if let Some(job) = job.filter(|_| failed) {
         let copy = dir.join(mork_core::queue::suite_log::copy(job));
         let to = copy.parent().unwrap_or(dir);
         let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(&log, &copy));
         copied.map_err(io_err(copy.display().to_string()))?;
     }
-    if suite_failed && log.metadata().is_ok_and(|m| m.len() > LOG_MOST) {
-        whole_failures(io, &mut status);
-    }
     let mut files = vec![(REPORT, io.join(REPORT))];
     if log.exists() {
-        files.push((LOG, end_of(log).map_err(io_err("the run's log"))?));
+        let sent = if job.is_some() { end_of(log).map_err(io_err("the run's log"))? } else { log };
+        files.push((LOG, sent));
     }
     files.retain(|(_, path)| path.exists());
     Ok((status, files))
-}
-
-// Reads failing tests from the complete suite log before `end_of` truncates a >64 MiB log.
-fn whole_failures(io: &Path, status: &mut Value) {
-    let mut reader = mork_core::queue::failing::Reader::default();
-    let _ = super::suite_lines::each_line(io, |line| reader.line(line));
-    let Some(mut failing) = reader.finish() else { return };
-    // Fit inside `HEADER_MOST` so the host never rejects a result whose suite failed everywhere.
-    let used = serde_json::to_vec(status).map_or(0, |v| v.len()) + 512;
-    let room = usize::try_from(HEADER_MOST).unwrap_or(usize::MAX).saturating_sub(used);
-    while !failing.is_empty() && serde_json::to_vec(&failing).is_ok_and(|v| v.len() > room) {
-        failing.truncate(failing.len() / 2);
-    }
-    status["failing"] = json!(failing);
 }
 
 // The end of a log too long to leave whole, led by a line that says so.

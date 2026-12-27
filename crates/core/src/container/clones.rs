@@ -1,4 +1,4 @@
-//! The clones of a full card whose seats run in containers, and of its review: one in each seat's container, made from a
+//! The clones of a full card or review whose seats run in containers: one in each seat's container, made from a
 //! known commit. The builder's alone is ever read back. Mork's own work there and the seat's turns take turns.
 
 use mork_types::ask::AskKind;
@@ -20,8 +20,8 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Whether the card's seats have clones of their own in their containers, and the host none: a full card's, and its
-/// review's.
+/// Whether the card's seats have clones of their own in their containers, and the host none: a full card's, its
+/// review's, or a standalone branch or PR review's.
 pub fn owns(card: &Card) -> bool {
     card.contained && matches!(card.mode, Mode::Full | Mode::Review)
 }

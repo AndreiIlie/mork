@@ -24,7 +24,7 @@ use super::{Engine, Input};
 use crate::git::{import, mirror};
 use crate::jobs::container_clone::{Beside, Fresh};
 use crate::jobs::container_work::{
-    HEADER_MOST, Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
+    Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
 };
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::folder::JobDir;
@@ -32,6 +32,8 @@ use crate::jobs::mini::Folder;
 use crate::jobs::runner::FinalChecks;
 use crate::jobs::work::{BundleIn, Order as RunOrder, REBASED};
 
+// The largest JSON header line a container work result may carry.
+const HEADER_MOST: u64 = 1 << 20;
 // The largest pack of a removed container's unfinished work.
 const KEPT_MOST: u64 = 1 << 30;
 // The largest report of a project's checks.
@@ -92,10 +94,12 @@ impl Engine {
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
+        let verify = verify::serves(&work.card) && matches!(purpose, Purpose::TrainRun { .. });
         let (job, purpose, out, io, tx) = (job.id.clone(), purpose.clone(), dir.out(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
-            let end = received(&out, &io).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
+            let end =
+                received(&out, &io, verify).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
             // The whole result is in the job's `io/` now: its files aren't kept twice.
             if end.is_ok() {
                 let _ = File::create(&out);
@@ -144,25 +148,27 @@ pub(super) fn hand(to: &Path, job: &str, files: &Path) -> io::Result<()> {
 }
 
 // The most a file that leaves a container may hold; none for a name nothing brings out.
-fn most(name: &str) -> Option<u64> {
+// A verification container goes with its run, so its install or suite log leaves whole as on the host.
+fn most(name: &str, verify: bool) -> Option<u64> {
     match name {
         OUT => Some(import::MOST),
         KEPT => Some(KEPT_MOST),
         REPORT => Some(REPORT_MOST),
+        LOG if verify => Some(u64::MAX),
         LOG => Some(LOG_MOST),
         _ => None,
     }
 }
 
 // The work brings out one file, or a run's report and log.
-fn expected(files: &[(String, u64)]) -> bool {
+fn expected(files: &[(String, u64)], verify: bool) -> bool {
     let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
     let together = names.len() < 2 || names == [REPORT, LOG];
-    together && files.iter().all(|(name, len)| most(name).is_some_and(|m| *len <= m))
+    together && files.iter().all(|(name, len)| most(name, verify).is_some_and(|m| *len <= m))
 }
 
 /// Reads what the work brought out: its status, written to `io` beside the files it names.
-pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
+pub(super) fn received(out: &Path, io: &Path, verify: bool) -> Result<Value, String> {
     let words = |e: io::Error| format!("its result couldn't be read: {e}");
     let opened = File::open(out).map_err(words)?;
     // Emptied once it was read whole: a try before this one did.
@@ -175,7 +181,7 @@ pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
     let mut line = Vec::new();
     from.by_ref().take(HEADER_MOST).read_until(b'\n', &mut line).map_err(words)?;
     let header: Header = serde_json::from_slice(&line).map_err(|e| format!("its result isn't valid: {e}"))?;
-    if !expected(&header.files) {
+    if !expected(&header.files, verify) {
         return Err("its result names a file that isn't expected, or one that is too large".into());
     }
     for (name, len) in &header.files {

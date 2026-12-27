@@ -36,31 +36,50 @@ pub(crate) fn copied_to_host(status: &Proofs) -> String {
     }
 }
 
+fn bound_utf8(s: String, max: usize) -> String {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].trim_end().to_owned()
+}
+
 /// Formats an open host finding as `finding.md` text and its matching `Finding`, bounded to `FINDING_MOST`.
 pub fn host_finding(x: &Raised) -> (String, Finding) {
     let one = |s: &str| s.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-    let bound = |s: String, max: usize| {
-        if s.len() <= max {
-            return s;
-        }
-        let mut end = max;
-        while end > 0 && !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        s[..end].trim_end().to_owned()
-    };
-    let file = bound(one(&x.file), 4096);
-    let file = if file.is_empty() { "?".to_owned() } else { file };
+    let mut file = one(&x.file);
+    if file.is_empty() {
+        file = "?".to_owned();
+    }
     let line = i64::from(u32::try_from(x.line).unwrap_or(1).max(1));
-    let summary = bound(one(&x.summary), 16384);
-    let summary = if summary.is_empty() { "Open finding".to_owned() } else { summary };
-    let head = format!("file: {file}\nline: {line}\nsummary: {summary}\n\n");
+    let mut summary = one(&x.summary);
+    if summary.is_empty() {
+        summary = "Open finding".to_owned();
+    }
     let raw = x.proof.trim();
-    let raw = if raw.is_empty() { summary.as_str() } else { raw };
-    let room = super::FINDING_MOST.saturating_sub(head.len() + 1);
-    let proof = bound(raw.to_owned(), room);
-    let proof = if proof.is_empty() { summary.clone() } else { proof };
-    let text = format!("{head}{proof}\n");
+    let mut proof = if raw.is_empty() { summary.clone() } else { raw.to_owned() };
+    let fixed = format!("file: \nline: {line}\nsummary: \n\n\n").len();
+    if fixed + file.len() + summary.len() + proof.len() > super::FINDING_MOST {
+        let budget = super::FINDING_MOST.saturating_sub(fixed);
+        // Reserve room for at least one non-empty UTF-8 character in each following field.
+        file = bound_utf8(file, budget.saturating_sub(8));
+        if file.is_empty() {
+            file = "?".to_owned();
+        }
+        summary = bound_utf8(summary, budget.saturating_sub(file.len() + 4));
+        if summary.is_empty() {
+            summary = "?".to_owned();
+        }
+        let room = budget.saturating_sub(file.len() + summary.len());
+        proof = bound_utf8(proof, room);
+        if proof.is_empty() {
+            proof = bound_utf8(summary.clone(), room);
+        }
+    }
+    let text = format!("file: {file}\nline: {line}\nsummary: {summary}\n\n{proof}\n");
     (text, Finding { file, line, summary, proof })
 }
 

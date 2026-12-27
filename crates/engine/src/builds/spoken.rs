@@ -131,7 +131,7 @@ pub fn check_startup_minis(home: &Home, own: &str, state: &mork_core::state::Sta
     Err(format!(
         "the state still holds live or active container(s) on Mini-Mork protocol {proto}: {}. This build speaks {:?}. \
          Builds that speak protocol {proto}: {builds}. Pin and start one of those builds \
-         (./builds/<commit>/mork pin <commit>) and finish or stop that work before upgrading.",
+         (./builds/<commit>/mork pin <commit>) and finish or close that work before upgrading.",
         names.join(", "),
         mork_types::mini::PROTOCOLS
     ))

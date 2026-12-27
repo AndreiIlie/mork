@@ -399,7 +399,8 @@ fn dispatch_run(
         // An entry's checks found something: its round weighs what they say, or the operator's approval (fac-356).
         // A failed install never ran checks, so it fails verification instead of entering `checked()` (fac-998).
         (false, Purpose::TrainRun { on, test: None, .. }) if !k.checked && !k.install_failed && gate::entry(&c) => {
-            verify::checks_failed(p, &mut c, &k, failures.join("\n\n"));
+            c.checks_output = Some(failures.join("\n\n"));
+            verify::clear_approvals(p, &mut c, &k);
             checked(p, c, k, on, flags, ctx);
         }
         (true, _) => suite_passed(p, c, k, purpose, run, ctx),
@@ -436,7 +437,7 @@ fn tested(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, failure: Option<Str
 // its foreman at once, all of it in one request. A round asked since decides first.
 fn complete(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
     if gate::entry(&c) {
-        if k.failure.is_none() && verify::needs_recheck(&c, &k) && !checks_stand(p, &c, &k, ctx) {
+        if k.failure.is_none() && verify::needs_recheck(&c) && !checks_stand(p, &c, &k, ctx) {
             return recheck(p, c, k, ctx);
         }
         let failure = k.failure.clone();

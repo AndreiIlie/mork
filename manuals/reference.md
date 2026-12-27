@@ -318,7 +318,7 @@ Everything of a container on the host is in `containers/<name>/` under Mork home
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
 A live container that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
 A stopped container of a completed standalone PR review that Docker no longer has is retired without an ask and recreated with a fresh session on the next commit.
-The new one is empty for a report card's seat, and has a new clone for a full card's or its review's.
+The new one is empty for a report card's seat, and has a new clone for a seat of a full card, its review, or a standalone branch or PR review.
 A changed `image` counts for containers made after it.
 
 **A full card's clones.**
@@ -369,7 +369,7 @@ Otherwise nothing there moves, and a red ask or a held action says why.
 At the plan's approval the builder's checkout must be where Mork left it, with a clean tree.
 If it isn't, the builder is asked to save its work as patches in `.git/mork/handoff/` and put the checkout back, and the request to build follows once Mork has read it so.
 
-Before each turn a seat of a full card or its review is handed two read-only folders beside its login, a reviewer the first alone.
+Before each turn a seat of a full card, its review, or a standalone branch or PR review is handed two read-only folders beside its login, a reviewer the first alone.
 `/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Links and special files aren't copied, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
@@ -411,7 +411,7 @@ Mork then makes one container for it from the project's image, with a clone at t
 No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
 The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
 For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.
-What they leave beside the tracked files is no fault, and a failed suite's log (up to 64 MiB, its end when longer, with failing tests read from the whole run) stays in its job's folder on the host.
+What they leave beside the tracked files is no fault, and a failed install's or suite's whole log stays in its job's folder on the host.
 The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the candidate is made anew.
 With no checks configured and a suite's pass remembered, none is made.
 
@@ -506,7 +506,7 @@ It is asked up to three times, 5 seconds apart; another account ends the turn at
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
-Its CLI starts there in the image's own working folder, or in the clone for a seat of a full card or its review, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
+Its CLI starts there in the image's own working folder, or in the clone for a seat of a full card, its review, or a standalone branch or PR review, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT` and Mork's settings for that CLI.
 Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts the CLI, gives it its task once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
 A lost link, Mini-Mork or engine loses nothing: another goes on from what those files hold, and the CLI is never given a task or a message twice.

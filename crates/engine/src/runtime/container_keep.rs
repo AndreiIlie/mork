@@ -81,7 +81,7 @@ impl Packing<'_> {
             let why = exit.error.or(exit.lost).unwrap_or_else(|| said.trim().to_owned());
             return Err(io::Error::other(why));
         }
-        container_work::received(&dir.out(), &dir.io()).map_err(io::Error::other)?;
+        container_work::received(&dir.out(), &dir.io(), false).map_err(io::Error::other)?;
         let into = self.folder.keeping().join("unpacked");
         super::work::fresh_dir(&into).map_err(io::Error::other)?;
         sandbox_work::unpack(self.c.home.root(), &dir.io().join(KEPT), &into.join("all")).map_err(io::Error::other)?;

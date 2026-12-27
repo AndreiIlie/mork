@@ -34,7 +34,7 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
     }
 }
 
-// What a seat of a full card or its review finds in its container: its clone, what becomes of what it writes there, and
+// What a seat of a full card or review finds in its container: its clone, what becomes of what it writes there, and
 // what Mork put beside it.
 fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
     let place = clones::place(&c.project);

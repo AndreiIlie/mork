@@ -29,6 +29,11 @@ pub fn key(card: &CardId) -> AgentKey {
     AgentKey::new(format!("{card}/{NAME}"))
 }
 
+/// Whether `key` is a verification container's key (`<card>/verify`).
+pub fn is_key(key: &str) -> bool {
+    key.split_once('/').is_some_and(|(card, name)| !card.is_empty() && name == NAME)
+}
+
 fn card_of<'a>(state: &'a State, key: &AgentKey) -> Option<&'a Card> {
     let (card, name) = key.as_str().split_once('/')?;
     state.cards.get(card).filter(|c| name == NAME && serves(c))
@@ -178,16 +183,17 @@ pub(crate) fn image_ran(c: &mut Card, k: &mut Candidate, purpose: &Purpose, run:
     }
 }
 
-/// Whether an entry that would otherwise finish clean still needs its checks checked against the current image or config.
-pub(crate) fn needs_recheck(c: &Card, k: &Candidate) -> bool {
-    c.checks_output.is_none()
-        && c.review.as_ref().is_some_and(|r| r.covers(&k.contents) && r.open_findings().next().is_none())
+/// Whether a verification container's candidate has no checks result yet for the image its suite ran in.
+pub(crate) fn needs_recheck(c: &Card) -> bool {
+    serves(c) && c.checks_output.is_none()
 }
 
-/// Records an entry's failed checks for its review round, clearing prior approvals on the candidate's files so a
-/// recheck that now fails opens a new round to weigh the check output.
-pub(crate) fn checks_failed(p: &mut Poster<'_>, c: &mut Card, k: &Candidate, output: String) {
-    c.checks_output = Some(output);
+/// Clears a container review's prior approvals on its candidate's files when its checks fail, so a recheck or run in
+/// another image that now fails opens a round to weigh the check output.
+pub(crate) fn clear_approvals(p: &mut Poster<'_>, c: &mut Card, k: &Candidate) {
+    if !serves(c) {
+        return;
+    }
     if let Some(r) = c.review.as_deref_mut() {
         r.approved.retain(|path, _| !k.contents.contains_key(path));
     }
