@@ -74,9 +74,9 @@ fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
     if clones::by_builder(&c) {
         return start(p, c, k, on, true, None, ctx);
     }
-    let (card, clone) = (c.id.clone(), k.clone);
+    let (card, clone, apart) = (c.id.clone(), k.clone, k.apart);
     c.landing = Some(Landing::Test(k));
-    let run = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target: None };
+    let run = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target: None, apart };
     let again = super::members::fresh_train_retry(p, &mut c, &run);
     p.put_card(c);
     if let Some(purpose) = again {
@@ -110,9 +110,9 @@ pub(super) fn start(
     if checks && !has_checks(&c, ctx) {
         return checked(p, c, k, &on, TestChanges::default(), ctx);
     }
-    let (card, clone) = (c.id.clone(), k.clone);
+    let (card, clone, apart) = (c.id.clone(), k.clone, k.apart);
     let cargo_target = cargo_target(p, &c, &k);
-    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target }, ctx);
+    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target, apart }, ctx);
 }
 
 fn cargo_target(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::ProjectId> {
@@ -167,9 +167,9 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: T
 // review is done runs its checks again, then its round and its suite.
 fn held(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: &Sha, rid: &CardId) {
     let Some(commit) = k.commit.clone() else { return };
-    let (card, clone) = (c.id.clone(), k.clone);
+    let (card, clone, on, apart) = (c.id.clone(), k.clone, on.clone(), k.apart);
     let cargo_target = cargo_target(p, &c, &k);
-    let purpose = Purpose::TrainRun { card, commit, on: on.clone(), clone, checks: true, test: None, cargo_target };
+    let purpose = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target, apart };
     c.landing = Some(Landing::Test(Candidate { checked: false, ..k }));
     let why =
         format!("{rid}, the operator's review of its branch, is under way: its review card waits for `done {rid}`");
@@ -319,7 +319,7 @@ fn anew(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose, run: &FinalRun) -> 
 }
 
 // A container card's run: its checks are recorded, and a void one sends the card back, which leaves nothing to weigh:
-// only its builder can clean its clone. A host card's, or a standalone review's, is weighed as it is.
+// only its builder can clean its clone. A run in any other clone is weighed as it is.
 fn in_container(
     p: &mut Poster<'_>,
     mut c: Card,

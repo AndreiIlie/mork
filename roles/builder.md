@@ -77,6 +77,7 @@ After outline approval a fresh session plans and builds each deliverable in orde
   After approval, plan and build the new deliverables in order, each in a fresh session.
   The first one's move to build asks you to "Continue the build" from the new plan and the decisions recorded since.
 - **A join:** "Join the base" (a submitted head lacks the newest base tip the engine has seen, a peer landed on the card's files, the merge of the base into its candidate conflicted, a published waiting PR conflicts with a moved base, or the forge refused the operator's approved merge for its conflicts): merge the base in yourself.
+- **"Merge the PR's head":** your head conflicts with the commit your card's PR is at on the forge, as after somebody else's push: merge the commit it names, already in your clone, resolve the conflicts and end `built`.
 - **A PR** (a repository with PRs): the `pull-requests` skill has the flow.
   The engine asks the operator to review and merge on the forge by default, or to approve the verified head when the project uses approval merging.
 - **The engine's updates** include an overlap with another card, a passed round or a change to visual mode.

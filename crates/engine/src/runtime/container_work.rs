@@ -94,7 +94,7 @@ impl Engine {
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
-        let verify = verify::serves(&work.card) && matches!(purpose, Purpose::TrainRun { .. });
+        let verify = verify::does(&work.card, purpose) && matches!(purpose, Purpose::TrainRun { .. });
         let (job, purpose, out, io, tx) = (job.id.clone(), purpose.clone(), dir.out(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
@@ -248,12 +248,11 @@ impl Worktree {
             Purpose::Bundle { base_in, recover, refresh, .. } => {
                 let past = self.past(recover.as_ref())?;
                 let base = base_in.as_ref().or(refresh.as_ref());
-                let base_ref = format!("refs/remotes/origin/{}", self.project.base);
                 Work::Read(Reading {
                     // A refresh brings a base in and takes no head out (fac-333).
                     past: refresh.is_none().then(|| past.to_string()),
                     fork_in: recover.as_ref().map(|f| from.add("fork", f, "refs/mork/fork".into())).transpose()?,
-                    base_in: base.map(|b| from.add("base", b, base_ref)).transpose()?,
+                    base_in: base.map(|b| from.add("base", b, self.import_ref(purpose))).transpose()?,
                     local_base: base.and_then(|_| self.own_local_base()),
                 })
             }
@@ -263,11 +262,12 @@ impl Worktree {
                 let at = within.stands.as_ref().ok_or("the builder has no clone yet")?.to_string();
                 Work::Install(Install { command, branch, at })
             }
-            Purpose::Check { head, fork, .. } => Work::Run(self.run_order(head, Some(fork), None, None)?),
+            Purpose::Check { head, fork, .. } => Work::Run(self.run_order((head, false), Some(fork), None, None)?),
             Purpose::TrainRun { commit, on, checks, test, .. } => {
                 let base = checks.then_some(on);
-                let order = self.run_order(commit, base, self.project.install.clone(), test.clone())?;
-                if verify::serves(&self.card) { Work::Verify(order) } else { Work::Run(order) }
+                let own = verify::does(&self.card, purpose);
+                let order = self.run_order((commit, own), base, self.project.install.clone(), test.clone())?;
+                if own { Work::Verify(order) } else { Work::Run(order) }
             }
             _ => return Err("nothing of a container card runs on the host".into()),
         };
@@ -281,17 +281,17 @@ impl Worktree {
         Ok(pl)
     }
 
-    // `base`, for the checks to run against it.
+    // `own`, the clone is the run's alone; `base`, for the checks to run against it.
     fn run_order(
         &self,
-        expect: &Sha,
+        (expect, own): (&Sha, bool),
         base: Option<&Sha>,
         install: Option<String>,
         test: Option<String>,
     ) -> Result<RunOrder, String> {
         let checks = base.map(|base| {
             let k = self.project.active_checks().ok_or("the project has no checks any more")?;
-            Ok::<_, String>(FinalChecks::of(k, base.as_str(), verify::serves(&self.card)))
+            Ok::<_, String>(FinalChecks::of(k, base.as_str(), own))
         });
         let (expect, checks) = (expect.to_string(), checks.transpose()?);
         Ok(RunOrder::Final { expect, install, checks, test, cargo: None, restore: None })

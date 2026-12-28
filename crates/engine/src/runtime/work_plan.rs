@@ -193,6 +193,14 @@ impl Worktree {
         Ok(out)
     }
 
+    /// The ref that a bundle's import moves in the builder's clone: the base's, or the PR's head's own.
+    pub(super) fn import_ref(&self, purpose: &Purpose) -> String {
+        match purpose {
+            Purpose::Bundle { base_in: Some(head), pushed: true, .. } => mork_core::queue::joins::pushed_ref(head),
+            _ => format!("refs/remotes/origin/{}", self.project.base),
+        }
+    }
+
     // Its commits past the fork point, which the clone holds; never past the mirror's tip, which
     // it may not (fac-12). A recovery's fork goes beside the base, so a join's import stays.
     fn plan_bundle(
@@ -209,9 +217,7 @@ impl Worktree {
         let past = self.past(recover)?;
         let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), &dir, &c.project).rw(dir);
         let base_in = match base_in {
-            Some(tip) => {
-                Some(self.bundle_in(&mut pl, exports, "base", tip, format!("refs/remotes/origin/{}", p.base))?)
-            }
+            Some(tip) => Some(self.bundle_in(&mut pl, exports, "base", tip, self.import_ref(purpose))?),
             None => None,
         };
         let fork_in = match recover {

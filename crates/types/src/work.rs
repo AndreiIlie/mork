@@ -29,6 +29,9 @@ pub enum Purpose {
         refresh: Option<Sha>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         writer: Option<JobId>,
+        /// `base_in` is the PR's head and no tip of the base: it comes in under a ref of its own.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pushed: bool,
     },
     /// A container seat's own clone, made at `at`; once it has one, `at` brought into it beside its files. A review
     /// seat's is made again at `at`, the commit of its `round`.
@@ -71,6 +74,9 @@ pub enum Purpose {
         test: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cargo_target: Option<crate::ids::ProjectId>,
+        /// A full container card's run in a verification container, whatever its card is at when it starts.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        apart: bool,
     },
     /// The project's suite on a review card's head, before its review (4.4.1, 4.16.2).
     Suite { card: CardId, head: Sha },
@@ -112,8 +118,8 @@ impl Purpose {
         }
     }
 
-    /// The seat whose container does it for a container card: its builder's, or the seat a clone is for. None for what
-    /// no container does.
+    /// Whose container does it for a container card: its builder's, its verification container's for a run `apart`, or
+    /// the seat's a clone is for. None for what no container does.
     pub fn contained_seat(&self) -> Option<AgentKey> {
         match self {
             Self::Clone { card, .. }
@@ -121,7 +127,8 @@ impl Purpose {
             | Self::Bundle { card, .. }
             | Self::Opening { card }
             | Self::Check { card, .. }
-            | Self::TrainRun { card, .. } => Some(AgentKey::new(format!("{card}/builder"))),
+            | Self::TrainRun { card, apart: false, .. } => Some(AgentKey::new(format!("{card}/builder"))),
+            Self::TrainRun { card, apart: true, .. } => Some(AgentKey::new(format!("{card}/verify"))),
             Self::SeatClone { agent, .. } => Some(agent.clone()),
             _ => None,
         }
@@ -256,6 +263,9 @@ pub struct Made {
     /// The conflict is the head's merge into the commit pushed last, not the base tip's (fac-155).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub into_pushed: bool,
+    /// The head lacked the commit pushed last, so the candidate starts from that commit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub onto_pushed: bool,
     pub commit: Option<Sha>,
     pub tree: Option<String>,
     /// What the commit makes of each file it changes past what it was made on, read in the mirror

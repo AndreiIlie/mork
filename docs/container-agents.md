@@ -764,7 +764,7 @@ It uses more quota than the live check: at least three seats, and the builder in
   In a Mork that already runs other work, a reload to this build is refused while a container of an older build exists, so end those cards first.
   Once this build has opened Mork's state, no older build opens it again.
 
-What such a project can't have: a hosted forge, `copy` files, or a visual card.
+What such a project can't have: `copy` files or a visual card.
 If it is Mork's own project, its image must also be able to [build Mork](#the-self-builds-run).
 
 ### The image

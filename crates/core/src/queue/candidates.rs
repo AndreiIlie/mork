@@ -12,7 +12,7 @@ use serde_json::json;
 use super::members::{hold, say};
 use super::order::{candidate, clone_of, is_train, place};
 use super::train::maintain;
-use crate::container::clones;
+use crate::container::{clones, verify};
 use crate::decide::{Ctx, Intent};
 use crate::post::Poster;
 use crate::state::Change;
@@ -51,6 +51,7 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         install_failed: false,
         image: None,
         recheck: false,
+        apart: false,
     };
     c.landing = Some(Landing::Prepare(k));
     // An approved head is the commit pushed last itself.
@@ -102,7 +103,7 @@ pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
         c.gates.slot_wait = None;
     }
     let Some(k) = candidate(c).cloned() else { return };
-    crate::container::verify::given_up(p, c);
+    verify::given_up(p, c);
     // A job asked for and not yet started never starts: its clone would outlive the release.
     let mine = |x: &Purpose| is_train(Some(x)) && x.card() == Some(&c.id);
     let pending = p.intents.iter().filter_map(|i| {
@@ -214,13 +215,19 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         let why = conflict(purpose, base, &k.on, &m);
         say(p, &c.id, "left the merge queue: a conflict", &format!("{} left the merge queue: {why}.", c.id));
         super::members::drop_landing(p, &mut c);
-        super::joins::through_foreman(p, c, &why, k.on, ctx);
+        match purpose {
+            Purpose::Candidate { pushed: Some(head), .. } if m.into_pushed => {
+                super::joins::through_pushed(p, c, &why, head.clone());
+            }
+            _ => super::joins::through_foreman(p, c, &why, k.on, ctx),
+        }
         return maintain(p, project.as_str(), ctx);
     }
+    k.apart = verify::takes(&c, &k, &m);
     let (Some(commit), Some(tree)) = (m.commit, m.tree) else {
         return hold(p, c, purpose.clone(), AskKind::Error, "its candidate named no commit or tree");
     };
-    if clones::by_builder(&c) && c.head.as_ref() != Some(&commit) {
+    if clones::by_builder(&c) && !k.apart && c.head.as_ref() != Some(&commit) {
         release(p, &c.id, k.clone);
         rejoin(p, c, "the base moved", k.on, ctx);
         return maintain(p, project.as_str(), ctx);

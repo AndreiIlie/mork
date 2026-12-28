@@ -1,5 +1,6 @@
 //! Joins (4.12): the builder merges the base's tip into its branch, asked by the engine, never
-//! The operator, once the tip is in its clone; early joins when an overlapping card lands.
+//! The operator, once the tip is in its clone; early joins when an overlapping card lands. A PR's head that conflicts
+//! with the card's is merged in the same way.
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, FixImport, Join, Stage};
@@ -29,8 +30,22 @@ pub fn through_foreman(p: &mut Poster<'_>, mut c: Card, why: &str, tip: Sha, ctx
     let asked_of = c.head.clone();
     // The same tip asked of the same head is that join, its import pending or its request sent (fac-395).
     if !c.join.as_ref().is_some_and(|j| j.tip == tip && j.asked_of == asked_of) {
-        c.join = Some(Join { why: why.to_owned(), base: b, tip: tip.clone(), asked_of, waiting: true });
+        let why = why.to_owned();
+        c.join = Some(Join { why, base: b, tip: tip.clone(), asked_of, waiting: true, pushed: false });
     }
+    to_build(p, c, why, &tip);
+}
+
+/// Sends the conflict of the card's head with its PR's `head` through the builder: that very commit is brought into its
+/// clone, whether or not the card's head holds the base, whose own refs stay where they are.
+pub(crate) fn through_pushed(p: &mut Poster<'_>, mut c: Card, why: &str, head: Sha) {
+    let base = c.branch.clone().unwrap_or_else(|| c.id.to_string());
+    let (tip, asked_of) = (head.clone(), c.head.clone());
+    c.join = Some(Join { why: why.to_owned(), base, tip, asked_of, waiting: true, pushed: true });
+    to_build(p, c, why, &head);
+}
+
+fn to_build(p: &mut Poster<'_>, mut c: Card, why: &str, tip: &Sha) {
     c.stage = Stage::Build;
     c.gates.passed = None;
     let (id, paused) = (c.id.clone(), c.paused);
@@ -53,10 +68,10 @@ pub fn is_import(w: &Purpose) -> bool {
 pub fn start(p: &mut Poster<'_>, id: &CardId, again: bool, recover: Option<Sha>) {
     let Some(c) = p.card(id) else { return };
     // A waiting join's tip first, then a held fix's (fac-144), then an asked join's run again.
-    let waiting = c.join.as_ref().filter(|j| j.waiting).map(|j| j.tip.clone());
-    let fix = c.fix_import.as_ref().map(|f| f.tip.clone());
-    let asked = c.join.as_ref().filter(|_| again).map(|j| j.tip.clone());
-    let Some(tip) = waiting.or(fix).or(asked) else {
+    let waiting = c.join.as_ref().filter(|j| j.waiting).map(|j| (j.tip.clone(), j.pushed));
+    let fix = c.fix_import.as_ref().map(|f| (f.tip.clone(), false));
+    let asked = c.join.as_ref().filter(|_| again).map(|j| (j.tip.clone(), j.pushed));
+    let Some((tip, pushed)) = waiting.or(fix).or(asked) else {
         if again {
             p.journal("join.import.obsolete", Some(id.as_str()), json!({}));
         }
@@ -69,12 +84,13 @@ pub fn start(p: &mut Poster<'_>, id: &CardId, again: bool, recover: Option<Sha>)
         p.journal("join.import.waits", Some(id.as_str()), json!({"tip": tip}));
         return;
     }
-    match crate::sandbox::work::base(p, &c, &tip) {
+    match crate::sandbox::work::base(p, &c, &tip, pushed) {
         Some(Base::Held) => return bundle_ran(p, id, Some(&tip)),
         Some(Base::Refused) => return,
         None => {}
     }
-    let purpose = Purpose::Bundle { card: id.clone(), base_in: Some(tip), recover, refresh: None, writer: None };
+    let card = id.clone();
+    let purpose = Purpose::Bundle { card, base_in: Some(tip), recover, refresh: None, writer: None, pushed };
     // Owed again if this decision dropped it, as the engine's start drops an older run's imports.
     if dropped(p, &purpose.key()) {
         p.other.push(Change::PutOwedWork(purpose.clone()));
@@ -216,13 +232,36 @@ fn dropped(p: &Poster<'_>, key: &str) -> bool {
     p.other.iter().any(|c| matches!(c, Change::RemoveOwedWork { key: k } if k == key))
 }
 
+/// The ref that brings a PR's head into its builder's clone: one per commit, so that it always names that very commit.
+pub fn pushed_ref(head: &Sha) -> String {
+    format!("refs/remotes/{}", pushed_name(head))
+}
+
+fn pushed_name(head: &Sha) -> String {
+    format!("pr/{}", head.short())
+}
+
 fn request(p: &mut Poster<'_>, c: &Card, j: &Join) {
+    if j.pushed {
+        return request_pushed(p, c, j);
+    }
     let (b, tip) = (&j.base, &j.tip);
     let text = format!(
         "{}. Join the base now: {b}'s tip {tip} is in its clone as origin/{b}, already fetched: the clone has no remote to fetch from. Once it is joined and its checks pass, it is verified again and enters the merge queue at its back. The `joins-and-the-train` skill has how.",
         j.why.trim_end_matches('.')
     );
     ask_fix_or_join(p, &c.id, "Join the base", &text);
+}
+
+fn request_pushed(p: &mut Poster<'_>, c: &Card, j: &Join) {
+    let text = format!(
+        "{}. Merge the PR's head now: {tip}, what {branch} is at on the forge, is in its clone as {name}, already fetched: the clone has no remote to fetch from. Resolve the conflicts with `git merge {tip}`, commit, then end `built`. The new head goes through its gates and is verified again before it is published to the same PR. The `joins-and-the-train` skill has how.",
+        j.why.trim_end_matches('.'),
+        tip = j.tip,
+        branch = j.base,
+        name = pushed_name(&j.tip),
+    );
+    ask_fix_or_join(p, &c.id, "Merge the PR's head", &text);
 }
 
 /// Schedules imports for overlapping live peers after a landing, deferring join requests until import.
@@ -258,7 +297,8 @@ pub fn early(p: &mut Poster<'_>, landed: &Card, tip: Option<Sha>, ctx: Ctx<'_>) 
             continue;
         }
         let b = base(&c, ctx);
-        c.join = Some(Join { why: words.clone(), base: b, tip: tip.clone(), asked_of: c.head.clone(), waiting: true });
+        let (why, asked_of) = (words.clone(), c.head.clone());
+        c.join = Some(Join { why, base: b, tip: tip.clone(), asked_of, waiting: true, pushed: false });
         let was_ready = c.stage == Stage::Ready;
         if was_ready {
             c.stage = Stage::Build;

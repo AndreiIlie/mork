@@ -26,9 +26,10 @@ pub fn owns(card: &Card) -> bool {
     card.contained && matches!(card.mode, Mode::Report | Mode::Full | Mode::Review)
 }
 
-/// Whether the project's commands for the card run in its builder's clone, which its builder alone can put right.
+/// Whether the project's commands for the card run in its builder's clone, which its builder alone can put right: a full
+/// card's do, but for a candidate that clone never had.
 pub(crate) fn by_builder(card: &Card) -> bool {
-    owns(card) && card.mode == Mode::Full
+    owns(card) && card.mode == Mode::Full && !verify::serves(card)
 }
 
 const COPY_REFUSED: &str = "it lists `copy` files, which come from your own checkout and would have to leave it";
@@ -44,9 +45,6 @@ pub(crate) fn startable(c: &Card, ctx: Ctx<'_>) -> Result<(), String> {
     let (kind, why) = match c.mode {
         Mode::Report if p.copy.is_empty() => return Ok(()),
         Mode::Report => ("report card", COPY_REFUSED.to_owned()),
-        Mode::Full | Mode::Light | Mode::Review if p.forge.hosted() => {
-            ("full card", format!("it is on {}, and only a project with a local forge can yet", p.forge.label()))
-        }
         Mode::Full | Mode::Light | Mode::Review if !p.copy.is_empty() => ("full card", COPY_REFUSED.to_owned()),
         Mode::Full | Mode::Light | Mode::Review => {
             match runs::unfit(p).or_else(|| ctx.checkout_refused.map(str::to_owned)) {
@@ -334,6 +332,9 @@ pub(super) fn unrun(p: &mut Poster<'_>, c: &Container, words: &str) {
 /// Whether the work went with the builder's container: the seat's own ask says so, and `resume` starts from the last
 /// commit taken, with the runs that were lost.
 pub(crate) fn lost(p: &mut Poster<'_>, card: &mut Card, w: &Purpose) -> bool {
+    if verify::does(card, w) {
+        return false;
+    }
     let key = builder(&card.id);
     let gone = |c: &Container| c.agent == key && c.run == card.run && c.phase == Phase::Gone;
     // Its loss may be this decision's own news.

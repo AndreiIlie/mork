@@ -342,7 +342,14 @@ fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx
 pub(crate) fn clone_goes(p: &mut Poster<'_>, id: &CardId, run: u32, keep: bool) {
     if keep && !p.card(id).is_some_and(|c| crate::container::clones::owns(&c)) {
         p.intent(Intent::StartJob {
-            purpose: Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: None, writer: None },
+            purpose: Purpose::Bundle {
+                card: id.clone(),
+                base_in: None,
+                recover: None,
+                refresh: None,
+                writer: None,
+                pushed: false,
+            },
         });
     } else {
         p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });

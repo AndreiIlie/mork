@@ -80,7 +80,7 @@ struct Kept {
     fed: File,
     // None for Mork's own work, which is given no input.
     feed: Option<Feed<File>>,
-    // A standalone review's verification container streams its full install or suite log out.
+    // A verification container streams its full install or suite log out.
     verify: bool,
     // Its output is more than any result of that work: the rest isn't kept, and it is ended.
     over: bool,

@@ -33,6 +33,9 @@ Add the note, then raise a blocker through the orchestrator so the operator can 
 Its pull request gets one comment, “No findings.”, and no review of its own: the poller knows each head of it that passed, even before the pull request's number is recorded.
 Any other head of it, one pushed by hand or published by an older build, gets its pull request's review, its findings and failed run going to its builder alone.
 A conflict on master's tip goes to its builder as a join.
+A head pushed by hand raises an alarm that stops the card.
+Once the operator acknowledges it, the builder's head is merged into that head and verified like any other, and only a pass is published; acknowledging approves nothing.
+When the two conflict, the builder gets "Merge the PR's head" with that commit in its clone.
 When the base advances while a published PR waits for approval or manual merge, a conflicting base tip sends `Join the base` to its builder automatically (closing its `approve-pr` ask), while a non-conflicting base update leaves the waiting PR untouched.
 The card then waits for his merge or approval out of the merge queue, for days if need be, its stage still `merging`, with a message linking the pull request.
 Its turns run meanwhile.

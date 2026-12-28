@@ -247,18 +247,18 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
     hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
 }
 
-/// The same run in a clone made anew, the old one released: what a held run left there can't stop the next. A container
-/// review's is in a new container, whose clone needs no candidate made again on the host.
+/// The same run in a clone made anew, the old one released: what a held run left there can't stop the next. A verification
+/// container's is in a new one, whose clone needs no candidate made again on the host.
 pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
     let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
     let Some(Landing::Test(k)) = &mut c.landing else { return None };
     release(p, card, *clone);
     k.clone = p.now.max(clone.saturating_add(1));
-    let clone = k.clone;
+    let (clone, apart) = (k.clone, k.apart);
     if crate::container::verify::serves(c) {
         crate::container::verify::given_up(p, c);
         let (card, commit, on, test) = (card.clone(), commit.clone(), on.clone(), test.clone());
-        return Some(Purpose::TrainRun { card, commit, on, clone, checks: *checks, test, cargo_target: None });
+        return Some(Purpose::TrainRun { card, commit, on, clone, checks: *checks, test, cargo_target: None, apart });
     }
     // The run's base is pinned even if the queue has since moved to an equivalent tree.
     Some(Purpose::Candidate {

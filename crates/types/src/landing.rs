@@ -116,11 +116,14 @@ pub struct Candidate {
     /// waiting on an open review round (fac-998).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub install_failed: bool,
-    /// A container review candidate's verification image ID: the project's image when made, updated to the latest
+    /// The image ID of a candidate verified in a container of its own: the project's image when made, updated to the latest
     /// run's image once one runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     /// Post-suite checks recheck of a standalone container review: passing checks skip asking another round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recheck: bool,
+    /// Its runs are made in a verification container: a full container card's commit that its builder's clone never had.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
 }

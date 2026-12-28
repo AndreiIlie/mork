@@ -114,18 +114,26 @@ pub(crate) enum Base {
     Refused,
 }
 
-/// Decides on `tip` for a card with a sandbox; none for any other, whose clone imports it.
-pub(crate) fn base(p: &mut Poster<'_>, card: &Card, tip: &Sha) -> Option<Base> {
+/// Decides on `tip`, the base's or with `pushed` the PR's head, for a card with a sandbox; none for any other, whose
+/// clone imports it.
+pub(crate) fn base(p: &mut Poster<'_>, card: &Card, tip: &Sha, pushed: bool) -> Option<Base> {
     current(p, &card.id)?;
     if card.base_tip.as_ref() == Some(tip) {
         return Some(Base::Held);
     }
+    let refused = format!(
+        "{} conflicts with its PR's head {}, and the pilot brings no commit into a sandbox: settle the PR's branch on the \
+         forge, or close the card",
+        card.id,
+        tip.short()
+    );
     let text = format!(
         "the base moved to {} after {}'s sandbox was made, and the pilot brings no newer base into a sandbox: close the \
          card and start it again, and its new run goes on from the last captured commit with the new base beside it",
         tip.short(),
         card.id
     );
+    let text = if pushed { refused } else { text };
     asks::raise(p, Raise::new(card.id.as_str(), AskKind::Error, Color::Red, text));
     Some(Base::Refused)
 }

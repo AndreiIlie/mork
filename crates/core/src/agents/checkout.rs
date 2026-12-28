@@ -77,6 +77,7 @@ pub(crate) fn settled(p: &mut Poster<'_>, job: &Job) {
             recover: None,
             refresh: None,
             writer: Some(job.id.clone()),
+            pushed: false,
         },
     });
 }

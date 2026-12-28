@@ -238,12 +238,12 @@ A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
 Report cards, look-backs, full cards with the reviews of their branches, and standalone branch or PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews).
-A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container.
+A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container, but for a commit that Mork makes on its PR's head, as "A hosted full card's own candidates" below says.
 Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
 On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, candidates and landings, plus forge reads, thread reads and posting for a PR review.
 A report card's `start` is refused with nothing made in a project that lists `copy` files, and creates no host working clone, host `install` or host preview port.
-A full card's `start` is refused with nothing made in a project on a hosted forge, in one that lists `copy` files, and for a visual card or one whose last run was visual.
+A full card's `start` is refused with nothing made in a project that lists `copy` files, and for a visual card or one whose last run was visual.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
@@ -408,13 +408,21 @@ A container made before plain checks were added runs an older `mork` binary that
 `resume` tries again: they are never skipped and never run on the host.
 A failed suite's whole log is copied to `.git/mork/suite-logs/` in the builder's clone, and the window shows no live counts for it.
 
-Mork never merges a newer base into such a card: its builder gets a join, and the new commit is checked and tested from the start.
+Mork never merges a newer base into such a card before it is published: its builder gets a join, and the new commit is checked and tested from the start.
 A container lost during a run raises its seat's red ask alone.
 `resume` makes the container, the clone and the install again, and then runs again what was lost.
 A run cut short otherwise, as when the machine goes down, isn't tried again by itself: a red ask says why, and `resume` runs it again.
 
 These runs catch mistakes, not malice: a builder can change a tool or fake a result in its own container.
 A process that a suite leaves in a process group of its own goes on after it.
+
+**A hosted full card's own candidates.**
+On Bitbucket and GitHub a full card is published, waits and merges as one on the host does.
+Mork makes two kinds of commit itself, which its builder's clone never had: the approved head merged with a base that moved, and the PR's pushed head merged with a builder's head that lacks it, as after somebody else's push that the operator acknowledged.
+Each is checked and tested in a verification container `<card>/verify` made for it alone, by the rules of "A standalone review's verification" below: no seat, login or forge token, a clone at that commit with `origin/<base>` beside it, and the same red asks and `resume`.
+The builder's container has no part in it, and its turns go on meanwhile.
+When the approved head passes there, nothing is pushed and the approval stands; when the pushed head's merge passes, with its review round, it is published to the same PR and waits for the operator as any new head does.
+A failure goes back to the builder.
 
 **A standalone review's verification.**
 Its candidate, the branch or PR with its destination merged in, is made on the host by Git alone, as every candidate is.

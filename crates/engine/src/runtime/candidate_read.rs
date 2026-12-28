@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mork_core::container::verify;
 use mork_core::decide::JobEnd;
+use mork_core::queue::order::candidate;
 use mork_types::review::DiffSize;
 use mork_types::state::Job;
 use mork_types::work::{Made, Purpose};
@@ -82,16 +84,17 @@ impl Worktree {
             super::work_end::copy_in(&Path::new(&p.repo).join(f), &dir, f)
                 .map_err(|e| format!("the copy file {f}: {e}"))?;
         }
-        m.image = self.image()?;
+        m.image = self.image(&m)?;
         m.cargo = dir.join("Cargo.toml").symlink_metadata().is_ok_and(|m| m.is_file() || m.is_symlink());
         Ok(finished(serde_json::to_value(m).map_err(|e| e.to_string())?))
     }
 
-    // The image that a container review's candidate would run the project's commands in, if it has any to run.
-    fn image(&self) -> Result<Option<String>, String> {
+    // The image that a verification container would run the candidate's commands in, if it has any to run.
+    fn image(&self, m: &Made) -> Result<Option<String>, String> {
         let p = &self.project;
         let runs = p.active_checks().is_some() || !p.test.trim().is_empty();
-        if !runs || !mork_core::container::verify::serves(&self.card) {
+        let apart = candidate(&self.card).is_some_and(|k| verify::takes(&self.card, k, m));
+        if !runs || !(apart || verify::serves(&self.card)) {
             return Ok(None);
         }
         let set = p.container.as_ref().ok_or("mork.toml no longer has the project's container section")?;

@@ -48,7 +48,7 @@ pub struct Container {
     /// The review round a review seat's clone was made for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<u32>,
-    /// The tag of the candidate that it verifies, for a standalone review: no seat is behind such a container.
+    /// The tag of the candidate that it verifies, a standalone review's or a full card's: no seat is behind such a container.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<i64>,
 }

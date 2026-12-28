@@ -141,14 +141,15 @@ impl Worktree {
             Purpose::TrainRun { commit, checks, .. } => (commit, *checks && j["install"].is_null()),
             _ => return Err("not a run in a container".into()),
         };
+        let own = verify::does(&self.card, purpose);
         let mut run = run_result(head, j, None)?;
-        run.checks = checks.then(|| self.checks_in_container(&run, command, j, io, by)).transpose()?;
+        run.checks = checks.then(|| self.checks_in_container(&run, (command, own), j, io, by)).transpose()?;
         if let (Purpose::Check { .. }, Some(checks)) = (purpose, &run.checks) {
             return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
         }
         run.image = Some(by.image.clone());
         // A verification container's clone goes with it: the log is in the job's folder alone.
-        let kept = !verify::serves(&self.card);
+        let kept = !own;
         if tell_failure(&mut run, io) && kept {
             run.logs = BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))]);
         }
@@ -161,16 +162,15 @@ impl Worktree {
     fn checks_in_container(
         &self,
         run: &FinalRun,
-        command: &str,
+        (command, own): (&str, bool),
         j: &Value,
         io: &Path,
         by: &Judge,
     ) -> Result<CheckRun, String> {
         let made = by.checks.clone().map(|b| ChecksBy { image: Some(by.image.clone()), ..b });
         let folder_commit = contained::supplied(&by.image, command);
-        // A review's candidate is weighed by the whole run, as on the host.
-        let judged = !verify::serves(&self.card);
-        let void = contained::void(&run.before, &run.after, &run.head).filter(|_| judged);
+        // In a clone of its own it is weighed by the whole run, as on the host.
+        let void = contained::void(&run.before, &run.after, &run.head).filter(|_| !own);
         if let Some(plain) = made.clone().filter(|b| b.plain) {
             return Ok(CheckRun { folder_commit, void, ..plain_run(&run.head, j, plain, &by.secrets) });
         }

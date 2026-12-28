@@ -124,7 +124,10 @@ fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
         return String::new();
     }
     let whose = match (builds, p.install.is_some()) {
-        (true, has_install) => own_runs(has_install, checks.is_some(), test.is_some()),
+        (true, has_install) => {
+            let apart = if p.forge.hosted() && (checks.is_some() || test.is_some()) { RUNS_APART } else { "" };
+            own_runs(has_install, checks.is_some(), test.is_some()) + apart
+        }
         (false, true) => NO_INSTALL.to_owned(),
         (false, false) => String::new(),
     };
@@ -159,6 +162,9 @@ fn own_runs(install: bool, checks: bool, test: bool) -> String {
         parts.join(", and ")
     )
 }
+
+const RUNS_APART: &str = "A commit that Mork makes itself on your PR's head, once the base moved after an approval or somebody \
+else pushed there, is checked and tested in a container of its own that no seat has. Its failure comes to you.\n";
 
 const NO_INSTALL: &str = "Mork installed nothing in your clone: run the install yourself if your work needs it.\n";
 

@@ -42,8 +42,14 @@ pub fn next(p: &mut Poster<'_>, id: &CardId) {
     if c.paused || !c.stage.is_live() || !prepared(&c) || cloning(p, id) || super::joins::importing(p, id) {
         return;
     }
-    let purpose =
-        Purpose::Bundle { card: id.clone(), base_in: None, recover: None, refresh: Some(r.tip), writer: None };
+    let purpose = Purpose::Bundle {
+        card: id.clone(),
+        base_in: None,
+        recover: None,
+        refresh: Some(r.tip),
+        writer: None,
+        pushed: false,
+    };
     p.intent(Intent::StartJob { purpose });
 }
 

@@ -82,7 +82,14 @@ fn move_on(tx: &Transaction<'_>) -> super::Result<usize> {
     let mut stmt = tx.prepare(sql)?;
     let cards = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for id in &cards {
-        let w = Purpose::Bundle { card: CardId::new(id), base_in: None, recover: None, refresh: None, writer: None };
+        let w = Purpose::Bundle {
+            card: CardId::new(id),
+            base_in: None,
+            recover: None,
+            refresh: None,
+            writer: None,
+            pushed: false,
+        };
         super::write_change(tx, &Change::PutOwedWork(w))?;
     }
     Ok(cards.len())

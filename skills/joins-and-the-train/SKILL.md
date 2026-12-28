@@ -29,7 +29,9 @@ Untracked files left by a plain checks command on a host candidate are removed b
 **A full card whose seats run in containers** is checked and tested in its builder's container and clone instead, on the commit Mork took there, with the builder's turns held meanwhile.
 A commit that moved, or a path that isn't clean, new files included, voids the run and comes back to the builder with the paths named: stop the script that wrote there, and commit, remove or ignore what it left.
 Its review's seats run in containers too, each with a clone of its own at that commit, and a finding goes from one to another, and to the builder, as a folder.
-A moved base is never merged into it by the engine, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
+A moved base is never merged into it by the engine before it is published, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
+On a repository with pull requests the engine does make two commits itself: the approved head merged with a moved base, and the pull request's pushed head merged with a builder's head that lacks it.
+Those are checked and tested in a verification container instead, as a standalone review's are, and a failure comes back to the builder.
 
 **A standalone branch or PR review whose seats run in containers** has its candidate checked and tested in a verification container instead: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
 Its results name the commit, the image and the command, and a remembered suite pass counts only for the same tree, command and image.
@@ -55,9 +57,15 @@ To check a join, compare per file `git diff -U0 <old base> <old head>` with `git
 With several merge bases `A...B` picks one and the base's changes look new: diff named commits, `<previously reviewed head> <candidate>`, the head found from the merge's real parents.
 The base's tip is in the clone as `origin/<base>` once the engine imported it, and as the local `<base>` beside it, which each import moves with it, so `git log <base>..HEAD` and `git diff <base>...HEAD` read what the gate reads (a review round's clone has neither, nor a local `<base>` beside a branch named so; a later round's clone holds the round before it under `refs/rounds/`, as step 8 of the `reviewing-a-topic` skill says); a join request that names a tip the clone doesn't have is the engine's gap: send your project's orchestrator a request.
 
+**"Merge the PR's head"** reaches the card's builder when its head conflicts with the commit pushed last to its pull request, as after an outside push that the operator acknowledged, whether or not the head holds the base.
+The engine has brought that very commit into the clone as `pr/<its first characters>`, and `origin/<base>` stays the base's tip.
+Use `git merge <the commit named>`, resolve the conflicts, commit, run the checks and the tests of what the merge touched, and end `built`.
+Never rewrite or leave out the outside commits: a push is never forced, so a head without them conflicts again.
+The new head passes its checks, its review round and any suite before it is published, and waits for the operator again.
+
 **What comes back.**
 Failed checks, a failed suite with no failed review round and a failed round without findings return directly to the builder for an immediate fix.
-A candidate conflict returns as a join.
+A candidate's conflict with the base returns as a join, and one with the pull request's head as "Merge the PR's head".
 The engine resolves none.
 The same goes for a failure or a conflict at the queue's front.
 Fixed and through its gates again, the card is verified again and enters the queue at its back.

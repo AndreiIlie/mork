@@ -381,6 +381,9 @@ pub struct Join {
     /// Its request waits for its tip to reach the clone as origin/<base>, and a stopped card's
     /// for its `resume` (4.12.4, fac-97).
     pub waiting: bool,
+    /// `tip` is the PR's head, which conflicts with the card's, and `base` the card's branch on the forge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pushed: bool,
 }
 
 /// The foreman's request after a train failure, posted once `tip`, the commit its candidate was

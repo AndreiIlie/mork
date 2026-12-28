@@ -214,12 +214,12 @@ fn finished(
             crate::sandbox::work::ready(p, card, ctx);
         }
         Purpose::Install { cloned: None, .. } => crate::lifecycle::start::made(p, card, ctx),
-        Purpose::Bundle { base_in, .. } => match serde_json::from_value::<CloneStatus>(v.clone()) {
+        Purpose::Bundle { base_in, pushed, .. } => match serde_json::from_value::<CloneStatus>(v.clone()) {
             Ok(s) => {
                 if v["started"] == true {
                     crate::sandbox::work::restarted(p, &card.id);
                 }
-                let (id, card) = (card.id.clone(), bundled(p, card, base_in.as_ref()));
+                let (id, card) = (card.id.clone(), bundled(p, card, base_in.as_ref().filter(|_| !pushed)));
                 crate::lifecycle::gates::bundle_ended(p, card, job, s, ctx);
                 crate::queue::joins::bundle_ran(p, &id, base_in.as_ref());
             }
@@ -409,7 +409,7 @@ const BAD_OBJECT: &str = "bad object";
 // A bundle that failed on an object its clone lacks runs again once, the card's fork point
 // brought in first; the run again carries it, so its own failure is the red ask (fac-12).
 fn recovery(c: &Card, purpose: &Purpose, words: &str) -> Option<Purpose> {
-    let Purpose::Bundle { card, base_in, recover: None, refresh, writer } = purpose else { return None };
+    let Purpose::Bundle { card, base_in, recover: None, refresh, writer, pushed } = purpose else { return None };
     let fork = c.fork.clone().or_else(|| c.base_tip.clone()).filter(|_| words.contains(BAD_OBJECT))?;
     Some(Purpose::Bundle {
         card: card.clone(),
@@ -417,6 +417,7 @@ fn recovery(c: &Card, purpose: &Purpose, words: &str) -> Option<Purpose> {
         recover: Some(fork),
         refresh: refresh.clone(),
         writer: writer.clone(),
+        pushed: *pushed,
     })
 }
 
@@ -427,7 +428,9 @@ fn bundled(p: &mut Poster<'_>, mut card: Card, base_in: Option<&mork_types::Sha>
         card.base_tip = Some(tip.clone());
         p.put_card(card.clone());
     }
-    answered(p, &Purpose::Bundle { card: card.id.clone(), base_in: None, recover: None, refresh: None, writer: None });
+    let id = card.id.clone();
+    let work = Purpose::Bundle { card: id, base_in: None, recover: None, refresh: None, writer: None, pushed: false };
+    answered(p, &work);
     card
 }
 

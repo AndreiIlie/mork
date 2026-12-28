@@ -139,7 +139,7 @@ pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> 
         args.extend(not.iter().map(String::as_str));
         git(dir, &args)?;
     }
-    write(io, "made.json", &json!({"conflicts": [], "commit": made, "tree": tree}))
+    write(io, "made.json", &json!({"conflicts": [], "onto_pushed": last.is_some(), "commit": made, "tree": tree}))
 }
 
 fn checkout(dir: &Path) -> Result<Value, WorkError> {

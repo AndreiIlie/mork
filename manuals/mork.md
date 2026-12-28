@@ -189,6 +189,7 @@ A fix stays inside the approved plan: one that needs a mechanism, a state or a r
 The `joins-and-the-train` skill's "A failed round with findings" has the whole procedure.
 Before checking a submitted head, the engine requires it to hold the newest base tip it has seen; otherwise it imports the tip and asks the builder for its merge in (a join).
 A join is also asked when the base moves on the card's files or a merge conflicts.
+When the card's head conflicts with what its PR's branch is at, the engine imports that commit and asks the builder to merge it instead.
 
 **Carried cards.**
 A full run may carry other board cards of its project, named after its own in its `start`: one specification, plan, room, clone, branch, review and merge covers them all, and decisions stay on the run's card.
