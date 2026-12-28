@@ -518,8 +518,38 @@ Only the build sandbox shows these, without Docker or with a stand-in that refus
 Of all 89 `demo` PR review jobs, the host ran only the Git jobs that made the candidates; no container, network, Mini-Mork, image or container folder was left, and `clones/pr-legacy-1` kept only its retained host proof files `.git/mork/proofs/round-1/1-check.sh` and `wanted`.
 Standalone probes on the same host also passed: at `9e0d167b`, a completed host `review.merge` reloaded with containers and reopened contained when its destination branch moved (5 checks); at `2d3e7d54`, a 65 MiB failed verification suite log kept both markers and all 68,157,468 bytes after container removal, two host runs at the same head ran failing checks twice while keeping one review, and a PR review with an open finding whose suite exited 127 ran both checks and suite on a replacement image after `resume` before simulated approval and merge (5 checks).
 
-Not shown in that run: a real forge (GitHub or Bitbucket), Bitbucket's PR endpoints, `stop` during a verification run, and slot contention between verification containers.
-The script had one more check then, that a full card of Mork's own project is refused; such a card may start since, and the script hasn't run again without that check.
+Not shown in that run: a real forge (GitHub or Bitbucket), Bitbucket's PR endpoints (a simulated Bitbucket answers them in [the hosted full cards' run](#hosted-full-cards)), `stop` during a verification run, and slot contention between verification containers.
+
+At `f91f4e62` it passed again on 2026-12-28, 59 checks with no failures or skips, reloads to both other builds included.
+The two checks fewer are its refusals of a full card of Mork's own project and of one on a hosted forge: both may start since.
+
+### Hosted full cards
+
+**On a disposable host** of the same kind, taken offline, [their run](#the-hosted-full-cards-run) passed all 50 checks twice in a row on 2026-12-28 at `f91f4e62`, with no failures or skips, in 91 and 88 seconds, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+The binary was the first build of the PR review's block, made in a Cargo target folder that no other commit had used.
+In each run all 48 turns of the cards in containers ran there, and for those cards the host ran only the Git jobs that make candidates.
+Each of the 8 commits that Mork pushed was pushed once, after its review had passed.
+No container, network, volume, Mini-Mork or clone was left.
+
+On the same commit and host the builder's run passed its 64 checks and the branch review's run its 45, both with unpatched release builds, and the PR review's run its 59.
+
+The same script ran once with a build of `d1ad8e91`, from before these cards could start, and stopped where it was expected to.
+The host card's PR had got a conflicting push from outside while the card's head held the base: once the alarm was acknowledged, nobody was asked for anything and the card stayed at `build`.
+1 check passed and 2 failed there.
+Later builds ask the builder to merge the PR's head, on the host and in containers alike.
+
+Two runs before those at `f91f4e62` finished every scene with one check failed each, both by the script's own fault:
+
+- At `067f0e94`, 47 checks passed.
+  The script counted the host card's suites with those of the commit it asked about.
+  That run also showed a fault of Mork's that no check looked for: after a suite failed in a verification container, the builder was given the log's path on the host, which its container doesn't have.
+  Mork now puts that log in the card's `work/` folder, whose copy the builder's next turn gets, and the script reads it there.
+- At `66bf5114`, 49 checks passed.
+  The script looked for a new verification container before Mork had cleared the record of the lost one.
+  It now waits for that first.
+
+Not shown: a real forge or a real CLI, Bitbucket's lists of more than one page, and a merge that Bitbucket accepts (202) and finishes later.
+The simulated forges answer as Mork's code expects of the real ones, so a wrong expectation there wouldn't show.
 
 ### The look-backs
 
@@ -531,7 +561,6 @@ The first run, at `306c0afe`, passed 27 checks and stopped in the scheduled Puls
 The script now names the question in its answer.
 
 The run with stand-ins passed its 154 checks at `306c0afe` too, with `DEMO_RESTART_DOCKER=1` and all 78 turns of its first card in containers.
-The PR review's run hasn't run since its refusal of a look-back changed to the one for `copy` files.
 
 ### Mork's builds of itself
 
@@ -1025,4 +1054,4 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
 - A look-back by a real CLI, and an automatic pass held back or started by Vibe's spare: [the look-backs' run](#the-look-backs-run) has stand-ins and made-up quota stances alone.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
-- A real CLI that builds or reviews in its container's clone: the builder's run has stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.
+- A real CLI that builds or reviews in its container's clone: the builder's and the hosted full cards' runs have stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.
