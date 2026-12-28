@@ -547,9 +547,12 @@ def moved_base(full, pr, head):
     again(config[:begin] + config[begin:].replace(SECTION, "", 1))
     ok, said = ctl("resume", full.id)
     second = wait("another red ask", lambda: [a for a in stuck() if a not in first], losing=True)
-    boxes = [c["name"] for c in entities("container") if c["agent"] == full.verify and c["phase"] != "gone"]
-    check("with the project's section gone, `resume` is held again and no command runs on the host",
-          ok and not boxes and on_the_host_only_git(), (said, second, host_jobs()[jobs:]))
+    # The lost container's record goes a little after the card is held again: only another one would be the retry's.
+    cleared = gone(box)
+    boxes = [c["name"] for c in entities("container") if c["agent"] == full.verify]
+    ran = host_jobs()[jobs:]
+    check("with the project's section gone, `resume` is held again, no container is made and nothing runs on the host",
+          ok and cleared and not boxes and not ran and on_the_host_only_git(), (said, second, cleared, boxes, ran))
     again(config)
     ok, said = ctl("resume", full.id)
     wait("the ask to close", lambda: not stuck(), losing=True)
