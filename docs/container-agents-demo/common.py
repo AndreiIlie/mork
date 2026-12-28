@@ -182,15 +182,15 @@ def processes(kind):
     return found
 
 
-def start():
+def start(losing=False):
     global main
     log = open(f"{ROOT}/mork.log", "a")
     main = subprocess.Popen([BIN, "--no-browser"], env=environment(), cwd=ROOT, stdout=log, stderr=log)
-    ready()
+    ready(losing)
 
 
-def ready():
-    wait("Mork to answer", lambda: ctl("status")[0])
+def ready(losing=False):
+    wait("Mork to answer", lambda: ctl("status")[0], losing=losing)
 
 
 def reload(target):
