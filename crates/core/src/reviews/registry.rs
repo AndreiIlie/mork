@@ -93,12 +93,21 @@ pub fn handed(state: &State, a: &Agent) -> Option<Handed> {
     if !clones::owns(card) || a.key != clones::builder(&card.id) {
         return None;
     }
-    let rc = state.cards.get(&super::gate::id_of(card)).filter(|rc| rounds::reviews(rc))?;
-    let review = rc.review.as_deref()?;
-    // With none open its list is empty, and what it was given before goes. The host keeps no folder of a review that ended.
-    let open = review.registry.given.iter().filter(|g| rc.stage.is_live() && !settled(review, g.n));
-    let folders = open.map(|g| HandedFolder { n: g.n, hash: g.hash.clone(), own: false }).collect();
+    let of = |rc: &&Card| rounds::reviews(rc) && super::gate::reviewed_card_id(state, rc) == Some(&card.id);
+    let mut all = state.cards.values().filter(of).map(|rc| (rc, given(rc))).collect::<Vec<_>>();
+    // The one whose request came last has given some. With none open the list is empty, and what it was given before goes.
+    let at = all.iter().position(|(_, folders)| !folders.is_empty()).unwrap_or(0);
+    let (rc, folders) = (at < all.len()).then(|| all.swap_remove(at))?;
     Some(Handed { review: rc.id.clone(), clone, writes: false, folders, numbered: Vec::new() })
+}
+
+// The folders its builder was given that are still open. The host keeps those of a standalone review that ended, no other's.
+fn given(rc: &Card) -> Vec<HandedFolder> {
+    let Some(r) = rc.review.as_deref().filter(|_| rc.stage.is_live() || super::gate::entry(rc)) else {
+        return Vec::new();
+    };
+    let open = r.registry.given.iter().filter(|g| !settled(r, g.n));
+    open.map(|g| HandedFolder { n: g.n, hash: g.hash.clone(), own: false }).collect()
 }
 
 // The foreman has every finding, a reviewer its own alone.
@@ -202,10 +211,21 @@ fn open_accepted_of(r: &Review) -> Vec<Given> {
     open.filter_map(|e| e.accepted.clone().map(|hash| Given { n: e.n, hash })).collect()
 }
 
-/// The reviewed card's builder is asked for fixes: from its next turn on, it has every accepted finding still open.
-pub(super) fn give(p: &mut Poster<'_>, review: &CardId) {
+/// The reviewed card's builder is asked for fixes: from its next turn on, it has every accepted finding still open. Each
+/// review numbers its own, so they take the place of those that another review of the card gave it.
+pub(crate) fn give(p: &mut Poster<'_>, review: &CardId) {
     let Some(mut rc) = p.card(review).filter(rounds::reviews) else { return };
+    let of = super::gate::reviewed_card_id(p.state, &rc).cloned();
     let Some(r) = rc.review.as_deref_mut() else { return };
     r.registry.given = open_accepted_of(r);
+    let replaces = of.filter(|_| !r.registry.given.is_empty());
     p.put_card(rc);
+    let Some(of) = replaces else { return };
+    let theirs = |c: &&Card| c.id != *review && super::gate::reviewed_card_id(p.state, c) == Some(&of);
+    let others: Vec<CardId> = p.state.cards.values().filter(theirs).map(|c| c.id.clone()).collect();
+    for mut other in others.iter().filter_map(|id| p.card(id)).collect::<Vec<_>>() {
+        let Some(r) = other.review.as_deref_mut().filter(|r| !r.registry.given.is_empty()) else { continue };
+        r.registry.given.clear();
+        p.put_card(other);
+    }
 }

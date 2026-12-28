@@ -13,9 +13,9 @@ import common
 import forges
 from builder import CHECKS, FOUND, HAND, MARK, PLANTED, SCRIPT, finding, ours, results, work
 from common import (
-    BIN, HOME, IMAGE, ROOT, SEATS, TOOLS, board, check, container, ctl, did, docker, entities, git, idle, inside,
-    kill_main, line, log, messages, play, processes, rows, run_inside, scene, sign_in, start, stuck, tell, turns, wait,
-    within, write,
+    BIN, HOME, IMAGE, ROOT, SEATS, TOOLS, board, check, container, ctl, did, docker, entities, git, held_with, idle,
+    inside, kill_main, line, log, messages, play, processes, resume, rows, run_inside, scene, sign_in, start, stuck,
+    tell, turns, wait, within, write,
 )
 from forges import APPROVER, BITBUCKET_TOKEN, BOT, MERGE_TOKEN, OWNER, RECEIVED, TOKEN, FakeBitbucket, FakeGitHub
 from review import candidate, gone, let, under_way
@@ -192,6 +192,18 @@ class Full:
         before = self.head
         self.seat_takes(self.builder, step, "built", run, review=2.0)
         return wait(f"{self.id}'s commit of {step} to be taken", lambda: self.head != before and self.head)
+
+    def replaced(self, step):
+        """Docker loses the builder's container, and `resume` makes another, where it takes that step."""
+        idle(self.builder)
+        old = container(self.builder)
+        docker("rm", "-f", old["id"])
+        tell(self.builder, step, outcome="working")
+        held_with(self.builder, self.head)
+        resume(self.builder)
+        wait("a new clone", lambda: container(self.builder)["name"] != old["name"]
+             and container(self.builder).get("stands"))
+        did(self.builder, step)
 
     def starts(self):
         """From its start to the request to build."""
@@ -390,6 +402,11 @@ def conflicting(full, name, base, scene_words):
     check(f"{scene_words}: that commit is in its clone under its own name, and the base's names stay where they were",
           full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base
           and len(forge.pushed(full.branch)) == pushes, full.there("for-each-ref", "refs/remotes"))
+    if full.contained:
+        full.replaced("once-more")
+        check(f"{scene_words}: Docker loses that container, and the next one's clone has both under the same names",
+              full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base,
+              full.there("for-each-ref", "refs/remotes"))
     merged = full.builds("merge-theirs", f"! git merge -q {commit}", f"echo both > {name}.txt", f"git add {name}.txt",
                          "git commit -q --no-edit")
     full.passes(merged)
@@ -567,6 +584,29 @@ def moved_base(full, pr, head):
     check("no container of the card or its review is left", full.leaves_nothing() and gone(new), entities("container"))
 
 
+def reviewed_too(full, pr, commit):
+    """The outside push has the PR reviewed by itself. That review fails its suite and has a finding."""
+    review = f"pr-{full.forge.project}-{pr}"
+    foreman, before = f"{review}/foreman", full.log_named()
+    at, box = candidate(review)
+    let("checks", "test", of=review)
+    rounds = lambda: next(c for c in entities("card") if c["id"] == review)["review"]["rounds"]
+    wait(f"{review}'s round", lambda: rounds() and rounds()[-1].get("asked"))
+    full.seat_takes(foreman, "fail", "review-fail", finding(
+        "two", "needs.txt", "needs.txt has nothing beside it", "Run its index.sh from the root: it exits 1.",
+        index_sh="#!/bin/sh\ntest -e gives.txt\n"), accepted=["new/two"], fix_difficulty="backend=2.0")
+    told = wait("the PR's findings", lambda: full.asked(f"PR {pr}'s findings"))
+    idle(full.builder)
+    check("the PR's own review of that commit fails too: its suite and its finding go to the builder",
+          at == commit and len(told) == 1 and "The suite failed" in told[0]["text"]
+          and "needs.txt has nothing beside it" in told[0]["text"] and gone(box), told[0]["text"])
+    named = full.log_named()
+    text = run_inside(full.builder, "cat", f"{full.clone}/{FOUND}/existing/1/finding.md").stdout
+    check("that suite's whole log and that finding's folder are in the builder's own container",
+          named != before and WHY in run_inside(full.builder, "cat", named).stdout
+          and "needs.txt has nothing beside it" in text, (named, text))
+
+
 def outside_pushes(forge):
     scene("5. Bitbucket: somebody else pushes to the PR, first what merges, then what conflicts")
     full = Full("demo-2", forge)
@@ -587,6 +627,10 @@ def outside_pushes(forge):
     seen = {full.there("rev-parse", ref, seat=full.verify) for ref in ("HEAD^1", "HEAD^2")}
     check("acknowledged, Mork's merge of both heads is checked in a verification container, and nothing is published",
           seen == {commit, head} and forge.pushed(full.branch) == [head] and forge.merges(pr) == 0, seen)
+    full.replaced("anew")
+    ran = inside(full.builder, "sh", "-c", 'cat "$HOME/runs"')[1].splitlines()
+    check("Docker loses the builder's container during that run: the next one gets the project's install, and the run"
+          " goes on", ran == [f"install {head}"] and container(full.verify)["name"] == box["name"], ran)
     let("checks", "test", of=full.id)
     full.passes(at)
     told = wait("the failed suite", lambda: full.told("The suite failed"))
@@ -596,7 +640,9 @@ def outside_pushes(forge):
           and forge.head(pr) == commit and gone(box), told[0]["text"])
     check("the whole log it is told of outlives that container and is in the builder's own",
           WHY in run_inside(full.builder, "cat", full.log_named()).stdout, full.log_named())
-    fixed = full.builds("give", f"grep -q '{WHY}' {full.log_named()}", "echo given > gives.txt",
+    reviewed_too(full, pr, commit)
+    proof = f"sh {FOUND}/existing/1/index.sh"
+    fixed = full.builds("give", f"grep -q '{WHY}' {full.log_named()}", f"! {proof}", "echo given > gives.txt", proof,
                         "git add gives.txt", "git commit -qm Give")
     at, box = candidate(full.id)
     let("checks", "test", of=full.id)

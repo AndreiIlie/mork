@@ -90,11 +90,12 @@ impl Engine {
             Purpose::SeatClone { card, round: Some(_), .. } => self.operator_resolved(card),
             _ => Vec::new(),
         };
-        let by = Judge { job: job.id.to_string(), image, secrets, checks: job.checks_by.clone(), resolved };
+        let verify = verify::does(&work.card, purpose) && matches!(purpose, Purpose::TrainRun { .. });
+        let logs = if verify { self.log_places(&work.card) } else { Vec::new() };
+        let by = Judge { job: job.id.to_string(), image, secrets, checks: job.checks_by.clone(), resolved, logs };
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
-        let verify = verify::does(&work.card, purpose) && matches!(purpose, Purpose::TrainRun { .. });
         let (job, purpose, out, io, tx) = (job.id.clone(), purpose.clone(), dir.out(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
@@ -334,8 +335,15 @@ impl Worktree {
         let start = from.add("start", at, into)?;
         let base_ref = format!("refs/remotes/origin/{}", self.project.base);
         let base = tip.map(|t| from.add("base", t, base_ref)).transpose()?;
+        // Its clone may replace a lost one that the PR's head was brought into, for a merge still asked of it.
+        let pushed = self.card.join.as_ref().filter(|j| j.pushed && branch.is_some());
+        let mut held = Beside::default();
+        if let Some(j) = pushed {
+            from.beside(&mut held, at, ("pushed", &j.tip), mork_core::queue::joins::pushed_ref(&j.tip))?;
+        }
         let (branch, local_base) = (branch.map(str::to_owned), self.own_local_base());
-        Ok(Fresh { start, branch, base, local_base, author: self.author.clone(), round: None })
+        let round = pushed.map(|_| held);
+        Ok(Fresh { start, branch, base, local_base, author: self.author.clone(), round })
     }
 
     // A review seat's clone for round `n` at `at`, with the round's base and the round before beside it.

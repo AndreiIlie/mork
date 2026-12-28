@@ -43,7 +43,8 @@ fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
     } else if c.mode == Mode::Report {
         report_words(&place)
     } else {
-        card_words(&place, builds)
+        let hosted = ctx.config.projects.get(&c.project).is_some_and(|p| p.forge.hosted());
+        card_words(&place, builds, hosted)
     };
     if a.role != Role::Reviewer {
         let own = if c.lookback.is_some() { "the look-back's inputs and " } else { "" };
@@ -71,11 +72,12 @@ fn report_words(place: &str) -> String {
     )
 }
 
-fn card_words(place: &str, builds: bool) -> String {
+fn card_words(place: &str, builds: bool, hosted: bool) -> String {
+    let pr = if builds && hosted { ", or a PR's head you are to merge as `pr/<short commit>`" } else { "" };
     let own = format!(
         "Your card's clone is your own, at `{place}`, and your turns start there. Its `.git/mork/handoff/` is there too. \
          No other seat sees it, and none of the host's own checkouts is here. It has no remote: Mork brings commits in \
-         as `origin/...`.\n"
+         as `origin/...`{pr}.\n"
     );
     let use_of = if builds {
         "Until your plan is approved, change nothing in it: Mork then opens the checkout only where it left it, with a \

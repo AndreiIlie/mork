@@ -242,6 +242,9 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
     let round = c.review.as_ref().and_then(|r| r.rounds.iter().rev().find(|x| !x.is_pending()));
     let failed = round.filter(|r| r.verdict == Some(Verdict::Failed));
     let proofs = failed.map(|r| crate::reviews::verdict::proofs(c, r)).unwrap_or_default();
+    if failed.is_some() {
+        crate::reviews::registry::give(p, &c.id);
+    }
     let moved = read(c, &ours, ctx);
     let closing = if failure.is_some() {
         format!(

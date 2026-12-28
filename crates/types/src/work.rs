@@ -275,7 +275,8 @@ pub struct Made {
     /// A PR's changes since its last reviewed source head, read in the mirror.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_changes: Option<crate::review::Contents>,
-    /// The ID of the project's image, for a container review whose candidate the project's commands may run on.
+    /// The ID of the project's image, for a candidate that a verification container may run the project's commands on: a
+    /// container review's, or a full card's that runs apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
 }

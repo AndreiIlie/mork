@@ -31,16 +31,16 @@ pub struct Fresh {
     pub local_base: Option<String>,
     /// The name and email address its commits are made under.
     pub author: (String, String),
-    /// What a review round's holds besides.
+    /// What it holds besides: a review round's, a candidate's, or the PR's head that its builder is to merge.
     pub round: Option<Beside>,
 }
 
-/// What the clone of a review round holds beside its commit.
+/// What a clone holds beside its commit.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Beside {
     /// The seat has a clone already, of an earlier round.
     pub again: bool,
-    /// The commits that the round's own doesn't hold.
+    /// The commits that its own doesn't hold.
     pub ins: Vec<BundleIn>,
     /// The refs at commits that it does hold.
     pub refs: Vec<(String, String)>,

@@ -12,7 +12,8 @@ pub struct Registry {
     /// In number order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<Entry>,
-    /// The builder's, as of its last request: each accepted finding that was open then.
+    /// The builder's, as of its last request: each accepted finding that was open then. None once another review of its
+    /// card gave it others.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub given: Vec<Given>,
 }

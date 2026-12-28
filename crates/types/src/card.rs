@@ -378,8 +378,8 @@ pub struct Join {
     pub base: String,
     pub tip: crate::ids::Sha,
     pub asked_of: Option<crate::ids::Sha>,
-    /// Its request waits for its tip to reach the clone as origin/<base>, and a stopped card's
-    /// for its `resume` (4.12.4, fac-97).
+    /// Its request waits for its tip to reach the clone, as origin/<base> or, `pushed`, as pr/<short commit>, and a
+    /// stopped card's for its `resume` (4.12.4, fac-97).
     pub waiting: bool,
     /// `tip` is the PR's head, which conflicts with the card's, and `base` the card's branch on the forge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

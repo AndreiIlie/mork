@@ -9,7 +9,6 @@ use mork_core::decide::JobEnd;
 use mork_core::lifecycle::gates::report_verdict;
 use mork_core::queue::failing;
 use mork_core::queue::suite_log;
-use mork_types::card::Mode;
 use mork_types::checks::{Checks, ChecksBy};
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
@@ -18,10 +17,10 @@ use mork_types::work::{CheckRun, Checkout, Failing, FinalRun, Purpose};
 use mork_types::{CardId, Sha};
 use serde_json::Value;
 
-use super::Engine;
 use super::work::{Plan, finished, json_of, plan};
 use super::work_end::read_report;
 use super::work_plan::Worktree;
+use super::{Engine, suite_logs};
 use crate::git::mirror;
 use crate::jobs::container_work::{ORDER, Order as Handed, REPORT, Work};
 use crate::jobs::runner::{CargoInputs, FinalChecks};
@@ -111,6 +110,8 @@ pub(super) struct Judge {
     pub checks: Option<ChecksBy>,
     /// The review's findings that the operator resolved.
     pub resolved: Vec<u64>,
+    /// Where a verification container's failed log is copied.
+    pub logs: Vec<suite_logs::Place>,
 }
 
 fn exit_of(v: &Value) -> Option<i32> {
@@ -149,12 +150,12 @@ impl Worktree {
             return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
         }
         run.image = Some(by.image.clone());
-        // A verification container's clone goes with it: a review's log stays in the job's folder, read on the host alone.
+        // A verification container's clone goes with it, so its log is copied to where each card told of it reads it.
         if tell_failure(&mut run, io) {
-            run.logs = match (own, self.card.mode) {
-                (false, _) => BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))]),
-                (true, Mode::Full) => self.log_beside(io, &by.job),
-                (true, _) => BTreeMap::new(),
+            run.logs = if own {
+                suite_logs::copies(&by.logs, io, &by.job)
+            } else {
+                BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))])
             };
         }
         if let Some(failed) = run.install.as_mut() {
@@ -288,7 +289,7 @@ impl Engine {
         let mut run = run_result(commit, &j, checks)?;
         // Its log's copies (fac-164).
         if tell_failure(&mut run, io) {
-            run.logs = self.suite_logs(&self.card(card)?, io, job.id.as_str());
+            run.logs = suite_logs::copies(&self.log_places(&self.card(card)?), io, job.id.as_str());
         }
         Ok(finished(serde_json::to_value(run).map_err(|e| e.to_string())?))
     }

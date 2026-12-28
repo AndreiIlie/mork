@@ -241,7 +241,7 @@ Report cards, look-backs, full cards with the reviews of their branches, and sta
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container, but for a commit that Mork makes on its PR's head, as "A hosted full card's own candidates" below says.
 Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
-On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, candidates and landings, plus forge reads, thread reads and posting for a PR review.
+On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, candidates, landings and pushes, plus the forge calls that open, update, read and merge a full card's PR, and forge reads, thread reads and posting for a PR review.
 A report card's `start` is refused with nothing made in a project that lists `copy` files, and creates no host working clone, host `install` or host preview port.
 A full card's `start` is refused with nothing made in a project that lists `copy` files, and for a visual card or one whose last run was visual.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
@@ -250,7 +250,7 @@ And it is refused while the Git config of the checkout at `repo` leaves a landed
 `preview`, `demo` and `visual` are refused for one that runs.
 A look-back runs as a report card does and is refused with nothing made for the same `copy` files: scheduled and automatic look-backs pass such a project over.
 Fork PRs stay excluded.
-No seat of a container card runs on the host instead, and nothing of a container card does but Git (and a PR review's forge calls), even if the section is removed while the card lives.
+No seat of a container card runs on the host instead, and nothing of a container card does but Git and forge calls, even if the section is removed while the card lives.
 In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
 A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
 Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
@@ -336,6 +336,7 @@ The builder in the card's room works on the card's branch.
 Every other seat's clone has a detached head at the last commit Mork took from the builder, or at the base before there is one, and what it writes there is scratch.
 Commits are made under the project's configured author.
 A newer base comes into the builder's clone as `origin/<base>`, and a newer commit of the builder's into the others' as `origin/<branch>`.
+The PR's pushed head that a hosted card's builder is asked to merge comes into its clone as `pr/<short commit>`, again when that clone is made anew.
 No file or branch of a seat's own is moved, and the seat's prompt names the newer commit.
 
 **A review's clones.**
@@ -362,6 +363,7 @@ Only its author changes it, under the same number: Mork puts the other seats' co
 The foreman's `review-fail` names those it accepts in `accepted`: `3` or `#3` for a number, `new/<name>` for a folder of its own in that same turn.
 It goes back for correction when one of them doesn't exist, is settled, was changed in the foreman's clone, or was raised or revised by its author after the foreman's turn began.
 The request to fix puts every accepted finding still open into the builder's clone, at the accepted version, and in the next round its author has that version too.
+Each review numbers its own: when both its branch's and its PR's review ask a builder for fixes, its clone has the folders of the one that asked last.
 Either runs its script from the clone's root, `sh .git/mork/findings/existing/<n>/index.sh`: Mork never does.
 One that the verdict doesn't name stays with its author and the foreman, and can be accepted later; a settled one leaves every clone.
 On the host each version is a folder in `findings/<review card>/` under Mork home, named by its content's hash, until the first daily clean-up after the review ended.
@@ -386,7 +388,7 @@ When one of them is missing, unreadable or past the limits, the seat's turn does
 Put a missing or unreadable file right and `resume` the seat; `close` a run whose inputs can't fit.
 
 **A full card's install, checks and suite.**
-Mork runs them in the builder's container and clone, never on the host, as its other work there.
+Mork runs them in the builder's container and clone, never on the host, as its other work there, but for the candidates that "A hosted full card's own candidates" below names.
 The project's `install` runs once the clone is made and before the builder's first turn, again in a container that replaces a lost one, and again before each suite.
 It may change only what the repository ignores: one that moves the commit, or leaves any other file changed or new, fails and names the paths.
 An install that fails at the start holds the card behind a red ask until `resume`.
@@ -432,6 +434,7 @@ No seat, login or turn is ever in it, nothing of the host's checkouts and clones
 The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
 For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.
 What they leave beside the tracked files is no fault, and a failed install's or suite's whole log stays in its job's folder on the host.
+When a live full card of ours holds the reviewed PR, the log is also copied for its builder: to the card's `work/` folder, as a hosted full card's own is, or to `.git/mork/suite-logs/` in the clone of a card on the host.
 The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the candidate is made anew.
 With no checks configured and a suite's pass remembered, none is made.
 
@@ -664,7 +667,7 @@ Seat indicators, `/usage` contexts, prompt `Context size` lines and fresh-sessio
 
 In `mork.toml`, `[mork] fresh_context_percent` accepts whole percentages from `0` through `100` and defaults to `70`.
 A seat starts a fresh session at a boundary when its stored usage exceeds that percentage of the effective window shown under “Context size”.
-A boundary is a full card’s builder taking a fix or “Join the base” request, a review card's foreman taking its first turn of a round after the first, or a returning reviewer taking its first turn of such a round.
+A boundary is a full card’s builder taking a fix, “Join the base” or “Merge the PR's head” request, a review card's foreman taking its first turn of a round after the first, or a returning reviewer taking its first turn of such a round.
 At 70% of 200,000 tokens, 140,000 keeps the current session and 140,001 starts a fresh one.
 Zero disables the percentage trigger.
 Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; Vibe treats its prompt cache as cold until measured, and a session with no recorded last turn counts as cold).

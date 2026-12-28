@@ -57,7 +57,8 @@ fn to_build(p: &mut Poster<'_>, mut c: Card, why: &str, tip: &Sha) {
     }
 }
 
-/// An import: a bundle bringing the base's tip into a card's clone as origin/<base> (fac-97).
+/// An import: a bundle bringing a join's tip into a card's clone, the base's as origin/<base> or its PR's head as
+/// `pushed_ref` (fac-97).
 pub fn is_import(w: &Purpose) -> bool {
     matches!(w, Purpose::Bundle { base_in: Some(_), .. })
 }

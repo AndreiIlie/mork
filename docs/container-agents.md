@@ -292,8 +292,11 @@ Each repository writes down every update of a branch, so that the script can tel
   Its pass pushes nothing, and the approved head merges.
 - A second card there gets two pushes from somebody else.
   The first merges without a conflict: acknowledging it publishes nothing, its merge fails the suite in a verification container, the builder reads that suite's whole log in its own container, and with the builder's fix the next one passes there and updates the same PR.
-  An approval given to the outside commit doesn't count for that one, and the operator is asked again.
+  Docker loses the builder's container during that first run, and the next one gets the project's install while the run goes on.
+  The PR's own review, which the outside push starts, fails its suite and has a finding: the builder has that log and that finding's folder in its container too.
+  An approval given to the outside commit doesn't count for the merge that is published, and the operator is asked again.
   The second push conflicts, and goes as it did on the host.
+  Docker loses the builder's container after the request to merge that commit, and the next one's clone has it again.
 - With GitHub, and shorter: Mork is killed before the forge made the PR, and then makes one.
   The project merges by hand, so an approval merges nothing.
   An outside push is verified and published as on Bitbucket.

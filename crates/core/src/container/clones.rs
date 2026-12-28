@@ -237,8 +237,8 @@ pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ct
     let new = p.state.agents.get(key).and_then(|a| of_seat(p.state, a)).is_some_and(|c| c.stands.is_none());
     stood(p, key, at);
     let installs = ctx.config.projects.get(&card.project).is_some_and(|x| x.install.is_some());
-    // The candidate's run that waits for this clone installs first itself.
-    let run = |w: &Purpose| matches!(w, Purpose::TrainRun { card: c, .. } if *c == card.id);
+    // The candidate's run that waits for this clone installs first itself; one apart never touches it.
+    let run = |w: &Purpose| matches!(w, Purpose::TrainRun { card: c, apart: false, .. } if *c == card.id);
     if new && installs && *key == builder(&card.id) && !pending(p, run) {
         p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone(), cloned: None } });
     }

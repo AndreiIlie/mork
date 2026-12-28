@@ -1,33 +1,47 @@
 // A failed train run's whole log is copied to where the seats of each card its news reaches can read it, out of Git's
-// sight: into the card's clone (fac-164), or its `work/` folder when the run was in a container apart from that clone.
+// sight: into the card's clone (fac-164), or a container card's `work/` folder.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use mork_core::container::clones;
 use mork_core::queue::suite_log::{BESIDE, COPIES};
 use mork_types::CardId;
-use mork_types::card::Card;
+use mork_types::card::{Card, Mode};
 
 use super::Engine;
-use super::work_plan::Worktree;
 use crate::jobs::suite_lines::{READ, read_some};
 
+/// Where a card's seats find a copy of a failed run's log: in `dir` beneath `root`.
+pub(super) struct Place {
+    card: CardId,
+    root: PathBuf,
+    dir: PathBuf,
+}
+
 impl Engine {
-    // The copies of the run's log, by card: its own card's, and our card's that holds the PR it ran.
-    pub(super) fn suite_logs(&self, c: &Card, io: &Path, job: &str) -> BTreeMap<CardId, String> {
+    /// Where the log of a run of `c` is copied: for the card itself, and for our card that holds the PR it ran.
+    pub(super) fn log_places(&self, c: &Card) -> Vec<Place> {
         let ours = c.pr.and_then(|pr| mork_core::queue::approval::owner(&self.state, c.project.as_str(), pr));
-        let cards = std::iter::once(&c.id).chain(ours.map(|o| &o.id));
-        cards.filter_map(|id| Some((id.clone(), copied(&self.builder_dir(id), Path::new(COPIES), io, job)?))).collect()
+        let ours = ours.filter(|o| o.id != c.id);
+        std::iter::once(c).chain(ours).filter_map(|c| self.log_place(c)).collect()
+    }
+
+    // The host has no clone of a container card's. A review there reads no log of its own run.
+    fn log_place(&self, c: &Card) -> Option<Place> {
+        let (root, dir) = match (clones::owns(c), c.mode) {
+            (true, Mode::Review) => return None,
+            (true, _) => (self.opts.home.work(), Path::new(c.id.as_str()).join(BESIDE)),
+            (false, _) => (self.builder_dir(&c.id), PathBuf::from(COPIES)),
+        };
+        Some(Place { card: c.id.clone(), root, dir })
     }
 }
 
-impl Worktree {
-    // The log of a full card's run in its verification container, where its seats' next turns find it.
-    pub(super) fn log_beside(&self, io: &Path, job: &str) -> BTreeMap<CardId, String> {
-        let copy = copied(&self.home.work(), &Path::new(self.card.id.as_str()).join(BESIDE), io, job);
-        copy.map(|path| (self.card.id.clone(), path)).into_iter().collect()
-    }
+/// Copies the job's log to each place: the copy's path, by card.
+pub(super) fn copies(places: &[Place], io: &Path, job: &str) -> BTreeMap<CardId, String> {
+    places.iter().filter_map(|p| Some((p.card.clone(), copied(&p.root, &p.dir, io, job)?))).collect()
 }
 
 // The job's `suite.out` under `io` copied into `dir` beneath `root` one piece at a time; none when there is no such
