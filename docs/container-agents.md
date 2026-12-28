@@ -292,11 +292,11 @@ Each repository writes down every update of a branch, so that the script can tel
   Its pass pushes nothing, and the approved head merges.
 - A second card there gets two pushes from somebody else.
   The first merges without a conflict: acknowledging it publishes nothing, its merge fails the suite in a verification container, the builder reads that suite's whole log in its own container, and with the builder's fix the next one passes there and updates the same PR.
-  Docker loses the builder's container during that first run, and the next one gets the project's install while the run goes on.
+  Docker loses the idle builder's container during that first run, and the next one gets the project's install while the run goes on.
   The PR's own review, which the outside push starts, fails its suite and has a finding: the builder has that log and that finding's folder in its container too.
   An approval given to the outside commit doesn't count for the merge that is published, and the operator is asked again.
   The second push conflicts, and goes as it did on the host.
-  Docker loses the builder's container after the request to merge that commit, and the next one's clone has it again.
+  Docker loses the idle builder's container after the request to merge that commit, and the next one's clone has it again.
 - With GitHub, and shorter: Mork is killed before the forge made the PR, and then makes one.
   The project merges by hand, so an approval merges nothing.
   An outside push is verified and published as on Bitbucket.
@@ -523,14 +523,14 @@ Standalone probes on the same host also passed: at `9e0d167b`, a completed host 
 
 Not shown in that run: a real forge (GitHub or Bitbucket), Bitbucket's PR endpoints (a simulated Bitbucket answers them in [the hosted full cards' run](#hosted-full-cards)), `stop` during a verification run, and slot contention between verification containers.
 
-At `f91f4e62` it passed again on 2026-12-28, 59 checks with no failures or skips, reloads to both other builds included.
+At `f91f4e62` and `d5ebbac7` it passed again on 2026-12-28, 59 checks each time with no failures or skips, reloads to both other builds included.
 The two checks fewer are its refusals of a full card of Mork's own project and of one on a hosted forge: both may start since.
 
 ### Hosted full cards
 
-**On a disposable host** of the same kind, taken offline, [their run](#the-hosted-full-cards-run) passed all 50 checks twice in a row on 2026-12-28 at `f91f4e62`, with no failures or skips, in 91 and 88 seconds, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
+**On a disposable host** of the same kind, taken offline, [their run](#the-hosted-full-cards-run) passed all 54 checks twice in a row on 2026-12-28 at `d5ebbac7`, with no failures or skips, in 98 and 95 seconds, on Ubuntu 26.04.1 with kernel 7.0.0-48, rootless Docker 29.1.3 and `node:24-trixie`.
 The binary was the first build of the PR review's block, made in a Cargo target folder that no other commit had used.
-In each run all 48 turns of the cards in containers ran there, and for those cards the host ran only the Git jobs that make candidates.
+In each run all 55 turns of the cards in containers ran there, and for those cards the host ran only the Git jobs that make candidates.
 Each of the 8 commits that Mork pushed was pushed once, after its review had passed.
 No container, network, volume, Mini-Mork or clone was left.
 
@@ -541,17 +541,35 @@ The host card's PR had got a conflicting push from outside while the card's head
 1 check passed and 2 failed there.
 Later builds ask the builder to merge the PR's head, on the host and in containers alike.
 
-Two runs before those at `f91f4e62` finished every scene with one check failed each, both by the script's own fault:
+At `f91f4e62` it had passed twice in a row too, with 50 checks.
+The 4 added since are those of the PR's own review and of the builder's lost containers.
 
-- At `067f0e94`, 47 checks passed.
+Four earlier runs failed.
+Three of them by the script's own fault:
+
+- At `067f0e94`, 47 checks passed and 1 failed.
   The script counted the host card's suites with those of the commit it asked about.
   That run also showed a fault of Mork's that no check looked for: after a suite failed in a verification container, the builder was given the log's path on the host, which its container doesn't have.
   Mork now puts that log in the card's `work/` folder, whose copy the builder's next turn gets, and the script reads it there.
-- At `66bf5114`, 49 checks passed.
+- At `66bf5114`, 49 checks passed and 1 failed.
   The script looked for a new verification container before Mork had cleared the record of the lost one.
   It now waits for that first.
+- At `d528b5d0`, 38 checks passed and 1 failed, after a run there that passed all 54.
+  The script removed the builder's container while a turn ran in it, and sent `resume` 4 ms before Mork knew that the container was gone, so Mork asked for another `resume`.
+  The script now waits for the end of that turn.
 
-Not shown: a real forge or a real CLI, Bitbucket's lists of more than one page, and a merge that Bitbucket accepts (202) and finishes later.
+One by a fault of Mork's, at `5083ac4a`, with 22 checks passed and 2 failed:
+
+- Mork was killed while a Mini-Mork removed a container for it.
+  The next Mork asked for the same removal, but that Mini-Mork ended once it was done and didn't answer, so the removal was held for good.
+  Mork now asks a second time, of a new Mini-Mork.
+
+Not shown: that second try.
+Whether a restart meets a removal under way is a matter of milliseconds, and the script doesn't force it.
+At `d528b5d0` one removal was cut by a restart and then finished, but its records don't say which try did it, and in the runs at `d5ebbac7` none was cut.
+Those runs replace a builder's container only while the builder is idle: no check covers one lost during its turn.
+
+Not shown either: a real forge or a real CLI, Bitbucket's lists of more than one page, and a merge that Bitbucket accepts (202) and finishes later.
 The simulated forges answer as Mork's code expects of the real ones, so a wrong expectation there wouldn't show.
 
 ### The look-backs
