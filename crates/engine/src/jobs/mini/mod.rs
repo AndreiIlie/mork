@@ -185,7 +185,8 @@ impl Folder {
         let said = line.said()?;
         line.stream.set_read_timeout(None)?;
         let Some(Said::Hello { protocol, .. }) = said else {
-            return Err(io::Error::other("the container's Mini-Mork gave no greeting"));
+            let kind = if said.is_none() { io::ErrorKind::UnexpectedEof } else { io::ErrorKind::Other };
+            return Err(io::Error::new(kind, "the container's Mini-Mork gave no greeting"));
         };
         if !PROTOCOLS.contains(&protocol) {
             return Err(io::Error::new(

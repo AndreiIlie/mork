@@ -2,6 +2,7 @@
 // their removal.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 
 use super::act_run::{Call, failed};
 use super::container_findings::Read;
+use super::container_keep::Packing;
 use super::login_renewal::Renewals;
 use super::{Engine, Input};
 use crate::jobs::docker_attach::{AttachError, DockerClient, rootless};
@@ -330,34 +332,52 @@ pub(super) fn remove(
     recorded: &Recorded,
     keep: Option<&Keep>,
 ) -> Result<Value, ActionFailure> {
-    let words = |e: std::io::Error| failed(format!("{name}: {e}"));
+    let words = |e: io::Error| failed(format!("{name}: {e}"));
     let folder = Folder::of(&c.home, name).map_err(words)?;
     if keep.is_none() && recorded.protocol.is_some_and(|p| !mork_types::mini::PROTOCOLS.contains(&p)) {
         return remove_incompatible(&folder, name, recorded);
     }
-    let (mut line, _) = match folder.open(&c.home, &c.bin) {
-        Ok(opened) => opened,
-        Err(e) if keep.is_none() && e.kind() == std::io::ErrorKind::Unsupported => {
+    let packing = Packing { c, card, folder: &folder, recorded };
+    let retired = match retire(&packing, keep) {
+        // It outlives a killed Mork, ends once it has removed the container for it, and tells nobody else: ask a new one.
+        Err(e) if ended(&e) => retire(&packing, keep),
+        said => said,
+    };
+    let (found, kept) = match retired {
+        Err(e) if keep.is_none() && e.kind() == io::ErrorKind::Unsupported => {
             return remove_incompatible(&folder, name, recorded);
         }
-        Err(e) => return Err(words(e)),
-    };
-    let packing = super::container_keep::Packing { c, card, folder: &folder, recorded };
-    let kept = keep.map(|k| packing.save(&mut line, k)).transpose()?.flatten();
-    line.ask(&Ask::Retire(recorded.clone())).map_err(words)?;
-    let found = loop {
-        match line.said().map_err(words)? {
-            Some(Said::Retired { found }) => break found,
-            Some(Said::Failed { words, .. }) => return Err(failed(words)),
-            Some(_) => {}
-            None => return Err(failed(format!("{name}'s Mini-Mork ended before it removed the container"))),
-        }
+        said => said.map_err(words)?,
     };
     std::fs::remove_dir_all(folder.dir()).map_err(words)?;
     Ok(match kept {
         Some(kept) => json!({"found": found, "handoff": kept}),
         None => json!({"found": found}),
     })
+}
+
+// Whether Docker still had it, and what was kept of it.
+fn retire(packing: &Packing<'_>, keep: Option<&Keep>) -> io::Result<(bool, Option<Value>)> {
+    let (mut line, _) = packing.folder.open(&packing.c.home, &packing.c.bin)?;
+    let kept = keep.map(|k| packing.save(&mut line, k)).transpose()?.flatten();
+    line.ask(&Ask::Retire(packing.recorded.clone()))?;
+    loop {
+        match line.said()? {
+            Some(Said::Retired { found }) => return Ok((found, kept)),
+            Some(Said::Failed { words, .. }) => return Err(io::Error::other(words)),
+            Some(_) => {}
+            None => {
+                let why = "its Mini-Mork ended before it removed the container";
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, why));
+            }
+        }
+    }
+}
+
+// Whether the Mini-Mork ended while it was asked. One that ends with something unread resets the connection.
+fn ended(e: &io::Error) -> bool {
+    use io::ErrorKind::{BrokenPipe, ConnectionReset, UnexpectedEof};
+    matches!(e.kind(), UnexpectedEof | ConnectionReset | BrokenPipe)
 }
 
 fn remove_incompatible(folder: &Folder, name: &str, recorded: &Recorded) -> Result<Value, ActionFailure> {

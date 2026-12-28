@@ -11,7 +11,7 @@ use mork_types::job::ExitRecord;
 use mork_types::mini::{Ask, Keep, Recorded, Run, Said};
 use serde_json::{Value, json};
 
-use super::act_run::{Call, failed};
+use super::act_run::Call;
 use super::{container_work, handoff};
 use crate::jobs::container_work::{KEPT, ORDER, Order, Work};
 use crate::jobs::docker_attach::owned::BINARY;
@@ -19,7 +19,6 @@ use crate::jobs::folder::JobDir;
 use crate::jobs::mini::{Folder, Line};
 use crate::jobs::sandbox_work;
 use crate::{clock, files, random};
-use mork_types::work::ActionFailure;
 
 const LONGEST: Duration = Duration::from_secs(15 * 60);
 const STEP: Duration = Duration::from_millis(100);
@@ -35,11 +34,12 @@ pub(super) struct Packing<'a> {
 impl Packing<'_> {
     /// Where the records have what the clone still held; none when Docker no longer has the container. A copy recorded
     /// whole was made by an earlier try.
-    pub(super) fn save(&self, line: &mut Line, keep: &Keep) -> Result<Option<Value>, ActionFailure> {
+    pub(super) fn save(&self, line: &mut Line, keep: &Keep) -> io::Result<Option<Value>> {
         let c = self.c;
         let to = c.home.records().join(keep.project.as_str()).join(mork_core::memory::handoff_dir(self.card, keep.run));
         let words = |e: io::Error| {
-            failed(format!("{}'s work in its container wasn't kept, so the container stays: {e}", self.card))
+            let why = format!("{}'s work in its container wasn't kept, so the container stays: {e}", self.card);
+            io::Error::new(e.kind(), why)
         };
         let mut copied = handoff::recorded(&to).map_err(words)?;
         if copied.is_none() {
@@ -61,7 +61,7 @@ impl Packing<'_> {
                 Some(Said::Failed { gone: true, .. }) => return Ok(false),
                 Some(Said::Failed { words, .. }) => return Err(io::Error::other(words)),
                 Some(_) => {}
-                None => return Err(io::Error::other("its Mini-Mork ended")),
+                None => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "its Mini-Mork ended")),
             }
         }
     }
