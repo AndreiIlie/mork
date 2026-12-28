@@ -9,6 +9,7 @@ use mork_core::decide::JobEnd;
 use mork_core::lifecycle::gates::report_verdict;
 use mork_core::queue::failing;
 use mork_core::queue::suite_log;
+use mork_types::card::Mode;
 use mork_types::checks::{Checks, ChecksBy};
 use mork_types::config::ProjectConfig as Project;
 use mork_types::job::JobKind;
@@ -148,10 +149,13 @@ impl Worktree {
             return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
         }
         run.image = Some(by.image.clone());
-        // A verification container's clone goes with it: the log is in the job's folder alone.
-        let kept = !own;
-        if tell_failure(&mut run, io) && kept {
-            run.logs = BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))]);
+        // A verification container's clone goes with it: a review's log stays in the job's folder, read on the host alone.
+        if tell_failure(&mut run, io) {
+            run.logs = match (own, self.card.mode) {
+                (false, _) => BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))]),
+                (true, Mode::Full) => self.log_beside(io, &by.job),
+                (true, _) => BTreeMap::new(),
+            };
         }
         if let Some(failed) = run.install.as_mut() {
             failed.command = install;

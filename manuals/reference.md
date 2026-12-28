@@ -423,6 +423,7 @@ Each is checked and tested in a verification container `<card>/verify` made for 
 The builder's container has no part in it, and its turns go on meanwhile.
 When the approved head passes there, nothing is pushed and the approval stands; when the pushed head's merge passes, with its review round, it is published to the same PR and waits for the operator as any new head does.
 A failure goes back to the builder.
+A failed install's or suite's whole log is put in the card's `work/` folder, so that the builder's next turn finds it at `/run/mork/inputs/suite-logs/<job>.out`, within that copy's limits.
 
 **A standalone review's verification.**
 Its candidate, the branch or PR with its destination merged in, is made on the host by Git alone, as every candidate is.

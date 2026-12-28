@@ -4,6 +4,7 @@
 use mork_types::CardId;
 use mork_types::suites::Told;
 
+use super::suite_log::{BESIDE, COPIES};
 use crate::post::Poster;
 
 // A delivery of a failure's news: its log's line naming the receiving card's copy.
@@ -11,18 +12,20 @@ pub(crate) fn send(p: &mut Poster<'_>, from: &CardId, told: Told) {
     let path = p.card(from).and_then(|c| c.news?.logs.get(to(&told)).cloned());
     match path {
         Some(path) if matches!(told, Told::Operator { .. }) => deliver(p, with_text(told, |t| pointed(t, &path))),
-        // A seat's wall may show its clone elsewhere than the host (fac-875): the copy is named from its root.
-        Some(path) => {
-            let named = format!("{} in your clone", in_clone(&path));
-            deliver(p, with_text(told, |t| pointed(t, &named)));
-        }
+        Some(path) => deliver(p, with_text(told, |t| pointed(t, &seen(&path)))),
         None => deliver(p, told),
     }
 }
 
-// The copy's path from its clone's root, as the engine writes it beneath `COPIES`.
-fn in_clone(path: &str) -> &str {
-    path.rfind(super::suite_log::COPIES).map_or(path, |at| &path[at..])
+// The copy as its seat finds it. A wall may show the clone elsewhere than the host (fac-875), so one there is named from
+// its root; a container has no `work/` folder, only a copy of its card's.
+fn seen(path: &str) -> String {
+    let from = |folder: &str| path.rfind(&format!("{folder}/")).map(|at| &path[at..]);
+    match (from(COPIES), from(BESIDE)) {
+        (Some(copy), _) => format!("{copy} in your clone"),
+        (None, Some(copy)) => format!("/run/mork/inputs/{copy}"),
+        (None, None) => path.to_owned(),
+    }
 }
 
 // Its news told: done with.

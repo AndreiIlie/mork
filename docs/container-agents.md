@@ -291,7 +291,7 @@ Each repository writes down every update of a branch, so that the script can tel
   With it back, a new container has the same commit.
   Its pass pushes nothing, and the approved head merges.
 - A second card there gets two pushes from somebody else.
-  The first merges without a conflict: acknowledging it publishes nothing, its merge fails the suite in a verification container, and with the builder's fix the next one passes there and updates the same PR.
+  The first merges without a conflict: acknowledging it publishes nothing, its merge fails the suite in a verification container, the builder reads that suite's whole log in its own container, and with the builder's fix the next one passes there and updates the same PR.
   An approval given to the outside commit doesn't count for that one, and the operator is asked again.
   The second push conflicts, and goes as it did on the host.
 - With GitHub, and shorter: Mork is killed before the forge made the PR, and then makes one.

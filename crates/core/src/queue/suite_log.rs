@@ -6,6 +6,9 @@ use mork_types::work::Failing;
 /// Where a failed run's whole log is copied in each told card's clone (fac-164), from the clone's root.
 pub const COPIES: &str = ".git/mork/suite-logs";
 
+/// Where it is put in a card's `work/` folder instead when the run's own clone went with its container.
+pub const BESIDE: &str = "suite-logs";
+
 /// The copy of that job's log, from the clone's root.
 pub fn copy(job: &str) -> String {
     format!("{COPIES}/{job}.out")

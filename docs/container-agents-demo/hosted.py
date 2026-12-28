@@ -33,12 +33,14 @@ echo "%(name)s $(git rev-parse HEAD)" >> "$HOME/runs"
 %(does)s
 """
 WAITS = 'test -e "$HOME/demo" || until test -e "$HOME/go-%s"; do sleep 0.1; done'
+WHY = "the suite found what it refuses"
 COMMANDS = {
     "install": "mkdir -p node_modules && echo installed > node_modules/installed",
     "checks": 'test "$#" -eq 0',
     # An outside push can bring needs.txt, which the suite fails on until a card's own gives.txt is beside it.
     "test": "test -e node_modules/installed && ! test -e fail-suite.txt"
-            " && { ! test -e needs.txt || test -e gives.txt; } && echo passed > report.txt",
+            " && { ! test -e needs.txt || test -e gives.txt; } && echo passed > report.txt"
+            f" || {{ echo '{WHY}'; exit 1; }}",
 }
 # What the cards of the projects with containers, and their reviews, begin with.
 CONTAINED = ("demo-", "hub-", "pr-demo-", "pr-hub-", "branch-demo-", "branch-hub-")
@@ -158,6 +160,11 @@ class Full:
     def told(self, text):
         """Mork's own words to the builder that have this text."""
         return [m for m in messages(text) if (m["place"], m["to"], m["from"]) == (self.id, "builder", "engine")]
+
+    def log_named(self):
+        """The path of the failed suite's whole log, as the builder was last told it from its clone's root."""
+        path = self.told("The full log: ")[-1]["text"].split("The full log: ", 1)[1].splitlines()[0]
+        return path.removesuffix(" in your clone")
 
     def asks(self, kind):
         return [a for a in entities("ask") if a["open"] and a["place"] == self.id and a["kind"] == kind]
@@ -448,7 +455,10 @@ def failing(full):
     told = wait("the failures", lambda: full.told("one.txt has the wrong word"))
     idle(full.builder)
     check("the builder gets the failed suite and the reviewer's finding", "The suite failed" in told[0]["text"]
-          and [r["passed"] for r in results("suite.result")] == [False], told[0]["text"])
+          and [r["passed"] for r in results("suite.result") if head in (r["head"], r.get("commit"))] == [False],
+          told[0]["text"])
+    check("the whole log it is told of is in its clone", full.log_named().startswith(".git/")
+          and WHY in run_inside(full.builder, "cat", f"{full.clone}/{full.log_named()}").stdout, full.log_named())
     check("and nothing was published: the forge has no branch, no push and no PR",
           forge.branches() == ["master"] and not forge.pushed(full.branch) and not forge.prs() and not forge.opened(),
           forge.branches())
@@ -581,7 +591,10 @@ def outside_pushes(forge):
     check("its suite fails there: the builder is told, nothing is pushed and the container goes",
           len(told) == 1 and "verification container" in told[0]["text"] and forge.pushed(full.branch) == [head]
           and forge.head(pr) == commit and gone(box), told[0]["text"])
-    fixed = full.builds("give", "echo given > gives.txt", "git add gives.txt", "git commit -qm Give")
+    check("the whole log it is told of outlives that container and is in the builder's own",
+          WHY in run_inside(full.builder, "cat", full.log_named()).stdout, full.log_named())
+    fixed = full.builds("give", f"grep -q '{WHY}' {full.log_named()}", "echo given > gives.txt",
+                        "git add gives.txt", "git commit -qm Give")
     at, box = candidate(full.id)
     let("checks", "test", of=full.id)
     full.passes(at)
