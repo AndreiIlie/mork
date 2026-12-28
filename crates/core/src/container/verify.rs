@@ -1,6 +1,5 @@
-//! The container that verifies a standalone review's candidate, or a full card's that its builder's clone never had: made
-//! for that candidate alone, with a clone at its commit and no seat, login or turn. It goes once the candidate's checks and
-//! suite are over, whatever became of them.
+//! The container made for one candidate alone, a standalone review's or a full card's that its builder's clone never had:
+//! with a clone at its commit and no seat, login or turn. It goes once the checks and suite are over, however they ended.
 
 use mork_types::card::{Candidate, Card, Landing, Mode};
 use mork_types::config::Config;

@@ -1,6 +1,5 @@
 //! Joins (4.12): the builder merges the base's tip into its branch, asked by the engine, never
-//! The operator, once the tip is in its clone; early joins when an overlapping card lands. A PR's head that conflicts
-//! with the card's is merged in the same way.
+//! The operator, once the tip is in its clone; early joins when an overlapping card lands. A PR's head it conflicts with too.
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Card, FixImport, Join, Stage};

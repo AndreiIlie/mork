@@ -215,11 +215,10 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         let why = conflict(purpose, base, &k.on, &m);
         say(p, &c.id, "left the merge queue: a conflict", &format!("{} left the merge queue: {why}.", c.id));
         super::members::drop_landing(p, &mut c);
-        match purpose {
-            Purpose::Candidate { pushed: Some(head), .. } if m.into_pushed => {
-                super::joins::through_pushed(p, c, &why, head.clone());
-            }
-            _ => super::joins::through_foreman(p, c, &why, k.on, ctx),
+        if let (true, Purpose::Candidate { pushed: Some(head), .. }) = (m.into_pushed, purpose) {
+            super::joins::through_pushed(p, c, &why, head.clone());
+        } else {
+            super::joins::through_foreman(p, c, &why, k.on, ctx);
         }
         return maintain(p, project.as_str(), ctx);
     }
