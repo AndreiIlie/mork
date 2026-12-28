@@ -224,13 +224,14 @@ pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<Str
 fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ctx: Ctx<'_>) {
     let Some(pr) = c.pr else { return };
     let Some(ours) = super::approval::owner(p.state, c.project.as_str(), pr).cloned() else { return };
+    // Only a request that lists findings from the latest failed round attaches that round's proofs and folders.
+    let round = c.review.as_ref().and_then(|r| r.rounds.iter().rev().find(|x| !x.is_pending()));
+    let failed = round.filter(|r| !c.findings.is_empty() && r.verdict == Some(Verdict::Failed));
     let mut what = Vec::new();
     if !c.findings.is_empty() {
         let n = c.findings.len();
-        what.push(format!(
-            "Its review found {n} finding(s), to fix:\n\n{}",
-            crate::lifecycle::fixes::listed(&c.findings)
-        ));
+        let named = failed.map_or(&[][..], |r| r.named.as_slice());
+        what.push(format!("Its review found {n} finding(s), to fix:\n\n{}", numbered_findings(&c.findings, named)));
     }
     if let Some(f) = failure {
         what.push(format!("Its run on {at} failed:\n\n{f}"));
@@ -238,9 +239,6 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
     if what.is_empty() {
         return;
     }
-    // Its last round with a verdict failed: its own proofs went to our clone, or the copy's result says why not (fac-377).
-    let round = c.review.as_ref().and_then(|r| r.rounds.iter().rev().find(|x| !x.is_pending()));
-    let failed = round.filter(|r| r.verdict == Some(Verdict::Failed));
     let proofs = failed.map(|r| crate::reviews::verdict::proofs(c, r)).unwrap_or_default();
     if failed.is_some() {
         crate::reviews::registry::give(p, &c.id);
@@ -265,6 +263,19 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
     let (role, headline) = (crate::messages::requests::primary(p, &ours.id), format!("PR {pr}'s findings"));
     super::suite_news::send(p, &c.id, Told::Agent { card: ours.id.clone(), role, headline, text });
     p.journal("entry.fix_request", Some(ours.id.as_str()), json!({"review": c.id, "findings": c.findings.len()}));
+}
+
+// Each finding carries its review card number beside its round position so it matches its folder `<n>`.
+fn numbered_findings(findings: &[mork_types::reply::Finding], named: &[u32]) -> String {
+    findings
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            let num = named.get(i).map_or_else(String::new, |n| format!(" (#{n})"));
+            format!("{}.{num} {}:{}: {}\nProof: {}", i + 1, f.file, f.line, f.summary, f.proof)
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 // Our card's clone never has its published merge (fac-354): the head it was made of names what
