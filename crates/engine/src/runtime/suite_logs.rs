@@ -1,6 +1,5 @@
-// A failed train run's whole log is copied into the clone of each card its news reaches (fac-164), where that
-// card's seats can read it and git sees nothing: `<clone>/.git/mork/suite-logs/<job>.out`. A container's clone is out of
-// the host's reach, so a run apart from it leaves its log in the card's `work/` folder, which its seats get a copy of.
+// A failed train run's whole log is copied to where the seats of each card its news reaches can read it, out of Git's
+// sight: into the card's clone (fac-164), or its `work/` folder when the run was in a container apart from that clone.
 
 use std::collections::BTreeMap;
 use std::io::Write;
