@@ -193,6 +193,11 @@ class Full:
         self.seat_takes(self.builder, step, "built", run, review=2.0)
         return wait(f"{self.id}'s commit of {step} to be taken", lambda: self.head != before and self.head)
 
+    def quiet(self):
+        """Mork has asked the builder, once, to carry on a card where nothing moves, and that turn is over."""
+        wait(f"{self.id} to be quiet", lambda: self.card().get("stalled"))
+        idle(self.builder)
+
     def replaced(self, step):
         """Docker loses the builder's container, and `resume` makes another, where it takes that step."""
         idle(self.builder)
@@ -403,6 +408,7 @@ def conflicting(full, name, base, scene_words):
           full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base
           and len(forge.pushed(full.branch)) == pushes, full.there("for-each-ref", "refs/remotes"))
     if full.contained:
+        full.quiet()
         full.replaced("once-more")
         check(f"{scene_words}: Docker loses that container, and the next one's clone has both under the same names",
               full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base,
