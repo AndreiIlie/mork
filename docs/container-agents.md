@@ -567,7 +567,7 @@ One by a fault of Mork's, at `5083ac4a`, with 22 checks passed and 2 failed:
 Not shown: that second try.
 Whether a restart meets a removal under way is a matter of milliseconds, and the script doesn't force it.
 At `d528b5d0` one removal was cut by a restart and then finished, but its records don't say which try did it, and in the runs at `d5ebbac7` none was cut.
-Those runs replace a builder's container only while the builder is idle: no check covers one lost during its turn.
+The script replaces a builder's container only while the builder is idle, and has no check of one lost during its turn.
 
 Not shown either: a real forge or a real CLI, Bitbucket's lists of more than one page, and a merge that Bitbucket accepts (202) and finishes later.
 The simulated forges answer as Mork's code expects of the real ones, so a wrong expectation there wouldn't show.
