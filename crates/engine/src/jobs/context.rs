@@ -156,6 +156,27 @@ impl Context {
         project.and_then(|p| self.config.projects.get(p)).map(|p| p.toolchains.clone()).unwrap_or_default()
     }
 
+    fn common_env(&self, extra: &[Toolchain]) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("HOME".to_owned(), self.home.agent_home().display().to_string()),
+            ("PATH".to_owned(), self.path_var(extra)),
+            ("LANG".to_owned(), self.lang.clone()),
+            ("USER".to_owned(), self.user.clone()),
+            ("LOGNAME".to_owned(), self.user.clone()),
+            ("SHELL".to_owned(), "/bin/bash".to_owned()),
+            ("TMPDIR".to_owned(), "/tmp".to_owned()),
+            (wall::BROWSERS_ENV.to_owned(), self.home.browsers().display().to_string()),
+        ])
+    }
+
+    /// What an account command of Mork's own starts from: as [`Self::env`], naming no job, seat or socket.
+    pub fn host_env(&self) -> BTreeMap<String, String> {
+        let mut e = self.common_env(&[]);
+        e.extend(self.telemetry.clone());
+        e.extend(self.config.mork.env.clone());
+        e
+    }
+
     /// The environment of 1.4.11.4, `MORK_IO` naming `io`: a seat's own folder for its turns (fac-654), the job's
     /// `io/` for any other job. A seat's `env` wins over `[mork] env`.
     pub fn env(
@@ -166,20 +187,12 @@ impl Context {
         extra: &[Toolchain],
         io: &Path,
     ) -> BTreeMap<String, String> {
-        let s = |p: PathBuf| p.display().to_string();
-        let mut e = BTreeMap::from([
-            ("HOME".to_owned(), s(self.home.agent_home())),
-            ("PATH".to_owned(), self.path_var(extra)),
-            ("LANG".to_owned(), self.lang.clone()),
-            ("USER".to_owned(), self.user.clone()),
-            ("LOGNAME".to_owned(), self.user.clone()),
-            ("SHELL".to_owned(), "/bin/bash".to_owned()),
-            ("TMPDIR".to_owned(), "/tmp".to_owned()),
-            (wall::BROWSERS_ENV.to_owned(), s(self.home.browsers())),
+        let mut e = self.common_env(extra);
+        e.extend([
             ("MORK_JOB".to_owned(), job.as_str().to_owned()),
             ("MORK_IO".to_owned(), io.display().to_string()),
             ("MORK_AGENT".to_owned(), owner.as_str().to_owned()),
-            ("MORK_AGENT_SOCK".to_owned(), s(self.home.agent_sock())),
+            ("MORK_AGENT_SOCK".to_owned(), self.home.agent_sock().display().to_string()),
         ]);
         e.extend(self.telemetry.clone());
         e.extend(self.config.mork.env.clone());

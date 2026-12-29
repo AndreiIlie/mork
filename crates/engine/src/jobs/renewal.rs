@@ -2,16 +2,14 @@
 //! spent, so each is left until the login file has the result, or for longer than it waits for its provider.
 
 use std::io::{self, Write};
-use std::path::Path;
-use std::process::{Child, ChildStdin};
-use std::sync::atomic::AtomicI32;
+use std::process::ChildStdin;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use mork_types::job::JobSpec;
 use serde_json::Value;
 
-use super::launch::{exited, recv_line, walled_exchange};
+use super::launch::recv_line;
+use super::maintenance::{Cancel, Run, Started};
 use crate::clock;
 
 /// Whether the login file has the result.
@@ -31,19 +29,19 @@ const CODEX_ASK: &str = r#"{"jsonrpc":"2.0","id":2,"method":"account/read","para
 const CODEX_RENEW: &str = r#"{"jsonrpc":"2.0","id":3,"method":"account/read","params":{"refreshToken":true}}"#;
 
 /// Has Claude renew the login its environment names, without asking any model.
-pub fn claude(spec: &JobSpec, home_root: &Path, kept: Kept<'_>) -> io::Result<()> {
-    walled_exchange(spec, home_root, true, &AtomicI32::new(0), |mut stdin, _rx, child| {
+pub fn claude(run: &Run, kept: Kept<'_>) -> io::Result<()> {
+    run.exchange(&Cancel::default(), |mut stdin, _rx, started| {
         let start = clock::instant();
         say(&mut stdin, CLAUDE_ASK);
-        leave(child, kept, start, CLAUDE_WAITS);
+        leave(started, kept, start, CLAUDE_WAITS);
         drop(stdin);
-        exited(child, start, CLAUDE_CUT).unwrap_or_else(|| Err(io::Error::other("it didn't end")))
+        started.exited(start, CLAUDE_CUT).unwrap_or_else(|| Err(io::Error::other("it didn't end")))
     })
 }
 
-/// Has Codex renew the host's login. `greeting` opens the exchange, before its request 2.
-pub fn codex(spec: &JobSpec, home_root: &Path, greeting: &[&str], kept: Kept<'_>) -> io::Result<()> {
-    walled_exchange(spec, home_root, true, &AtomicI32::new(0), |mut stdin, rx, child| {
+/// Has Codex renew the login in its home. `greeting` opens the exchange, before its request 2.
+pub fn codex(run: &Run, greeting: &[&str], kept: Kept<'_>) -> io::Result<()> {
+    run.exchange(&Cancel::default(), |mut stdin, rx, started| {
         let start = clock::instant();
         greeting.iter().chain([&CODEX_ASK]).for_each(|l| say(&mut stdin, l));
         let mut refused = asked(rx, 2, start)?;
@@ -52,7 +50,7 @@ pub fn codex(spec: &JobSpec, home_root: &Path, greeting: &[&str], kept: Kept<'_>
             refused = asked(rx, 3, start)?;
         }
         if refused {
-            leave(child, kept, start, CODEX_CUT);
+            leave(started, kept, start, CODEX_CUT);
         }
         Ok(())
     })
@@ -81,8 +79,8 @@ pub fn refused(said: &Value) -> bool {
 }
 
 // Leaves the CLI to its renewal until the login file has the result, or it ends, or `most` has passed since `start`.
-fn leave(child: &mut Child, kept: Kept<'_>, start: Instant, most: Duration) {
-    while !kept() && clock::elapsed(start) < most && matches!(child.try_wait(), Ok(None)) {
+fn leave(started: &mut Started<'_>, kept: Kept<'_>, start: Instant, most: Duration) {
+    while !kept() && clock::elapsed(start) < most && matches!(started.ended(), Ok(None)) {
         clock::sleep(Duration::from_millis(50));
     }
 }

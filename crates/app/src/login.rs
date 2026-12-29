@@ -1,7 +1,7 @@
 use mork_engine::jobs::context::Context;
 use mork_engine::jobs::launch;
 use mork_engine::paths::Home;
-use mork_engine::{agy_login, clock, vibe_login};
+use mork_engine::{agy_login, clock, login_files, vibe_login};
 use mork_types::config::{Cli, Config};
 
 use crate::local::{context, fail};
@@ -58,6 +58,11 @@ pub fn run(home: &Home, rest: &[String]) -> i32 {
     for d in [home.login_home(), home.run_dir(), home.builds()] {
         let _ = std::fs::create_dir_all(d);
     }
+    // Mork's renewal of the pool's old login could still write over the new one: they take turns.
+    let _held = match pool.as_deref().map(|name| login_files::hold_claude(home, name)).transpose() {
+        Ok(held) => held,
+        Err(e) => return fail(&e.to_string()),
+    };
     let trusted = match TrustedRun::begin(home, cli) {
         Ok(trusted) => trusted,
         Err(e) => return fail(&e),
@@ -74,7 +79,7 @@ pub fn run(home: &Home, rest: &[String]) -> i32 {
     }
     if code == 0
         && cli == Cli::Codex
-        && let Err(e) = mork_engine::login_files::publish_codex(home)
+        && let Err(e) = login_files::publish_codex(home)
     {
         return fail(&e.to_string());
     }

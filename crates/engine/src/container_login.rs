@@ -107,7 +107,7 @@ impl Login {
     pub fn of(logins: &Path, pool: &Pool) -> Option<Self> {
         match pool {
             Pool::Claude(name) => Self::of_claude(logins, name),
-            Pool::Codex => Self::of_codex(logins),
+            Pool::Codex => Self::codex(&login_files::read(logins, Path::new(login_files::CODEX)).ok()?),
         }
     }
 
@@ -120,10 +120,9 @@ impl Login {
         Some(Self { access: Map::from_iter([("claudeAiOauth".into(), access.into())]), account: account.id, ends_ms })
     }
 
-    // A ChatGPT sign-in alone: an API key is no login of a container's.
-    fn of_codex(logins: &Path) -> Option<Self> {
-        let all: Value =
-            serde_json::from_slice(&login_files::read(logins, Path::new(login_files::CODEX)).ok()?).ok()?;
+    /// The login that Codex's `auth.json` holds: a ChatGPT sign-in alone, as an API key is no login of a container's.
+    pub fn codex(bytes: &[u8]) -> Option<Self> {
+        let all: Value = serde_json::from_slice(bytes).ok()?;
         if all.get("auth_mode").and_then(Value::as_str).is_some_and(|m| m != "chatgpt") {
             return None;
         }

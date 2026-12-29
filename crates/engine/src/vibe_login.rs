@@ -18,6 +18,7 @@ const SPEC: login_files::PrivateLogin = login_files::PrivateLogin {
     lock: LOCK,
     local: TOKEN,
     cleanup: &CLEANUP,
+    dir: Home::login_home,
     seed,
     usable,
 };
@@ -74,8 +75,12 @@ pub fn shared(logins: &Path) -> io::Result<Option<Vec<u8>>> {
 
 /// A stable fingerprint of the shared Vibe OIDC token file, or `None` when absent or non-regular.
 pub fn shared_stamp(logins: &Path) -> Option<String> {
-    let (ino, len, mtime, nsec) = login_files::stamp(logins, Path::new(login_files::VIBE))?;
-    Some(format!("{ino}:{len}:{mtime}:{nsec}"))
+    login_files::stamp(logins, Path::new(login_files::VIBE)).map(fingerprint)
+}
+
+/// A login file's stamp as [`shared_stamp`] writes it.
+pub fn fingerprint((ino, len, mtime, nsec): login_files::Stamp) -> String {
+    format!("{ino}:{len}:{mtime}:{nsec}")
 }
 
 /// The identity of a home's Vibe OIDC token copy: changes when Vibe rewrites or replaces it.
@@ -226,5 +231,15 @@ impl Trusted {
     /// `true` when the shared login now holds the run's usable copy (published or unchanged).
     pub fn finish(self, succeeded: bool) -> io::Result<bool> {
         self.0.finish(succeeded)
+    }
+
+    /// The shared login as the run found it.
+    pub fn stamp(&self) -> Option<login_files::Stamp> {
+        self.0.stamp()
+    }
+
+    /// As [`login_files::Trusted::settle`].
+    pub fn settle(self, succeeded: bool) -> io::Result<login_files::Settled> {
+        self.0.settle(succeeded)
     }
 }

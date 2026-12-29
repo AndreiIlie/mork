@@ -49,7 +49,7 @@ pub fn argv(spec: &JobSpec, interactive: bool) -> Vec<String> {
     argv_with(spec, !interactive, !interactive)
 }
 
-/// The argv of a walled short command (Codex's limits read): a session of its own, and no
+/// The argv of a walled command without a supervisor (a waker's run, a preview): a session of its own, and no
 /// status descriptor, since no supervisor reads one.
 pub fn argv_short(spec: &JobSpec) -> Vec<String> {
     argv_with(spec, true, false)

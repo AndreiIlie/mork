@@ -147,6 +147,7 @@ impl Secrets {
             }
         }
         s.add_agent_logins(&home.logins(), &home.login_home());
+        s.add_codex(crate::codex_login::copy(home));
         s.add_container_copies(&home.containers());
         s.add_agy_copies(&home.homes(), &home.login_home());
         s.add_vibe_copies(&home.homes(), &home.login_home());
@@ -161,6 +162,7 @@ impl Secrets {
     pub fn login_digests(home: &Home, own: Option<&Path>) -> Vec<Digest> {
         let mut s = Self::default();
         s.add_agent_logins(&home.logins(), &home.login_home());
+        s.add_codex(crate::codex_login::copy(home));
         s.add_container_copies(&home.containers());
         if let Some(own) = own {
             s.add_agy(login_files::regular(own, Path::new(crate::cli::agy::TOKEN)));
@@ -192,10 +194,7 @@ impl Secrets {
             self.add("the Claude login", &v);
         }
         let shared = |rel| login_files::regular(logins, Path::new(rel));
-        let codex = ["/tokens/id_token", "/tokens/access_token", "/tokens/refresh_token", "/OPENAI_API_KEY"];
-        for v in json_values(shared(login_files::CODEX), &codex) {
-            self.add("the Codex login", &v);
-        }
+        self.add_codex(shared(login_files::CODEX));
         self.add_agy(shared(login_files::AGY));
         self.add_vibe(shared(login_files::VIBE));
     }
@@ -232,6 +231,13 @@ impl Secrets {
         self.add_vibe(login_files::regular(login_home, token));
         for dir in files::child_dirs(homes).unwrap_or_default() {
             self.add_vibe(login_files::regular(&dir, token));
+        }
+    }
+
+    fn add_codex(&mut self, file: io::Result<File>) {
+        let codex = ["/tokens/id_token", "/tokens/access_token", "/tokens/refresh_token", "/OPENAI_API_KEY"];
+        for v in json_values(file, &codex) {
+            self.add("the Codex login", &v);
         }
     }
 

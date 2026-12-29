@@ -2,7 +2,7 @@
 // each running turn's copy kept in step with its pool while the pool is still signed in to the turn's account.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::io;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -14,11 +14,14 @@ use super::limits_read::LINES;
 use super::{Engine, Phase};
 use crate::cli;
 use crate::clock;
+use crate::codex_login;
 use crate::container_login::{self, Handed, Login, Pool, Turn};
 use crate::jobs::folder::JobDir;
+use crate::jobs::maintenance::{Op, Run};
 use crate::jobs::mini::Folder;
 use crate::jobs::renewal;
 use crate::login_files::{self, Stamp};
+use crate::paths::Home;
 
 // Claude renews a login only once less than this is left of its access, and a running Codex reads its file again only
 // then. No turn starts on less.
@@ -35,9 +38,8 @@ const TRIES: u32 = 4;
 const BEHIND: Duration = Duration::from_secs(10 * 60);
 // How long a refused turn waits for the renewal that is due.
 const REFUSED: Duration = Duration::from_secs(90);
-
-const ARGV: [&str; 7] =
-    ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
+// Past its cut, a renewal has its processes to end and its login to publish.
+const ENDING: Duration = Duration::from_secs(6);
 
 #[derive(Debug)]
 struct Tries {
@@ -226,8 +228,7 @@ impl Engine {
         let refused = self.known_refused(&pool);
         if !refused && !due(login.ends_ms) {
             // What Mork knew of a refusal went with its last run, and its first read tells it again.
-            let unread = pool == Pool::Codex && self.limits_read.codex_first_due();
-            return !unread || crate::jobs::context::wall_unavailable().is_some();
+            return pool != Pool::Codex || !self.limits_read.codex_first_due();
         }
         if pool == Pool::Codex && self.behind_host_turn(key, refused) {
             return false;
@@ -358,26 +359,24 @@ impl Engine {
         if *pool == Pool::Codex && (self.limits_read.codex_running() || self.host_codex().is_some()) {
             return;
         }
-        let walled = crate::jobs::context::wall_unavailable().map_or(Ok(()), Err);
-        let argv = match pool {
-            Pool::Claude(_) => ARGV.map(str::to_owned).to_vec(),
-            Pool::Codex => cli::codex::app_server(),
+        let (op, held) = match pool {
+            Pool::Claude(name) => match login_files::try_hold_claude(&self.opts.home, name) {
+                // A sign-in to the pool is under way, and brings a login of its own.
+                Ok(None) => return,
+                held => (Op::RenewClaude(name), held),
+            },
+            Pool::Codex => (Op::RenewCodex, Ok(None)),
         };
-        let spec = walled.and_then(|()| self.host_spec(pool.cli(), pool.account(), argv, clock::now_ms()));
+        let (run, home, of) = (Run::new(&self.ctx, op), self.opts.home.clone(), pool.clone());
+        let refused = self.links.logins.codex_refused;
         let (tx, rx) = std::sync::mpsc::channel();
-        let (root, logins, of) = (self.opts.home.root().to_path_buf(), self.opts.home.logins(), pool.clone());
-        let refused = self.links.logins.codex_refused.filter(|_| *pool == Pool::Codex);
         std::thread::spawn(move || {
-            let kept = || {
-                let same = refused.is_some() && login_files::stamp(&logins, Path::new(login_files::CODEX)) == refused;
-                !same && Login::of(&logins, &of).is_none_or(|l| !ends_within(l.ends_ms, lead(&of)))
-            };
-            let renewed = |spec| match of {
-                Pool::Claude(_) => renewal::claude(&spec, &root, &kept),
-                // Mork's usage read greets it with the same two lines.
-                Pool::Codex => renewal::codex(&spec, &root, &LINES[..2], &kept),
-            };
-            let _ = tx.send(spec.and_then(|spec| renewed(spec).map_err(|e| e.to_string())));
+            // The pool's lock is held until the CLI has ended.
+            let ended = held.and_then(|_held| match &of {
+                Pool::Claude(name) => renew_claude(&home, &run, name),
+                Pool::Codex => renew_codex(&home, &run, refused),
+            });
+            let _ = tx.send(ended.map_err(|e| e.to_string()));
         });
         self.links.logins.running = Some((pool.clone(), rx));
     }
@@ -425,7 +424,32 @@ impl Engine {
     /// Mork ends: a renewal under way is left to finish, within its own cut.
     pub(super) fn finish_renewal(&mut self) {
         if let Some((pool, rx)) = self.links.logins.running.take() {
-            let _ = rx.recv_timeout(cut(&pool) + Duration::from_secs(1));
+            let _ = rx.recv_timeout(cut(&pool) + ENDING);
         }
+    }
+}
+
+// Claude renews in the pool's own folder: its lock against a host turn's renewal is there.
+fn renew_claude(home: &Home, run: &Run, name: &str) -> io::Result<()> {
+    let (logins, pool) = (home.logins(), Pool::Claude(name.to_owned()));
+    login_files::claude_unlinked(&logins, name)?;
+    renewal::claude(run, &|| Login::of(&logins, &pool).is_none_or(|l| !ends_within(l.ends_ms, lead(&pool))))
+}
+
+// `refused` is the login file whose access the provider refused: nothing else says that it needs renewing.
+fn renew_codex(home: &Home, run: &Run, refused: Option<Stamp>) -> io::Result<()> {
+    let login = codex_login::Renewal::begin(home)?;
+    let refused = refused.is_some() && login.stamp() == refused;
+    let kept = || {
+        let (now, changed) = login.now();
+        (changed || !refused) && now.is_none_or(|l| !ends_within(l.ends_ms, lead(&Pool::Codex)))
+    };
+    // Mork's usage read greets it with the same two lines.
+    let ended = renewal::codex(run, &LINES[..2], &kept);
+    // However it ended: the shared login's refresh token may be spent already.
+    match login.publish() {
+        Ok(true) => ended,
+        Ok(false) => Err(io::Error::other("the login changed meanwhile, or Codex left none")),
+        Err(e) => Err(io::Error::new(e.kind(), format!("its renewed login wasn't published: {e}"))),
     }
 }

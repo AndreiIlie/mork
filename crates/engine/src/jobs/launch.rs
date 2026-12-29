@@ -112,15 +112,7 @@ fn wait_short(mut cmd: Command, argv: &[&str], timeout: Duration) -> io::Result<
             break st;
         }
         if clock::elapsed(start) > timeout {
-            // The guard ends what escaped its group first (M4.6), then the group goes.
-            let _ = mork_sys::kill(-group, super::procs::libc_sig::TERM);
-            let ends = clock::instant();
-            while child.try_wait()?.is_none() && clock::elapsed(ends) < Duration::from_secs(1) {
-                clock::sleep(Duration::from_millis(5));
-            }
-            let _ = mork_sys::kill(group, super::procs::libc_sig::KILL);
-            let _ = child.kill();
-            let _ = child.wait();
+            end_guarded(&mut child);
             return Err(io::Error::new(io::ErrorKind::TimedOut, format!("{program} timed out")));
         }
         clock::sleep(Duration::from_millis(5));
@@ -130,6 +122,22 @@ fn wait_short(mut cmd: Command, argv: &[&str], timeout: Duration) -> io::Result<
     // A descendant in a session of its own may hold a pipe: the read ends at the timeout (M3.34).
     let left = timeout.saturating_sub(clock::elapsed(start));
     Ok(Output { status, stdout: out.finish(left), stderr: err.finish(left) })
+}
+
+/// Ends a guarded command and reaps it: the guard ends what escaped its group first (M4.6), then the group goes.
+pub(super) fn end_guarded(child: &mut Child) {
+    // Never 0: a signal to group 0 would reach the app's own group.
+    let pid = i32::try_from(child.id()).unwrap_or(i32::MAX);
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = mork_sys::kill(pid, super::procs::libc_sig::TERM);
+        let start = clock::instant();
+        while matches!(child.try_wait(), Ok(None)) && clock::elapsed(start) < Duration::from_secs(1) {
+            clock::sleep(Duration::from_millis(5));
+        }
+    }
+    let _ = mork_sys::kill(-pid, super::procs::libc_sig::KILL);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 // A short command under a guard leading its group (M3.34): when the app dies the guard is
@@ -249,54 +257,6 @@ pub fn interactive_wall(spec: &JobSpec, home_root: &Path) -> io::Result<i32> {
     Ok(status.code().unwrap_or(1))
 }
 
-/// How a limits read answers: Codex's server answers id 2 while `lines` hold its stdin open; agy's command prints one
-/// JSON object and exits, read whole only at a successful exit.
-#[derive(Clone, Copy)]
-pub enum Answer<'a> {
-    Rpc(&'a [&'a str]),
-    AtExit,
-}
-
-/// Spawns `spec`'s argv in its wall, tracks `group`, runs `drive` over its piped stdio, and
-/// kills/reaps the process group before returning.
-pub fn walled_exchange<T>(
-    spec: &JobSpec,
-    home_root: &Path,
-    piped_stdin: bool,
-    group: &std::sync::atomic::AtomicI32,
-    drive: impl FnOnce(Option<std::process::ChildStdin>, &std::sync::mpsc::Receiver<String>, &mut Child) -> io::Result<T>,
-) -> io::Result<T> {
-    use std::io::{BufRead, BufReader};
-    let argv = wall::argv_short(spec);
-    proclog::record(home_root, "limits", &argv, &spec.cwd, true);
-    let (program, args) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
-    let mut cmd = Command::new(program);
-    let input = if piped_stdin { Stdio::piped() } else { Stdio::null() };
-    cmd.args(args).stdin(input).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0);
-    let mut child = cmd.spawn()?;
-    let pgid = i32::try_from(child.id()).unwrap_or(0);
-    group.store(pgid, std::sync::atomic::Ordering::SeqCst);
-    let stdin = child.stdin.take();
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    if let Some(out) = child.stdout.take() {
-        std::thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-    }
-    let result = drive(stdin, &rx, &mut child);
-    if pgid > 0 {
-        let _ = mork_sys::kill(-pgid, super::procs::libc_sig::KILL);
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    group.store(0, std::sync::atomic::Ordering::SeqCst);
-    result
-}
-
 /// Receives the next stdout line before `start + cut` in 200 ms slices, or `Ok(None)` on EOF.
 pub fn recv_line(
     rx: &std::sync::mpsc::Receiver<String>,
@@ -314,74 +274,5 @@ pub fn recv_line(
             Err(RecvTimeoutError::Disconnected) => return Ok(None),
             Err(RecvTimeoutError::Timeout) => {}
         }
-    }
-}
-
-/// A limits read (1.4.8, Codex 7; fac-657): `spec`'s argv in a wall; returns what it printed up to its answer, or why
-/// not. Cut at `cut`; `group` gets its process group so a shutdown can end it.
-pub fn walled_read(
-    spec: &JobSpec,
-    home_root: &Path,
-    answer: Answer<'_>,
-    cut: Duration,
-    group: &std::sync::atomic::AtomicI32,
-) -> io::Result<String> {
-    use std::io::Write;
-    walled_exchange(spec, home_root, !matches!(answer, Answer::AtExit), group, |mut stdin, rx, child| {
-        let lines: &[&str] = if let Answer::Rpc(lines) = &answer { lines } else { &[] };
-        for l in lines {
-            if let Some(input) = stdin.as_mut() {
-                let _ = writeln!(input, "{l}");
-            }
-        }
-        // Kept open until the read ends: the server answers while its stdin is open.
-        let result = read_answer(rx, child, answer, cut);
-        drop(stdin);
-        result
-    })
-}
-
-fn read_answer(
-    rx: &std::sync::mpsc::Receiver<String>,
-    child: &mut Child,
-    answer: Answer<'_>,
-    cut: Duration,
-) -> io::Result<String> {
-    let start = clock::instant();
-    let cut_off = || io::Error::new(io::ErrorKind::TimedOut, format!("the read was cut after {cut:?}"));
-    let mut text = String::new();
-    while let Some(line) = recv_line(rx, start, cut)? {
-        let said = serde_json::from_str::<serde_json::Value>(&line).unwrap_or_default();
-        text.push_str(&line);
-        text.push('\n');
-        if matches!(answer, Answer::Rpc(_)) && said.get("id").and_then(serde_json::Value::as_u64) == Some(2) {
-            return Ok(text);
-        }
-    }
-    if matches!(answer, Answer::AtExit) {
-        exited(child, start, cut).ok_or_else(cut_off)?.map(|()| text)
-    } else {
-        Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the limits read ended with no answer"))
-    }
-}
-
-// Its output closed: its exit, within what is left of the cut; none if it outlasts it.
-pub(super) fn exited(child: &mut Child, start: std::time::Instant, cut: Duration) -> Option<io::Result<()>> {
-    while clock::elapsed(start) < cut {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Some(Ok(())),
-            Ok(Some(status)) => return Some(Err(io::Error::other(format!("the read exited {status}")))),
-            Ok(None) => clock::sleep(Duration::from_millis(20)),
-            Err(e) => return Some(Err(e)),
-        }
-    }
-    None
-}
-
-/// Ends a short command's process group, if it still runs.
-pub fn end_group(group: &std::sync::atomic::AtomicI32) {
-    let pgid = group.swap(0, std::sync::atomic::Ordering::SeqCst);
-    if pgid > 0 {
-        let _ = mork_sys::kill(-pgid, super::procs::libc_sig::KILL);
     }
 }

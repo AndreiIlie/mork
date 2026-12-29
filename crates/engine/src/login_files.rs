@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::{files, paths::Home};
@@ -13,6 +13,8 @@ use crate::{files, paths::Home};
 pub const CLAUDE_CREDENTIALS: &str = ".credentials.json";
 pub const CLAUDE_CONFIG: &str = ".claude.json";
 pub const CODEX: &str = "codex/auth.json";
+/// The locks that Codex's own writers of its login take, in this order.
+pub(crate) const CODEX_WRITERS: [&str; 2] = ["codex/auth.lock", "codex/auth.json.lock"];
 /// Codex's login in the folder that a container's turn is handed.
 pub const CODEX_HANDED: &str = "auth.json";
 pub const AGY: &str = "agy/antigravity-oauth-token";
@@ -61,17 +63,28 @@ pub struct PrivateLogin {
     pub lock: &'static str,
     pub local: &'static str,
     pub cleanup: &'static [&'static str],
+    /// The folder that holds a trusted run's copy.
+    pub dir: fn(&Home) -> PathBuf,
     pub seed: fn(&Home, &Path) -> io::Result<Option<Vec<u8>>>,
     pub usable: fn(&[u8]) -> bool,
 }
 
-/// A sign-in or usage read in `login_home`, holding the CLI's lock from its seed until its copy is removed.
+/// A sign-in, usage read or renewal on a copy of the login, holding the CLI's lock from its seed until the copy is gone.
 pub struct Trusted {
     spec: &'static PrivateLogin,
     logins: PathBuf,
     login_home: PathBuf,
+    stamp: Option<Stamp>,
     seeded: Option<Vec<u8>>,
     _lock: File,
+}
+
+/// What a trusted run left.
+pub struct Settled {
+    /// Whether the shared login now holds the run's usable copy, published or unchanged.
+    pub holds: bool,
+    /// The shared login that the run's answer is about; none once another had taken its place.
+    pub stamp: Option<Stamp>,
 }
 
 impl Trusted {
@@ -92,10 +105,23 @@ impl Trusted {
     }
 
     fn seeded(home: &Home, spec: &'static PrivateLogin, lock: File) -> io::Result<Self> {
-        let mut run = Self { spec, logins: home.logins(), login_home: home.login_home(), seeded: None, _lock: lock };
-        fs::create_dir_all(&run.login_home)?;
+        let (logins, login_home) = (home.logins(), (spec.dir)(home));
+        // Before the login is read, so a change meanwhile shows.
+        let stamp = stamp(&logins, Path::new(spec.shared));
+        let mut run = Self { spec, logins, login_home, stamp, seeded: None, _lock: lock };
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&run.login_home)?;
         run.seeded = (spec.seed)(home, &run.login_home)?;
         Ok(run)
+    }
+
+    /// The shared login as the run found it.
+    pub fn stamp(&self) -> Option<Stamp> {
+        self.stamp
+    }
+
+    /// The bytes the run started from.
+    pub fn seed(&self) -> Option<&[u8]> {
+        self.seeded.as_deref()
     }
 
     /// Reads the current regular token copy inside `login_home`, or `None` when absent.
@@ -110,17 +136,20 @@ impl Trusted {
     /// Publishes a usable copy the successful run changed while the shared login still holds what was seeded;
     /// `true` when the shared login now holds the run's usable copy (published or unchanged).
     pub fn finish(self, succeeded: bool) -> io::Result<bool> {
-        if !succeeded {
-            return Ok(false);
+        Ok(succeeded && self.settle(true)?.holds)
+    }
+
+    /// As [`Trusted::finish`], also saying which shared login the run's answer is about. The lock is still held then, so
+    /// no later sign-in's is taken for it.
+    pub fn settle(self, succeeded: bool) -> io::Result<Settled> {
+        if read_shared(&self.logins, self.spec.shared)? != self.seeded {
+            return Ok(Settled { holds: false, stamp: None });
         }
-        let Some(copy) = self.read_copy()? else { return Ok(false) };
-        if !(self.spec.usable)(&copy) || read_shared(&self.logins, self.spec.shared)? != self.seeded {
-            return Ok(false);
+        let copy = if succeeded { self.read_copy()?.filter(|c| (self.spec.usable)(c)) } else { None };
+        if let Some(copy) = copy.as_ref().filter(|c| self.seeded.as_ref() != Some(*c)) {
+            Destination::new(&self.logins, Path::new(self.spec.shared))?.replace(copy)?;
         }
-        if self.seeded.as_ref() != Some(&copy) {
-            Destination::new(&self.logins, Path::new(self.spec.shared))?.replace(&copy)?;
-        }
-        Ok(true)
+        Ok(Settled { holds: copy.is_some(), stamp: stamp(&self.logins, Path::new(self.spec.shared)) })
     }
 }
 
@@ -137,11 +166,50 @@ fn private_lock(home: &Home, spec: &'static PrivateLogin) -> io::Result<File> {
     let logins = home.logins();
     fs::create_dir_all(&logins)?;
     mork_sys::mkdir_beneath(&logins, Path::new(spec.subdir))?;
-    let file = mork_sys::append_beneath(&logins, Path::new(spec.lock))?;
+    lock_file(&logins, Path::new(spec.lock), spec.label)
+}
+
+/// Opens a lock file beneath the logins root, without taking the lock.
+pub(crate) fn lock_file(logins: &Path, rel: &Path, label: &str) -> io::Result<File> {
+    let file = mork_sys::append_beneath(logins, rel)?;
     if !file.metadata()?.is_file() {
-        return Err(io::Error::other(format!("expected a regular {} lock file", spec.label)));
+        return Err(io::Error::other(format!("expected a regular {label} lock file")));
     }
     Ok(file)
+}
+
+// Held by a Claude pool's sign-in and by Mork's renewal of its login, each to its end. It lies in the logins root, which
+// no wall shows: a seat can write in its pool's own folder.
+fn claude_lock_file(home: &Home, pool: &str) -> io::Result<File> {
+    let logins = home.logins();
+    fs::create_dir_all(&logins)?;
+    lock_file(&logins, Path::new(&format!("claude.{pool}.lock")), "Claude")
+}
+
+/// Takes the Claude pool's login for a sign-in, after waiting for a renewal under way.
+pub fn hold_claude(home: &Home, pool: &str) -> io::Result<File> {
+    let file = claude_lock_file(home, pool)?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// Takes the Claude pool's login for a renewal; none while a sign-in to it is under way.
+pub fn try_hold_claude(home: &Home, pool: &str) -> io::Result<Option<File>> {
+    let file = claude_lock_file(home, pool)?;
+    Ok(mork_sys::try_lock_exclusive(&file)?.then_some(file))
+}
+
+/// Refuses a Claude pool's folder that could lead a CLI in no wall to other files: a seat can plant a link there.
+pub fn claude_unlinked(logins: &Path, pool: &str) -> io::Result<()> {
+    let dir = claude_dir(pool);
+    for entry in mork_sys::read_dir_of(&mork_sys::open_beneath(logins, &dir)?)? {
+        let entry = entry?;
+        if entry.file_type()?.is_symlink() {
+            let at = dir.join(entry.file_name());
+            return Err(io::Error::other(format!("logins/{} is a link: remove it", at.display())));
+        }
+    }
+    regular(logins, &dir.join(CLAUDE_CREDENTIALS)).map(drop)
 }
 
 /// Holds the parent directory open when a seat can change the login path.
@@ -213,8 +281,9 @@ pub fn publish_codex(home: &Home) -> io::Result<()> {
         return Ok(());
     }
     let logins = home.logins();
-    let _writer = codex_lock(&logins, "codex/auth.lock")?;
-    let _commit = codex_lock(&logins, "codex/auth.json.lock")?;
+    let [writer, commit] = CODEX_WRITERS;
+    let _writer = codex_lock(&logins, writer)?;
+    let _commit = codex_lock(&logins, commit)?;
     let bytes = read(&local, rel)?;
     Destination::new(&logins, Path::new(CODEX))?.replace(&bytes)?;
     std::fs::remove_file(local.join(rel))?;
@@ -222,10 +291,7 @@ pub fn publish_codex(home: &Home) -> io::Result<()> {
 }
 
 fn codex_lock(logins: &Path, name: &str) -> io::Result<File> {
-    let file = mork_sys::append_beneath(logins, Path::new(name))?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("expected a regular Codex lock file"));
-    }
+    let file = lock_file(logins, Path::new(name), "Codex")?;
     file.lock()?;
     Ok(file)
 }

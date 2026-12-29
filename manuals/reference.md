@@ -492,17 +492,25 @@ The file goes when the turn ends; one left by a Mork that was killed goes once M
 Any process in the container can read the token while the turn runs, copy it and send it out, and removing the file doesn't revoke a copy: it works until it ends or the provider revokes it.
 
 Mork renews a login on the host, before a container's turn starts and while one runs, by starting its CLI there without asking any model.
+It runs as the engine's user, in no wall and no container, so it needs neither Bubblewrap nor Landlock.
+It starts in `login-home/`, with an environment of its own and no settings of a project's.
 Claude's is due with less than 5 minutes left.
 Codex's is due with less than 30 minutes left, which Mork also sees after each of its minutely usage reads, and a turn waits for it only with less than 5 left or after the login was refused.
 Mork renews Codex's only while no turn runs Codex on the host itself, outside containers: such a turn's own Codex renews the login at its next request once it was refused or has less than 5 minutes left, and two renewals at once would spend the same refresh token.
 A container's seat that needs the login meanwhile goes on once that turn has renewed it, or once it has ended and Mork has.
 After 10 minutes it is held behind a red ask that names the seat on the host; `resume` starts the wait again, as a restart of Mork does.
 A turn that would start Codex on the host waits in turn until a renewal by Mork has ended.
+Mork has Codex renew a private copy of the login, and publishes it only while the shared login is still the one the renewal started from, so a sign-in made meanwhile stays.
+Mork stopped by force in the moment between the two loses that login, and `mork login codex` brings it back.
+Claude renews in its pool's own folder, where its lock also covers host turns.
+While `mork login claude <pool>` runs, Mork leaves that pool's login alone and counts no failed try, and a seat that needs the login waits for the sign-in to end.
+Mork doesn't start Claude while the pool's folder holds a symbolic link; `logs/app.log` names the link.
 A turn about to start also waits for a renewal of its login that is already running.
 Running turns get the new access within a moment.
 A try is cut after 45 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
 Mork's own read of Codex's usage never renews the login, so a reload or a stop ends it without waiting and loses nothing, and it never runs beside a renewal by Mork.
 After Mork starts, a container's Codex turn waits for the first such read, 20 seconds at most, which tells whether the login was refused.
+Without Codex on the host that read fails at once, and the turn goes on with the login as it is.
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
 When Claude's provider refuses the renewal, Mork says so in `main`, and the pool stays closed until `mork login claude <pool>`: a seat whose pair the engine chose moves to another open pool, or waits if it has none.
 A reload or a stop of Mork waits for a renewal under way.
@@ -1192,7 +1200,7 @@ Claude readings appear in `by_pool`, the full `limits` fields and the window's U
 Readings for a pool removed from `[pools]` stay stored and show again if it returns.
 
 `by_pool` gives each pool's pace, one line each, above the full fields in `/usage` and first in the answer (its keys print sorted): Claude's week, Fable and any 5-hour pool for each account, Codex's week, agy's five-hour and weekly `agy gemini` (Gemini Models) and `agy 3p` (Claude and GPT models) pools, and Vibe's monthly `vibe` pool.
-While agy's token file exists, the engine reads both groups every 60 seconds with `agy usage --json` in a wall, skipping a minute when its login lock is held.
+While agy's token file exists, the engine reads both groups every 60 seconds with `agy usage --json` on the host, skipping a minute when its login lock is held.
 The read starts no conversation and spends no quota.
 Each Claude pool shows under its label, in `mork.toml` order.
 Usage measures the rate from the start of the provider window to the reading, then projects use at that rate until the effective reset and rounds to a whole percent.
@@ -2903,9 +2911,13 @@ Run `docs/docker-attach-demo.sh` on a Docker host to verify remote-target refusa
 `<pool>` is a `[pools.<pool>]` entry with `cli = "claude"`; any other name is refused, listing the configured Claude pools.
 The Claude sign-in runs `claude auth login` with `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` set to `logins/claude/<pool>/` under Mork home, which keeps the pool's `.credentials.json` and `.claude.json`.
 A sign-in to the account another configured Claude pool already holds exits with code 1, naming that pool.
-The limits reads use the login home too.
+The Claude sign-in holds the lock `logins/claude.<pool>.lock` for its whole run, after waiting for a renewal of that login by Mork, 45 seconds at most; other pools go on meanwhile.
+Mork's own renewals and usage reads use the login home too, on the host and in no wall, whether or not Bubblewrap, Landlock or Docker is there.
+They are five fixed commands: the renewals of Claude's and Codex's logins, and the usage reads of Codex, agy and Vibe.
+Each gets the walls' `PATH` and `[mork] env`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus, where the operator's keyring is.
+A usage reading is left out when the login was replaced during the read; one saved before stays until the next.
 For seat turns, logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
-A Claude turn's `CLAUDE_SECURESTORAGE_CONFIG_DIR` is then its pool's folder, and a Claude sign-in's two folders are set as above.
+A Claude turn's `CLAUDE_SECURESTORAGE_CONFIG_DIR` is then its pool's folder, a Claude sign-in's two folders are set as above, and the `CODEX_HOME` of Mork's own Codex runs is `login-runs/codex/`.
 For a personal Google subscription, run `mork login agy`, open the printed sign-in link and paste the code or landing URL into the terminal.
 The wall has its own `/run`.
 The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home, which no wall shows.
@@ -2914,13 +2926,15 @@ Each starts by replacing whatever `login-home/` holds at `.gemini/antigravity-cl
 When agy ends, the copy replaces the shared token only if the run succeeded (the sign-in exited with code 0, or the usage answer parsed), the copy changed, the shared token is still what the run started from, and the copy is a JSON object with non-empty `access_token` and `refresh_token` strings, both at the top level or both under `token`; the copy is then removed.
 A sign-in that exits with code 0 without leaving such a credential exits with code 1 and leaves the shared token unchanged.
 Each agy turn starts with a fresh copy of the shared token in its seat's home, whether agy left a link or a file there; a seat's own renewal stays in its home until its next turn and is never published.
-A job of another CLI sees `.gemini/antigravity-cli` in its home empty and read-only.
+A walled job of another CLI sees `.gemini/antigravity-cli` in its home empty and read-only.
 For a Mistral Vibe Pro subscription, run `mork login vibe`, which runs `vibe --setup` in an interactive wall with file-mode OIDC (`VIBE_TOKEN_STORE=file`, `VIBE_CLI_OIDC_ENABLED=1`, `VIBE_CLI_OIDC_FLOW=device`), stripped `MISTRAL_API_KEY` and `VIBE_*` overrides, and lock `logins/vibe/token.lock`.
 Its shared OIDC bundle lives at `logins/vibe/oidc_tokens.json`, which no wall shows.
-While it exists, Mork polls Pro eligibility, explicit PAYG-off status and monthly allowance by running locked walled `vibe-app-server` (`account/read`) to refresh OIDC tokens and verify tenant identity, then issuing two fixed HTTPS GETs to `api.mistral.ai` (`/v1/billing/subscription` and `/v1/billing/budget`) with redirects disabled.
+While it exists, Mork polls Pro eligibility, explicit PAYG-off status and monthly allowance by running locked `vibe-app-server` (`account/read`) on the host to refresh OIDC tokens and verify tenant identity, then issuing two fixed HTTPS GETs to `api.mistral.ai` (`/v1/billing/subscription` and `/v1/billing/budget`) with redirects disabled.
 Each Vibe turn runs isolated walled `vibe-app-server` over stdio JSON-RPC against a private identity-checked copy at `.vibe/oidc_tokens.json` with `.vibe/auth_mechanism.json` pinned to OIDC and `.vibe/.env` removed, verifying session ID, `mistral-5-flash`/`mistral-5-0-flash` model and explicit `reasoningEffort == "max"` before `turn/start`.
-A job of another CLI sees `.vibe` in its home empty and read-only.
+A walled job of another CLI sees `.vibe` in its home empty and read-only.
 Codex uses `logins/codex/auth.json`.
+Mork's own Codex runs work on a copy of it in `login-runs/codex/`, with the `config.toml` of `login-home/.codex/` if there is one, and remove the copy when they end; only a renewal publishes it.
+What a stop or a reload of Mork leaves in `login-runs/` is replaced by the next such run, and goes with it.
 A Codex or Claude job's wall holds its own CLI's login folder writable, a Claude job's its pool's folder alone, so renewals reach the other seats on it.
 
 ### mork

@@ -20,6 +20,7 @@ pub mod folder;
 pub mod identity;
 pub mod launch;
 pub mod local_checks;
+pub mod maintenance;
 pub mod mini;
 pub mod outputs;
 pub mod preview;

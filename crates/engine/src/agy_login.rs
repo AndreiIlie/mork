@@ -16,6 +16,7 @@ const SPEC: login_files::PrivateLogin = login_files::PrivateLogin {
     lock: LOCK,
     local: cli::agy::TOKEN,
     cleanup: &CLEANUP,
+    dir: Home::login_home,
     seed,
     usable,
 };
@@ -78,5 +79,10 @@ impl Trusted {
     /// removes the copy; `true` when the shared login now holds the run's usable copy, published or unchanged.
     pub fn finish(self, succeeded: bool) -> io::Result<bool> {
         self.0.finish(succeeded)
+    }
+
+    /// As [`login_files::Trusted::settle`].
+    pub fn settle(self, succeeded: bool) -> io::Result<login_files::Settled> {
+        self.0.settle(succeeded)
     }
 }
