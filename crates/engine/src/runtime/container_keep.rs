@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::act_run::Call;
 use super::{container_work, handoff};
-use crate::jobs::container_work::{KEPT, ORDER, Order, Work};
+use crate::jobs::container_work::{KEPT, ORDER, Order, Work, hand};
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::{Folder, Line};
@@ -70,7 +70,7 @@ impl Packing<'_> {
     fn packed(&self, line: &mut Line, keep: &Keep) -> io::Result<PathBuf> {
         let dir = self.job(keep)?;
         let job = dir.dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        container_work::hand(&self.folder.work(), &job, &dir.io())?;
+        hand(&self.folder.work(), &job, &dir.io())?;
         let argv = [BINARY, "container-work", &job].map(str::to_owned).to_vec();
         let (container, env) = (self.recorded.clone(), Default::default());
         let run = Run { container, job: dir.dir.display().to_string(), argv, env, live: None, cwd: None };

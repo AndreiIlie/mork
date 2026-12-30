@@ -153,6 +153,10 @@ impl Home {
     pub fn containers(&self) -> PathBuf {
         self.root.join("containers")
     }
+    /// A folder per running candidate of a container card, by its job: what its container is handed, and where that is.
+    pub fn candidates(&self) -> PathBuf {
+        self.root.join("candidates")
+    }
     pub fn mirrors(&self) -> PathBuf {
         self.root.join("mirrors")
     }

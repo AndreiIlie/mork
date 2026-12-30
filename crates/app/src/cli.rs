@@ -70,6 +70,7 @@ pub fn run(args: &[String]) -> i32 {
             Some(folder) => jobs::container_build::main(Path::new(folder)),
             None => usage("mork container-build <build folder>"),
         },
+        Some("container-candidate") => jobs::container_candidate::main(rest),
         Some("wall-proxy") => match rest.first() {
             Some(dir) => jobs::wall_proxy::main(Path::new(dir)),
             None => usage("mork wall-proxy <job folder>"),

@@ -132,6 +132,13 @@ own_builds() {
 for path in glob.glob(sys.argv[1] + "/*/builds/src/*/order.json"):
     print(json.load(open(path))["container"])' "$scratch"
 }
+# The names of the containers that made this run's candidates, by the folders that are left of them.
+own_candidates() {
+    python3 -Ic 'import glob, hashlib, os, sys
+for path in glob.glob(sys.argv[1] + "/*/candidates/*"):
+    home, job = os.path.dirname(os.path.dirname(path)), os.path.basename(path)
+    print("mork-candidate-" + hashlib.sha256(f"{home}\n{job}".encode()).hexdigest()[:16])' "$scratch"
+}
 cleanup() {
     set +e
     local id pids
@@ -152,6 +159,7 @@ cleanup() {
         docker rm -f "$id" >/dev/null 2>&1
         docker network rm "$id" >/dev/null 2>&1
     done
+    for id in $(own_candidates); do docker rm -f "$id" >/dev/null 2>&1; done
     docker image rm -f "$image" >/dev/null 2>&1
     if [ "$result" -eq 0 ]; then
         rm -rf "$scratch"

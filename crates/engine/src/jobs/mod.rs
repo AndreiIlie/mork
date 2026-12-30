@@ -2,6 +2,7 @@
 
 pub mod bounded;
 pub mod container_build;
+pub mod container_candidate;
 pub mod container_clone;
 pub mod container_work;
 pub mod context;

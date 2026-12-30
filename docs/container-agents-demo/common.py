@@ -169,6 +169,26 @@ def folder(job):
     return f"{HOME}/jobs/{job['id']}"
 
 
+def apart(what, job):
+    """Whether Git made a candidate in a container for that job alone, which Mork records as no seat's."""
+    spec = job["spec"]
+    return (what == "candidate" and spec["wall"] == "none" and spec["argv"][1:2] == ["container-candidate"]
+            and spec["env"].get("MORK_CANDIDATE_IMAGE") == IMAGE)
+
+
+def candidate_box(job):
+    """The name of the container that makes that job's candidate."""
+    return "mork-candidate-" + hashlib.sha256(f"{HOME}\n{job['id']}".encode()).hexdigest()[:16]
+
+
+def candidates_left():
+    """What is left of the containers that made this run's candidates, and of what they were handed."""
+    ours = {candidate_box(json.loads(d)) for (d,) in rows("select data from jobs")}
+    made = docker("ps", "-a", "--filter", "label=mork.candidate", "--format", "{{.Names}}").stdout.split()
+    folders = os.listdir(f"{HOME}/candidates") if os.path.isdir(f"{HOME}/candidates") else []
+    return [name for name in made if name in ours] + folders
+
+
 def processes(kind):
     """The live processes of this run's own binaries: `mini` for its Mini-Morks."""
     found = {}

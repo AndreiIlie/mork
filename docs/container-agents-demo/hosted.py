@@ -300,14 +300,15 @@ def tied(kind, commit):
 
 
 def host_jobs():
-    """What the host itself ran for the cards of the projects with containers, by what each was for."""
+    """What the host itself ran for the cards of the projects with containers, by what each was for: a candidate has a
+    container of its own."""
     of = lambda j: (j["owner"], (j.get("purpose") or {}).get("card") or "")
-    here = [(what, j) for what, j in work() if not j["spec"].get("container")]
+    here = [(what, j) for what, j in work() if not j["spec"].get("container") and not common.apart(what, j)]
     return [what for what, j in here if any(x.startswith(CONTAINED) for x in of(j))]
 
 
-def on_the_host_only_git():
-    return set(host_jobs()) <= {"candidate"} and not os.path.exists(MARK)
+def nothing_on_the_host():
+    return not host_jobs() and not os.path.exists(MARK)
 
 
 def again(edit=None):
@@ -591,7 +592,7 @@ def moved_base(full, pr, head):
     boxes = [c["name"] for c in entities("container") if c["agent"] == full.verify]
     ran = host_jobs()[jobs:]
     check("with the project's section gone, `resume` is held again, no container is made and nothing runs on the host",
-          ok and cleared and not boxes and not ran and on_the_host_only_git(), (said, second, cleared, boxes, ran))
+          ok and cleared and not boxes and not ran and nothing_on_the_host(), (said, second, cleared, boxes, ran))
     again(config)
     ok, said = ctl("resume", full.id)
     wait("the ask to close", lambda: not stuck(), losing=True)
@@ -743,8 +744,11 @@ def nothing_left(made):
     ran = [j for j in turns() if j["owner"].startswith(CONTAINED)]
     check(f"all {len(ran)} turns of the cards in containers ran there",
           ran and all(j["spec"].get("container") for j in ran))
-    check("for those cards the host ran only the Git jobs that make candidates, and no command of the projects",
-          on_the_host_only_git(), sorted(set(host_jobs())))
+    check("for those cards the host ran nothing, neither a candidate's Git nor a command of the projects",
+          nothing_on_the_host(), sorted(set(host_jobs())))
+    made = [j for what, j in work() if common.apart(what, j)]
+    check(f"the {len(made)} candidates' containers are gone",
+          made and within("them to go", lambda: not common.candidates_left()), common.candidates_left())
     branches = lambda project: {c["branch"] for c in entities("card") if (c["mode"], c["project"]) == ("full", project)}
     pushed = [commit for forge in made for branch in branches(forge.project) for commit in forge.pushed(branch)]
     unproven = [commit for commit in pushed if commit not in passed_rounds()]

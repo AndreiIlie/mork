@@ -43,6 +43,8 @@ pub(super) struct Plan {
     pub docker: bool,
     /// It works in the container of this name.
     pub container: Option<String>,
+    /// It makes a container of its own from this image.
+    pub apart: Option<String>,
     /// What the checks it runs are, as this plan reads them.
     pub checks_by: Option<ChecksBy>,
 }
@@ -153,6 +155,7 @@ impl Engine {
         let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
         let card_home = plan.home.clone().or(card_home);
         let (docker, container, checks_by) = (plan.docker, plan.container.clone(), plan.checks_by.clone());
+        let apart = plan.apart.clone();
         let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
             Err(e) => {
@@ -164,6 +167,9 @@ impl Engine {
         job.checks_by = checks_by;
         if docker {
             super::sandboxes::on_host(&mut job);
+        }
+        if let Some(image) = apart {
+            super::container_work::apart(&mut job, &self.opts.home, image);
         }
         if let Some(name) = container {
             super::container_work::in_container(&mut job, name);
@@ -383,6 +389,7 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         home: None,
         docker: false,
         container: None,
+        apart: None,
         checks_by: None,
     }
 }

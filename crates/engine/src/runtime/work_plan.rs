@@ -62,9 +62,8 @@ impl Worktree {
         if let Some(within) = &self.contained {
             return self.plan_contained(within, purpose, exports);
         }
-        // Git alone makes its candidate, from commits in Mork's own repository.
-        if mork_core::container::clones::owns(&self.card) && !matches!(purpose, Purpose::Candidate { .. }) {
-            return Err("nothing of a container card runs on the host".into());
+        if mork_core::container::clones::owns(&self.card) {
+            return self.plan_apart(purpose, exports);
         }
         match purpose {
             Purpose::Clone { card, at, branch } => self.plan_clone(card, at.as_str(), branch, exports),
@@ -245,37 +244,48 @@ impl Worktree {
         Ok(BundleIn { bundle: format!("{{io}}/{what}.bundle"), r#ref: r, into })
     }
 
-    // An empty folder of its own, the head, the commit pushed last and `on` bundled from the mirror.
+    // An empty folder of its own for the candidate.
     pub(super) fn plan_candidate(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
-        let Purpose::Candidate { card, head, on, pushed, clone, .. } = purpose else {
+        let Purpose::Candidate { card, clone, .. } = purpose else {
+            return Err("not a candidate".into());
+        };
+        let dir = self.home.trains().join(format!("{card}-{clone}"));
+        fresh_dir(&dir)?;
+        let d = dir.display().to_string();
+        let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), &d, &self.card.project).rw(d);
+        let bundled = |what: &str, at: &Sha, into: String| self.bundle_in(&mut pl, exports, what, at, into);
+        let order = self.candidate_order(purpose, self.project.copy.clone(), bundled)?;
+        pl.files.insert("work.json".into(), json_of(&order)?);
+        Ok(pl)
+    }
+
+    /// The order for a candidate, with the head, the commit pushed last and `on` each `bundled` from the mirror.
+    pub(super) fn candidate_order(
+        &self,
+        purpose: &Purpose,
+        exclude: Vec<String>,
+        mut bundled: impl FnMut(&str, &Sha, String) -> Result<BundleIn, String>,
+    ) -> Result<Order, String> {
+        let Purpose::Candidate { card, head, on, pushed, .. } = purpose else {
             return Err("not a candidate".into());
         };
         let c = &self.card;
         let p = &self.project;
-        let dir = self.home.trains().join(format!("{card}-{clone}"));
-        fresh_dir(&dir)?;
-        let d = dir.display().to_string();
-        let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), &d, &c.project).rw(d);
-        let head_in = self.bundle_in(&mut pl, exports, "head", head, "refs/mork/head".into())?;
-        let on_in = self.bundle_in(&mut pl, exports, "on", on, "refs/mork/on".into())?;
-        let pushed_in = match pushed {
-            Some(x) => Some(self.bundle_in(&mut pl, exports, "pushed", x, "refs/mork/pushed".into())?),
-            None => None,
-        };
+        let head = bundled("head", head, "refs/mork/head".into())?;
+        let on = bundled("on", on, "refs/mork/on".into())?;
+        let pushed = pushed.as_ref().map(|x| bundled("pushed", x, "refs/mork/pushed".into())).transpose()?;
         let branch = c.branch.clone().unwrap_or_else(|| card.as_str().to_owned());
         let dest = c.review.as_ref().and_then(|r| r.dest.clone()).filter(|dest| *dest != p.base);
-        let order = Order::Candidate {
+        Ok(Order::Candidate {
             tracked: std::iter::once(p.base.clone()).chain(dest).collect(),
             local_base: local_base(c, &branch, &p.base),
-            head: head_in,
-            on: on_in,
-            pushed: pushed_in,
+            head,
+            on,
+            pushed,
             branch,
             base: p.base.clone(),
-            exclude: p.copy.clone(),
-        };
-        pl.files.insert("work.json".into(), json_of(&order)?);
-        Ok(pl)
+            exclude,
+        })
     }
 }
 

@@ -1,9 +1,9 @@
 // Mork's own work in a full card's containers: its bundles made on the host, its order and bundles handed in, and its
 // result read back under fixed names and limits. Git runs on a seat's clone in the container alone.
 
-use std::fs::{File, Permissions};
+use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use mork_core::container::clones::{self, Work as Place};
@@ -16,24 +16,24 @@ use mork_types::work::Purpose;
 use mork_types::{AgentKey, JobId, Sha};
 use serde_json::{Value, json};
 
-use super::container_files::{hand_whole, link_or_copy};
 use super::queue_work::Judge;
 use super::work::{Plan, done, failed, finished, plan};
 use super::work_plan::{UNMERGED, Worktree, local_base};
 use super::{Engine, Input};
 use crate::git::{import, mirror};
+use crate::jobs::container_candidate::{self, IMAGE_ENV};
 use crate::jobs::container_clone::{Beside, Fresh};
 use crate::jobs::container_work::{
-    Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work,
+    HEADER_MOST, Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work, hand,
 };
 use crate::jobs::docker_attach::owned::BINARY;
+use crate::jobs::docker_attach::rootless;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::Folder;
 use crate::jobs::runner::FinalChecks;
 use crate::jobs::work::{BundleIn, Order as RunOrder, REBASED};
+use crate::paths::Home;
 
-// The largest JSON header line a container work result may carry.
-const HEADER_MOST: u64 = 1 << 20;
 // The largest pack of a removed container's unfinished work.
 const KEPT_MOST: u64 = 1 << 30;
 // The largest report of a project's checks.
@@ -52,7 +52,7 @@ impl Engine {
             Place::Host => return false,
             Place::Waits => self.pipe.work.wait(purpose),
             Place::Refused(why) => self.work_refused(purpose, &why, crate::clock::now_ms()),
-            Place::In(_) => self.prepare_work(purpose),
+            Place::In(_) | Place::Apart => self.prepare_work(purpose),
         }
         true
     }
@@ -130,22 +130,13 @@ pub(super) fn in_container(job: &mut Job, name: String) {
     spec.container = Some(InContainer { name, env: Default::default(), cwd: None });
 }
 
-/// Hands `files`' order and bundles in under `to/<job>`, whole at once, in place of what earlier work was handed.
-pub(super) fn hand(to: &Path, job: &str, files: &Path) -> io::Result<()> {
-    hand_whole(to, job, |part| {
-        for file in std::fs::read_dir(files)? {
-            let file = file?;
-            let name = file.file_name();
-            if name != ORDER && Path::new(&name).extension().is_none_or(|e| e != "bundle") {
-                continue;
-            }
-            let there = part.join(&name);
-            link_or_copy(&file.path(), &there)?;
-            // Another user of the container reads it, whatever the engine's umask. `containers/` is this host user's alone.
-            std::fs::set_permissions(&there, Permissions::from_mode(0o644))?;
-        }
-        Ok(())
-    })
+/// Makes the planned job the host's part of a container that it makes from `image` and removes itself.
+pub(super) fn apart(job: &mut Job, home: &Home, image: String) {
+    let spec = &mut job.spec;
+    spec.mounts.clear();
+    spec.env = BTreeMap::from([("MORK_JOB".to_owned(), job.id.to_string()), (IMAGE_ENV.to_owned(), image)]);
+    spec.wall = WallMode::None;
+    spec.argv.extend([home.root().display().to_string(), job.id.to_string()]);
 }
 
 // The most a file that leaves a container may hold; none for a name nothing brings out.
@@ -217,6 +208,33 @@ impl Worktree {
             Purpose::Check { .. } | Purpose::TrainRun { .. } => self.ran_in_container(purpose, &status, io, by),
             _ => Ok(finished(status)),
         }
+    }
+
+    /// The plan of what a container card has done in no container of its seats: its candidate.
+    pub(super) fn plan_apart(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
+        if !matches!(purpose, Purpose::Candidate { .. }) {
+            return Err("nothing of a container card runs on the host".into());
+        }
+        let id = &self.card.project;
+        let section = self.project.container.as_ref().ok_or_else(|| {
+            format!(
+                "{} runs in containers, so its candidate is made only in one, and [projects.{id}.container] is gone. \
+                 Put that section back before a retry",
+                self.card.id
+            )
+        })?;
+        let bin = self.argv.first().cloned().ok_or("Mork's own program has no path")?;
+        let mut pl = plan(purpose, JobKind::Bundle, vec![bin, "container-candidate".to_owned()], "/", id);
+        pl.apart = Some(section.image.clone());
+        let mut from = Bundles { of: self, pl: &mut pl, exports };
+        let made = self.candidate_order(purpose, Vec::new(), |what, at, into| from.add(what, at, into))?;
+        let order = Order { dir: clones::place(id), work: Work::Candidate(made) };
+        let (image, docker, author) = (section.image.clone(), rootless::socket()?, self.author.clone());
+        let host = container_candidate::Order { image, docker, author };
+        let json = |e: serde_json::Error| e.to_string();
+        pl.files.insert(ORDER.into(), serde_json::to_string(&order).map_err(json)?);
+        pl.files.insert(container_candidate::ORDER.into(), serde_json::to_string(&host).map_err(json)?);
+        Ok(pl)
     }
 
     pub(super) fn plan_contained(

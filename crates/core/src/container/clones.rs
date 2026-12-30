@@ -153,6 +153,8 @@ pub(crate) fn owe(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 pub enum Work {
     /// On the host, as for a card whose clone is there.
     Host,
+    /// In a container of its own, made for it alone and gone with it.
+    Apart,
     /// In the container of this name, now.
     In(String),
     /// Its container isn't ready, or something else runs in it.
@@ -161,10 +163,13 @@ pub enum Work {
     Refused(String),
 }
 
-/// Where the work is done now. Git alone makes a candidate, in a repository of Mork's own on the host.
+/// Where the work is done now.
 pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     let card = w.card().and_then(|c| state.cards.get(c)).filter(|c| owns(c));
-    let Some(card) = card.filter(|_| !matches!(w, Purpose::Candidate { .. })) else { return Work::Host };
+    let Some(card) = card else { return Work::Host };
+    if matches!(w, Purpose::Candidate { .. }) {
+        return Work::Apart;
+    }
     if verify::does(card, w) {
         return verify::work(state, config, card, w);
     }

@@ -352,6 +352,7 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     engine.sweep_snapshots();
     engine.sweep_bundles();
     engine.sweep_builds();
+    engine.sweep_candidates();
     crate::attachments::drop_incoming(&engine.opts.home);
     engine.sweep_attachments();
     t.step("sweep_bundles");

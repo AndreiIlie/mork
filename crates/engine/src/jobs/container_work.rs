@@ -2,8 +2,9 @@
 //! the seat's clone only there. What the work makes leaves on its output: one line of JSON, then the files it names.
 
 use std::collections::BTreeSet;
-use std::fs::File;
+use std::fs::{File, Permissions};
 use std::io::{self, Read as _, Seek, SeekFrom, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -12,8 +13,11 @@ use serde_json::{Value, json};
 
 use super::container_clone::{Fresh, clone};
 use super::sandbox_work::{KEEP, KEEP_AS};
-use super::work::{BundleIn, WorkError, dirty_paths, fetch_forward, fetch_in, git, git_no_hooks, io_err, local_base};
+use super::work::{
+    BundleIn, Order as RunOrder, WorkError, dirty_paths, fetch_forward, fetch_in, git, git_no_hooks, io_err, local_base,
+};
 use crate::files;
+use crate::snapshots::tree;
 
 /// The file of a handed folder that holds its order.
 pub const ORDER: &str = "order.json";
@@ -27,6 +31,8 @@ pub const REPORT: &str = "final-checks.json";
 pub const LOG: &str = "suite.out";
 /// The most of a builder's output that leaves the container: a longer one's end.
 pub const LOG_MOST: u64 = 64 << 20;
+/// The largest line of JSON that a result may begin with.
+pub const HEADER_MOST: u64 = 1 << 20;
 /// In a clone: no turn has run in it yet, so its files are still Mork's to put back.
 pub const UNUSED: &str = ".git/mork/unused";
 // How often a clone may move under its reader before the reader gives up.
@@ -55,9 +61,11 @@ pub enum Work {
     /// The project's install, whose words and exit are this program's own.
     Install(Install),
     /// The checks or the suite on one commit, as the merge queue runs them on the host.
-    Run(super::work::Order),
+    Run(RunOrder),
     /// The same in a clone made for them alone, by the rules of the host's own: what they leave beside its files is theirs.
-    Verify(super::work::Order),
+    Verify(RunOrder),
+    /// A candidate, made in a container of its own: no clone is there, and it begins once a byte comes in.
+    Candidate(RunOrder),
 }
 
 /// The install's command, and the branch and the commit that a clone no turn has run in is put back to first.
@@ -82,6 +90,46 @@ pub struct Read {
 pub struct Header {
     pub status: Value,
     pub files: Vec<(String, u64)>,
+}
+
+/// Hands a job what `fill` puts into a folder: the seat finds it under `to/<job>`, whole at once, in place of what an
+/// earlier job was handed. What is there already stays.
+pub(crate) fn hand_whole(to: &Path, job: &str, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let dest = to.join(job);
+    if dest.exists() {
+        return Ok(());
+    }
+    tree::remove(to)?;
+    let part = to.join(format!(".{job}"));
+    for dir in [to, part.as_path()] {
+        std::fs::create_dir(dir)?;
+        std::fs::set_permissions(dir, Permissions::from_mode(0o755))?;
+    }
+    fill(&part)?;
+    std::fs::rename(part, dest)
+}
+
+/// The same file at `to`, or a copy where the two folders can't share one.
+pub(crate) fn link_or_copy(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(drop))
+}
+
+/// Hands `files`' order and bundles in under `to/<job>`, whole at once, in place of what earlier work was handed.
+pub(crate) fn hand(to: &Path, job: &str, files: &Path) -> io::Result<()> {
+    hand_whole(to, job, |part| {
+        for file in std::fs::read_dir(files)? {
+            let file = file?;
+            let name = file.file_name();
+            if name != ORDER && Path::new(&name).extension().is_none_or(|e| e != "bundle") {
+                continue;
+            }
+            let there = part.join(&name);
+            link_or_copy(&file.path(), &there)?;
+            // Another user of the container reads it, whatever the engine's umask. The folder around it is this host user's alone.
+            std::fs::set_permissions(&there, Permissions::from_mode(0o644))?;
+        }
+        Ok(())
+    })
 }
 
 pub fn main(args: &[String]) -> i32 {
@@ -133,6 +181,7 @@ fn done(job: &str) -> Result<i32, WorkError> {
         },
         Work::Run(run) => ran(dir, run, Some(job), &scratch.0)?,
         Work::Verify(run) => ran(dir, run, None, &scratch.0)?,
+        Work::Candidate(made) => candidate(made, &handed, &scratch.0)?,
     };
     sent(outcome).map(|()| 0)
 }
@@ -252,7 +301,7 @@ pub(super) fn changed((branch, head, dirty): &Found, now: &Found) -> Option<Stri
 }
 
 // The run's own files are beside the clone; a failed one's log is copied into its builder's, for `job`, to read there.
-fn ran(dir: &Path, order: &super::work::Order, job: Option<&str>, io: &Path) -> Result<Outcome, WorkError> {
+fn ran(dir: &Path, order: &RunOrder, job: Option<&str>, io: &Path) -> Result<Outcome, WorkError> {
     super::runner::final_run(dir, io, order, job.is_some())?;
     let status: Value = files::read_json(&io.join("final.json"))
         .map_err(io_err("the run's result"))?
@@ -272,6 +321,27 @@ fn ran(dir: &Path, order: &super::work::Order, job: Option<&str>, io: &Path) -> 
     }
     files.retain(|(_, path)| path.exists());
     Ok((status, files))
+}
+
+fn candidate(order: &RunOrder, handed: &impl Fn(&BundleIn) -> BundleIn, at: &Path) -> Result<Outcome, WorkError> {
+    let mut order = order.clone();
+    if let RunOrder::Candidate { head, on, pushed, .. } = &mut order {
+        for b in [Some(head), Some(on), pushed.as_mut()].into_iter().flatten() {
+            *b = handed(b);
+        }
+    }
+    // Whoever made the container checks its memory limit first.
+    io::stdin().read_exact(&mut [0]).map_err(io_err("the word to begin"))?;
+    let (dir, io) = (at.join("tree"), at.join("io"));
+    for made in [&dir, &io] {
+        std::fs::create_dir(made).map_err(io_err(made.display().to_string()))?;
+    }
+    super::runner::candidate(&dir, &io, &order)?;
+    let status: Value = files::read_json(&io.join("made.json"))
+        .map_err(io_err("the candidate"))?
+        .ok_or_else(|| WorkError::Order("no candidate was made".into()))?;
+    let out = io.join(OUT);
+    Ok((status, out.exists().then_some((OUT, out)).into_iter().collect()))
 }
 
 // The end of a log too long to leave whole, led by a line that says so.

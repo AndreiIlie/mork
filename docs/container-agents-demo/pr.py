@@ -875,9 +875,11 @@ def host_isolation():
     scene("8. Host ran nothing of the container project's scripts and no container leftovers remain")
     demo_jobs = [(what, j) for what, j in work() if j["owner"].startswith("pr-demo-")
                  or (j.get("purpose") or {}).get("card", "").startswith("pr-demo-")]
-    elsewhere = {what for what, j in demo_jobs if not j["spec"].get("container")}
-    check(f"of all {len(demo_jobs)} `demo` PR review jobs, the host ran Git candidate jobs alone",
-          elsewhere == {"candidate"}, elsewhere)
+    elsewhere = {(what, common.apart(what, j)) for what, j in demo_jobs if not j["spec"].get("container")}
+    check(f"of all {len(demo_jobs)} `demo` PR review jobs, those in no seat's container were candidates, each made in one"
+          " of its own", elsewhere == {("candidate", True)}, elsewhere)
+    check("nothing of those containers is left", within("them to go", lambda: not common.candidates_left()),
+          common.candidates_left())
     # Completed reopenable host reviews keep only `.git/mork/` after `RemoveClone { keep_proofs: true }`
     # (stops::end, doctor::proofs_only and upkeep::prune_cards).
     expected_legacy = [".git/mork/proofs/round-1/1-check.sh", ".git/mork/proofs/round-1/wanted"]

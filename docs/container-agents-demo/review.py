@@ -6,9 +6,11 @@ usage: review.py <scratch folder> <image> <the other build's commit>, as common.
 
 import contextlib
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import builder
@@ -20,7 +22,7 @@ from builder import (
 from common import (
     HOME, IMAGE, ROOT, SEATS, check, cleaned, container, ctl, did, docker, ends_without_mork, entities, environment,
     git, host_project, inside, kill_main, kill_mini, lay_out, line, log, messages, play, prompts, run_inside, scene,
-    sign_in, start, stuck, tell, turns, wait, within, write,
+    sign_in, skip, start, stuck, tell, turns, wait, within, write,
 )
 
 BRANCH = "reader"
@@ -396,14 +398,16 @@ def passing():
 
 
 @contextlib.contextmanager
-def changed_image():
-    """Has the project's image name another image, whose ID it gives, and the first one again after."""
+def changed_image(does="true"):
+    """Has the project's image name another image, in which root did that, and the first one again after. Gives its ID."""
     first, other = f"{IMAGE}-first", f"{IMAGE}-other"
     docker("tag", IMAGE, first)
     try:
-        draft = docker("create", "--network", "none", IMAGE).stdout.strip()
+        draft = docker("create", "--network", "none", "--user", "0", "--entrypoint", "sh", IMAGE, "-c", does)
+        draft = draft.stdout.strip()
         try:
-            docker("commit", "--change", "LABEL demo.image=other", draft, other)
+            docker("start", "-a", draft)
+            docker("commit", "--change", "LABEL demo.image=other", "--change", "USER node", draft, other)
         finally:
             docker("rm", draft)
         docker("tag", other, IMAGE)
@@ -464,14 +468,130 @@ def bare():
           card(this)["review"]["finished"].get("clean") and len(results("container.named")) == named, card(this)["run"])
 
 
+# A Git that waits until its container has a file that lets it go on.
+SLOW = '''at=$(command -v git) && mv "$at" "$at.real" && cat > "$at" <<END && chmod 755 "$at"
+#!/bin/sh
+: > /tmp/begun
+while ! test -e /tmp/go; do sleep 0.1; done
+exec "$at.real" "\\$@"
+END'''
+
+
+def making():
+    """The last candidate's job and its container, once Git has begun in it."""
+
+    def begun_in():
+        job = [j for what, j in work() if what == "candidate"][-1]
+        box = common.candidate_box(job)
+        begun = docker("exec", box, "test", "-e", "/tmp/begun", ok=False).returncode == 0
+        return begun and (job, box)
+
+    return wait("Git to begin", begun_in)
+
+
+def host_side(job):
+    """The process of the host that made the container for the job."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            words = open(f"/proc/{pid}/cmdline").read().split("\0")
+        except OSError:
+            continue
+        if words[1:4] == ["container-candidate", HOME, job["id"]]:
+            return int(pid)
+    raise LookupError(job["id"])
+
+
+def making_candidates():
+    scene("10. A candidate is made in a container of its own, which goes however it ends")
+    git("branch", "clash", BRANCH)
+    clash, this = commit("repo", "clash", "Add another base.txt", base="mine\n"), "branch-demo-clash"
+    named = len(results("container.named"))
+    review(branch="clash")
+    wait("the conflict", lambda: results("entry.conflict"))
+    told = results("entry.conflict")[-1]
+    check("a branch that conflicts with the base has the path and both commits named, and no container for its commands",
+          (told["files"], told["head"], told["on"]) == (["base.txt"], clash, git("rev-parse", "master"))
+          and len(results("container.named")) == named, told)
+    wait("that review's end", lambda: card(this)["stage"] == "done")
+
+    commit("repo", BRANCH, "Change one.txt again", one="again\n")
+    aside = f"{IMAGE}-aside"
+    docker("tag", IMAGE, aside)
+    docker("image", "rm", IMAGE)
+    try:
+        review()
+        words = held()
+    finally:
+        docker("tag", aside, IMAGE)
+        docker("image", "rm", aside)
+    check("without the project's image the candidate isn't made, and the red ask says why",
+          "candidate" in words and f"Docker has no image `{IMAGE}`" in words, words)
+
+    with changed_image(SLOW):
+        ok, said = resumed()
+        job, box = making()
+        seen = common.inspect(box)
+        mounts = [(m["Source"], m["Destination"], m["RW"]) for m in seen["Mounts"]]
+        files = docker("exec", box, "find", "/run/mork", "-type", "f", "-printf", "%P\n").stdout.split()
+        given = {f"work/{job['id']}/{name}" for name in ("order.json", "head.bundle", "on.bundle")}
+        check("`resume` makes it in a new container with one read-only folder: Mork's program, the order and the commits",
+              ok and mounts == [(f"{HOME}/candidates/{job['id']}/run", "/run/mork", False)]
+              and set(files) == {"mork", *given}, (said, mounts, files))
+        env = {e.split("=", 1)[0] for e in seen["Config"]["Env"]}
+        check("it has no network and nothing of Mork's in its environment, and shares the containers' memory limit",
+              seen["HostConfig"]["NetworkMode"] == "none" and seen["HostConfig"]["CgroupParent"] == common.SLICE
+              and "GIT_AUTHOR_NAME" in env and not [e for e in env if e.startswith("MORK_")], sorted(env))
+        os.kill(host_side(job), signal.SIGKILL)
+        words = held()
+        check("its host's process is killed: the review waits behind a red ask, and the container and its folder go",
+              "candidate" in words and within("them to go", lambda: not common.candidates_left()),
+              (words, common.candidates_left()))
+        docker_away()
+
+    ok, said = resumed()
+    at, _ = candidate()
+    under_way("install", at)
+    parents = {there("rev-parse", ref, seat=VERIFY) for ref in ("HEAD^1", "HEAD^2")}
+    check("`resume` makes the candidate again, of the branch and the base",
+          ok and parents == {git("rev-parse", BRANCH), git("rev-parse", "master")}, (said, parents))
+    common.PLACES[VERIFY] = REVIEW
+    cleaned("`close`", lambda: ctl("close", REVIEW, "only its candidate was wanted"))
+    common.PLACES.clear()
+    check("nothing of any candidate's container is left", within("them to go", lambda: not common.candidates_left()),
+          common.candidates_left())
+
+
+def docker_away():
+    title = "Docker stops while a candidate is made"
+    if os.environ.get("DEMO_RESTART_DOCKER") != "1":
+        return skip(title, "it stops every container of this Docker: set DEMO_RESTART_DOCKER=1")
+    if others := docker("ps", "-q").stdout.split():
+        return skip(title, f"{len(others)} other containers run here")
+    resumed()
+    making()
+    service = lambda does: subprocess.run(["systemctl", "--user", does, "docker"], check=True)
+    service("stop")
+    try:
+        first = held()
+        ok, said = ctl("resume", REVIEW)
+        second = wait("another red ask", lambda: [w for w in stuck() if w != first], losing=True)[0]
+    finally:
+        service("start")
+    end = time.monotonic() + common.PATIENCE
+    while docker("info", ok=False).returncode and time.monotonic() < end:
+        time.sleep(0.5)
+    check(f"{title}: the review waits behind a red ask, and so does a `resume` without it, which names Docker",
+          ok and "candidate" in first and "connection to Docker failed" in second, (first, said, second))
+
+
 def host():
-    scene("10. The host ran nothing of the project's")
-    elsewhere = {what for what, j in work() if not j["spec"].get("container")}
-    check(f"of all {len(work())} jobs, turns or not, the host made the candidates alone", elsewhere == {"candidate"},
-          elsewhere)
+    scene("11. The host ran nothing of the project's")
+    elsewhere = {(what, common.apart(what, j)) for what, j in work() if not j["spec"].get("container")}
+    check(f"of all {len(work())} jobs, turns or not, those in no recorded container were candidates, each made in one of"
+          " its own", elsewhere == {("candidate", True)}, elsewhere)
     left = lambda: [n for d in ("clones", "trains") if os.path.isdir(f"{HOME}/{d}") for n in os.listdir(f"{HOME}/{d}")]
     check("no command of the project ran there, and no clone is left",
-          within("the candidates' clones to go", lambda: not left()) and not os.path.exists(MARK), left())
+          within("every clone to go", lambda: not left()) and not os.path.exists(MARK), left())
     heads = subprocess.run(["git", "-C", MIRROR, "branch", "--list", "master", "--format=%(objectname)"],
                            env=environment(), capture_output=True, text=True).stdout.strip()
     check("nothing landed: the base is where it was moved to", heads == git("rev-parse", "master"), heads)
@@ -490,6 +610,7 @@ def run():
     remembering()
     closing()
     bare()
+    making_candidates()
     host()
 
 

@@ -32,9 +32,10 @@ A commit that moved, or a path that isn't clean, new files included, voids the r
 Its review's seats run in containers too, each with a clone of its own at that commit, and a finding goes from one to another, and to the builder, as a folder.
 A moved base is never merged into it by the engine before it is published, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
 On a repository with pull requests the engine does make two commits itself: the approved head merged with a moved base, and the pull request's pushed head merged with a builder's head that lacks it.
+It makes them in a container for that commit alone, as every candidate of a card whose seats run in containers, and never on the host.
 Those are checked and tested in a verification container instead, as a standalone review's are, and a failure comes back to the builder.
 
-**A standalone branch or PR review whose seats run in containers** has its candidate checked and tested in a verification container instead: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
+**A standalone branch or PR review whose seats run in containers** has its candidate made in a container of its own too, then checked and tested in a verification container: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
 Its results name the commit, the image and the command, and a remembered suite pass counts only for the same tree, command and image.
 A run that moved the commit or changed a tracked file, or a container that was lost, holds the review behind a red ask, and `resume` runs it again in a new one.
 

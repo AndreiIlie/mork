@@ -196,28 +196,6 @@ impl Copying<'_> {
     }
 }
 
-/// Hands a job what `fill` puts into a folder: the seat finds it under `to/<job>`, whole at once, in place of what an
-/// earlier job was handed. What is there already stays.
-pub(super) fn hand_whole(to: &Path, job: &str, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    let dest = to.join(job);
-    if dest.exists() {
-        return Ok(());
-    }
-    tree::remove(to)?;
-    let part = to.join(format!(".{job}"));
-    for dir in [to, part.as_path()] {
-        std::fs::create_dir(dir)?;
-        std::fs::set_permissions(dir, Permissions::from_mode(0o755))?;
-    }
-    fill(&part)?;
-    std::fs::rename(part, dest)
-}
-
-/// The same file at `to`, or a copy where the two folders can't share one.
-pub(super) fn link_or_copy(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(drop))
-}
-
 /// What the seat is told of the inputs that were left out.
 pub(super) fn left_line(left: &[String]) -> String {
     if left.is_empty() {

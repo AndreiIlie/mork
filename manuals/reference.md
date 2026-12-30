@@ -244,7 +244,7 @@ Report cards, look-backs, full cards with the reviews of their branches, and sta
 A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container, but for a commit that Mork makes on its PR's head, as "A hosted full card's own candidates" below says.
 Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
-On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, candidates, landings and pushes, plus the forge calls that open, update, read and merge a full card's PR, and forge reads, thread reads and posting for a PR review.
+On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, landings and pushes and to take in what a container made, plus the forge calls that open, update, read and merge a full card's PR, and forge reads, thread reads and posting for a PR review.
 A report card's `start` is refused with nothing made in a project that lists `copy` files, and creates no host working clone, host `install` or host preview port.
 A full card's `start` is refused with nothing made in a project that lists `copy` files.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
@@ -391,6 +391,18 @@ A look-back's own inputs, `lookback.json` and for a Dream `corrections.json`, go
 When one of them is missing, unreadable or past the limits, the seat's turn doesn't start: its error names the file and the reason.
 Put a missing or unreadable file right and `resume` the seat; `close` a run whose inputs can't fit.
 
+**A container card's candidates.**
+Each commit that Mork makes itself for these cards, the submitted head merged with the base and with the PR's pushed head when it lacks that, is made by Git in a new container for that commit alone, never on the host nor in a seat's container.
+So is a candidate that needs no merge, and one made again by `resume`.
+The container is made from the project's image, on the Docker that `### container` asks for and under the same `agents.slice`, with no network.
+Its one mount is a read-only folder with Mork's program, the order and bundles of the commits to merge: no checkout, seat's files, login, token or socket is there.
+Its commits carry the project's configured author, and Git and its system settings are the image's.
+Mork takes the result into its own repository by the rules of a builder's bundle above, but that a new commit must descend from every commit it was made of; its tree must be the one named, and a result without a bundle must name one of the commits handed in.
+The container goes when the job ends, and what a stop, a kill or a restart left goes once the job has settled, at Mork's start or at its regular clean-up.
+Until then its files are in `candidates/<job>/` under Mork home.
+If Docker doesn't answer, isn't rootless or lacks the image, or the project's section is gone, a red ask says so and `resume` tries again: nothing falls back to the host.
+The job of such a candidate has no `container` in its record, which only a seat's or a verification container's has, and `wall` is `none`: its command `container-candidate` and its environment's `MORK_CANDIDATE_IMAGE` tell it from work on the host.
+
 **A full card's install, checks and suite.**
 Mork runs them in the builder's container and clone, never on the host, as its other work there, but for the candidates that "A hosted full card's own candidates" below names.
 The project's `install` runs once the clone is made and before the builder's first turn, again in a container that replaces a lost one, and again before each suite.
@@ -432,8 +444,8 @@ A failure goes back to the builder.
 A failed install's or suite's whole log is put in the card's `work/` folder, so that the builder's next turn finds it at `/run/mork/inputs/suite-logs/<job>.out`, within that copy's limits.
 
 **A standalone review's verification.**
-Its candidate, the branch or PR with its destination merged in, is made on the host by Git alone, as every candidate is.
-Mork then makes one container for it from the project's image, with a clone at that commit on the branch and `origin/<base>` (or `origin/<dest>` for a PR into another branch) beside it.
+Its candidate, the branch or PR with its destination merged in, is made as "A container card's candidates" above says.
+Mork then makes another container for it from the project's image, with a clone at that commit on the branch and `origin/<base>` (or `origin/<dest>` for a PR into another branch) beside it.
 No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
 The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
 For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.

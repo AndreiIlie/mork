@@ -6,6 +6,7 @@ use mork_types::Sha;
 use mork_types::view::PinLine;
 
 use super::{Engine, Phase};
+use crate::jobs::container_candidate;
 use crate::{builds, git};
 
 impl Engine {
@@ -59,6 +60,21 @@ impl Engine {
         let home = self.opts.home.clone();
         std::thread::spawn(move || {
             for words in builds::contained::remove(&left) {
+                super::upkeep::log(&home, &words);
+            }
+        });
+    }
+
+    /// Removes what container cards' ended candidates left, as [`Self::sweep_builds`] does.
+    pub(super) fn sweep_candidates(&self) {
+        let running = self.state.jobs.values().filter(|j| j.settled.is_none()).map(|j| j.id.as_str()).collect();
+        let left = container_candidate::leftovers(&self.opts.home, &running);
+        if left.is_empty() {
+            return;
+        }
+        let home = self.opts.home.clone();
+        std::thread::spawn(move || {
+            for words in container_candidate::remove(&home, &left) {
                 super::upkeep::log(&home, &words);
             }
         });

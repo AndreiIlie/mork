@@ -430,6 +430,7 @@ impl Engine {
             };
             self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Cut { session, lost: None } });
             self.close_turn(id);
+            self.sweep_candidates();
         }
         self.live.remove(id);
     }

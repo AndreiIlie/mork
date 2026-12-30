@@ -248,7 +248,7 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
 }
 
 /// The same run in a clone made anew, the old one released: what a held run left there can't stop the next. A verification
-/// container's is in a new one, whose clone needs no candidate made again on the host.
+/// container's is in a new one, whose clone needs no candidate made again.
 pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
     let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
     let Some(Landing::Test(k)) = &mut c.landing else { return None };

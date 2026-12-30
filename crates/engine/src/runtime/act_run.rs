@@ -316,8 +316,8 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
     let before = mirror::rev(&c.home, &m, &r);
     let got = if mork_core::container::clones::owns(k) {
         let base = k.fork.as_ref().or(k.base_tip.as_ref()).ok_or_else(|| failed("the card has no base"))?;
-        let e = import::Expected { name: OUT_REF, head: head.as_str(), base: base.as_str() };
-        import::checked(&c.home, &m, &bundle, card.as_str(), e).map_err(failed)?
+        let e = import::Expected { name: OUT_REF, head: head.as_str(), on: &[base.as_str()] };
+        import::checked(&c.home, &m, &bundle, &r, e).map_err(failed)?
     } else {
         mirror::bundle_in(&c.home, &m, &bundle, &r).map_err(failed)?
     };

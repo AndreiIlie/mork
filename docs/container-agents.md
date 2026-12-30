@@ -24,7 +24,7 @@ One script runs it on a host you can throw away, in one of eight ways: a report 
   The run with the real CLIs needs a host without it.
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
 - `git`, `tar`, `python3` and a `bwrap` that can make a user namespace.
-  Mork uses `bwrap` for host-mode cards and reports, such as the host project in the real-CLI, builder and look-back runs.
+  Mork uses `bwrap` for host-mode cards and reports alone, such as the host project in the real-CLI, builder and look-back runs.
 - A local base image with Node, Git, `tar`, glibc 2.35 or newer, `libgcc_s` and a user `node`.
   Use `docker pull node:24-trixie` for the report, builder, preview, branch review, PR review and look-back runs (every container card now needs Git and `/work/<project>`).
   Without CLIs and system certificates this base alone is [no image for live agents](#an-image-for-live-agents).
@@ -67,7 +67,7 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 | `DEMO_SELF_BUILD` | unset | `1` chooses [the self-build's run](#the-self-builds-run) |
 | `DEMO_SOURCE` | the script's own checkout | The checkout whose last commit the self-build's run builds |
 | `BASE_IMAGE` | `node:24-trixie`; none for the self-build's, required | The local image the script builds on |
-| `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn or a build, unless another container runs there |
+| `DEMO_RESTART_DOCKER` | unset | `1` also restarts this user's Docker during a turn, a build or the making of a candidate, unless another container runs there |
 | `DOCKER_HOST` | `docker.sock` in `XDG_RUNTIME_DIR` | A local `unix://` socket |
 
 It takes a few minutes.
@@ -143,6 +143,7 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 
 The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks that the landed commit brings.
 None does, at the refused push and its retry either.
+The four candidates of the three cards are each made in a container of their own, and nothing of those is left.
 
 ## The preview's run
 
@@ -202,8 +203,14 @@ Each of the project's commands waits until the script lets it go on, so that it 
   Once the image's name stands for another image, the suite runs again too.
 - In a project without checks, a branch whose suite is remembered gets no container at all.
 - `close` during an install leaves nothing.
+- A branch that conflicts with the base ends its review with the path and both commits named, and gets no container for the project's commands.
+- Without the project's image, a candidate isn't made and a red ask says so.
+  `resume` makes it in a new container, whose Git is held meanwhile: it has one read-only folder with Mork's program, the order and the commits, no network and nothing of Mork's in its environment.
+  Its process on the host is killed: the container and its folder go, and `resume` makes the candidate again.
+  With `DEMO_RESTART_DOCKER=1` Docker is also stopped meanwhile, unless another container runs there: a `resume` without it is refused in words that name Docker, and one after its return goes through.
 
-The host runs nothing but the Git jobs that make the candidates.
+The host runs nothing for the review, and nothing is left of the containers that made its candidates.
+Mork records those as no seat's, so a job of theirs has no `container` and its `wall` is `none`: the run knows it by its command, `container-candidate`, and by `MORK_CANDIDATE_IMAGE` in its environment.
 
 ## The PR review's run
 
@@ -294,7 +301,7 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 - Compatible reload, `rereview` and external removal: reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs; `rereview` reopens an ended host PR review of a hosted full card in containers while the full card stays on the host, imports the open host finding, its proof script and its sibling fixture under `#1` so it can be re-raised and copied into the host builder's clone under `.git/mork/findings/existing/1/`, then resolves `#1` on a follow-up `rereview`; deleting `reviewer-1`'s stopped container with `docker rm -f` recreates it cleanly with a fresh session, its original task and finding #3 on the next commit without a red ask.
 - Plain manual `review`, `reword` and `answer`: an untagged non-base PR starts on `review`, a finding hitting `[internals] words` is returned once, refused on post and posted cleanly after `mork ctl reword`, and a second manual `review` restarts its stopped container, reads a colleague reply and answers it with `mork ctl answer`.
 - Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-7 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
-- Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with only Git candidate jobs run on the host for container reviews.
+- Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with nothing run on the host for container reviews: Git makes their candidates in containers of their own.
 
 ## The hosted full cards' run
 
@@ -336,7 +343,7 @@ Each repository writes down every update of a branch, so that the script can tel
   An outside push is verified and published as on Bitbucket.
   Another is under verification, and the builder in a turn, when the PR is merged by hand: the card lands, and both end.
 - At the end no container, network or clone is left.
-  For the cards in containers the host ran only the Git jobs that make candidates.
+  For the cards in containers the host ran nothing: Git made their candidates in containers of their own.
   Each commit that Mork pushed was pushed once, after its review passed.
 
 The host's card comes first for a reason: a Mork from before `96bea253` leaves its builder without that request, so the run stops there.

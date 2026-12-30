@@ -56,8 +56,7 @@ impl Engine {
             match (exit, exit.and_then(|e| e.code)) {
                 (_, Some(code)) => {
                     let ok = code == 0;
-                    if ok && (self.read_candidate(job, &purpose, &dir.io()) || self.read_contained(job, &purpose, &dir))
-                    {
+                    if ok && (self.read_candidate(job, &purpose, &dir) || self.read_contained(job, &purpose, &dir)) {
                         return;
                     }
                     let words = self.failure_words(job, &purpose, &dir, code);
@@ -80,6 +79,7 @@ impl Engine {
         self.pipe.review_threads.remove(&job.id);
         self.apply(&Event::JobEnded { id: job.id.clone(), end });
         self.live.remove(&job.id);
+        self.sweep_candidates();
     }
 
     // A job that no exit ended: its own last words, or the signal that ended it when it had none.

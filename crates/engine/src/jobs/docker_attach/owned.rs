@@ -16,6 +16,8 @@ use super::rootless::SLICE;
 pub const LABEL: &str = "mork.container";
 /// The label holding the name of a container that builds Mork, which no state records.
 pub const BUILD_LABEL: &str = "mork.build";
+/// The label holding the name of a container that makes one candidate, which no state records.
+pub const CANDIDATE_LABEL: &str = "mork.candidate";
 /// Where the seat's socket folder is mounted.
 pub const SOCKET_DIR: &str = "/run/mork";
 /// Where the container's copy of the build is mounted.
@@ -43,6 +45,17 @@ pub struct Build<'a> {
     pub name: &'a str,
     pub image_id: &'a str,
     pub script: &'a str,
+    pub env: &'a [String],
+}
+
+/// What the container of one candidate is made of.
+#[derive(Debug, Clone, Copy)]
+pub struct Candidate<'a> {
+    pub name: &'a str,
+    pub image_id: &'a str,
+    pub job: &'a str,
+    /// The host folder mounted at [`SOCKET_DIR`]: the build, as `mork`, and what the job is handed.
+    pub folder: &'a str,
     pub env: &'a [String],
 }
 
@@ -146,6 +159,11 @@ impl DockerClient {
         if matches!(r.status, 200 | 204 | 404) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
     }
 
+    fn create(&self, name: &str, body: &Value) -> Result<(), AttachError> {
+        let r = self.call("POST", &format!("/containers/create?name={}", validate_container_id(name)?), Some(body))?;
+        if matches!(r.status, 200 | 201) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
+    }
+
     /// Creates the container, not started: on its own network, no port published, no restart, the host's folders
     /// read-only.
     pub fn create_owned(&self, s: Spec<'_>) -> Result<(), AttachError> {
@@ -163,9 +181,7 @@ impl DockerClient {
                 "Mounts": [mount(s.sockets, SOCKET_DIR), mount(s.binary, BINARY)],
             },
         });
-        let r =
-            self.call("POST", &format!("/containers/create?name={}", validate_container_id(s.name)?), Some(&body))?;
-        if matches!(r.status, 200 | 201) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
+        self.create(s.name, &body)
     }
 
     /// Creates the container of one build of Mork, not started: on its own network, with nothing of the host's in it. Its
@@ -190,9 +206,33 @@ impl DockerClient {
                 "LogConfig": {"Type": "none"},
             },
         });
-        let r =
-            self.call("POST", &format!("/containers/create?name={}", validate_container_id(b.name)?), Some(&body))?;
-        if matches!(r.status, 200 | 201) { Ok(()) } else { Err(docker_http_error(r.status, &r.body)) }
+        self.create(b.name, &body)
+    }
+
+    /// Creates the container of one candidate, not started: on no network, with one folder of the host's, read-only. Its
+    /// output reaches whoever attached before its start, and Docker keeps none.
+    pub fn create_candidate(&self, c: Candidate<'_>) -> Result<(), AttachError> {
+        let body = json!({
+            "Image": c.image_id,
+            "Entrypoint": [format!("{SOCKET_DIR}/mork"), "container-work"],
+            "Cmd": [c.job],
+            "Env": c.env,
+            "OpenStdin": true,
+            "StdinOnce": true,
+            "AttachStdin": true,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Labels": {CANDIDATE_LABEL: c.name},
+            "HostConfig": {
+                "Init": true,
+                "NetworkMode": "none",
+                "CgroupParent": SLICE,
+                "RestartPolicy": {"Name": "no"},
+                "LogConfig": {"Type": "none"},
+                "Mounts": [mount(c.folder, SOCKET_DIR)],
+            },
+        });
+        self.create(c.name, &body)
     }
 
     /// Stops the container, keeping its files.

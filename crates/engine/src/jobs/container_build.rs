@@ -102,9 +102,7 @@ fn built(folder: &Path) -> Result<bool, String> {
     let source = File::open(folder.join(SOURCE)).map_err(|e| format!("the commit's archive: {e}"))?;
     let docker = DockerClient::from_socket(order.docker.clone())?;
     rootless::check(&docker)??;
-    let missing =
-        || format!("Docker has no image `{}`: build or load it there, since Mork never pulls one", order.image);
-    let image_id = docker.image_id(&order.image)?.ok_or_else(missing)?;
+    let image_id = image_id(&docker, &order.image)?;
     File::create(folder.join(ASKED)).and_then(|f| f.sync_all()).map_err(|e| format!("the build's folder: {e}"))?;
     let name = &order.container;
     docker.ensure_network(name, BUILD_LABEL)?;
@@ -119,6 +117,11 @@ fn built(folder: &Path) -> Result<bool, String> {
         rootless::limited(pid, &started.id)?;
     }
     followed(&docker, &order, attached, source)
+}
+
+pub(super) fn image_id(docker: &DockerClient, image: &str) -> Result<String, String> {
+    let missing = || format!("Docker has no image `{image}`: build or load it there, since Mork never pulls one");
+    docker.image_id(image)?.ok_or_else(missing)
 }
 
 fn followed(docker: &DockerClient, order: &Order, attached: Upgraded, mut source: File) -> Result<bool, String> {
@@ -140,18 +143,8 @@ fn followed(docker: &DockerClient, order: &Order, attached: Upgraded, mut source
             StreamKind::Stdout => {}
         }
     }
-    let exit = docker.wait_exit(&order.container)?;
-    if exit.oom_killed {
-        return Err("the build's container ran out of memory".into());
-    }
-    if let Some(e) = exit.error {
-        return Err(format!("the build's container failed: {e}"));
-    }
-    match exit.status_code {
-        0 => {}
-        // Its log doesn't say so.
-        KILLED => return Err("the build's container was killed".into()),
-        _ => return Ok(false),
+    if !succeeded(docker, &order.container, "build")? {
+        return Ok(false);
     }
     if let Some(why) = wrong {
         return Err(why);
@@ -161,6 +154,23 @@ fn followed(docker: &DockerClient, order: &Order, attached: Upgraded, mut source
         return Err("the build's results ended early".into());
     }
     Ok(true)
+}
+
+/// Waits for the container of a `what` to end: false when its program failed, with its own last words as the reason.
+pub(super) fn succeeded(docker: &DockerClient, name: &str, what: &str) -> Result<bool, String> {
+    let exit = docker.wait_exit(name)?;
+    if exit.oom_killed {
+        return Err(format!("the {what}'s container ran out of memory"));
+    }
+    if let Some(e) = exit.error {
+        return Err(format!("the {what}'s container failed: {e}"));
+    }
+    match exit.status_code {
+        0 => Ok(true),
+        // Its log doesn't say so.
+        KILLED => Err(format!("the {what}'s container was killed")),
+        _ => Ok(false),
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -254,22 +264,32 @@ pub fn removed(folder: &Path) -> Result<(), String> {
         && let Some(order) = Order::read(folder).map_err(|e| format!("{}: {e}", folder.display()))?
     {
         let docker = DockerClient::from_socket(order.docker)?;
-        let mut tries = 1;
-        while let Err(e) = gone(&docker, &order.container) {
-            if tries == REMOVALS {
-                return Err(e.into());
-            }
-            tries += 1;
-            clock::sleep(REMOVAL_PAUSE);
-        }
+        let name = &order.container;
+        patiently(|| {
+            container_gone(&docker, name, BUILD_LABEL)?;
+            docker.remove_network(name, BUILD_LABEL)
+        })?;
     }
     std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))
 }
 
-fn gone(docker: &DockerClient, name: &str) -> Result<(), AttachError> {
+pub(super) fn patiently(remove: impl Fn() -> Result<(), AttachError>) -> Result<(), String> {
+    let mut tries = 1;
+    while let Err(e) = remove() {
+        if tries == REMOVALS {
+            return Err(e.into());
+        }
+        tries += 1;
+        clock::sleep(REMOVAL_PAUSE);
+    }
+    Ok(())
+}
+
+/// Removes the container that Mork made as `name` and marked with `label`, when Docker has it.
+pub(super) fn container_gone(docker: &DockerClient, name: &str, label: &str) -> Result<(), AttachError> {
     // Another's container of that name is left alone.
     let ours = |docker: &DockerClient| -> Result<Option<String>, AttachError> {
-        Ok(docker.find(name)?.filter(|c| c.labels.get(BUILD_LABEL).is_some_and(|l| l == name)).map(|c| c.id))
+        Ok(docker.find(name)?.filter(|c| c.labels.get(label).is_some_and(|l| l == name)).map(|c| c.id))
     };
     if let Some(id) = ours(docker)? {
         docker.remove_container(&id)?;
@@ -277,5 +297,5 @@ fn gone(docker: &DockerClient, name: &str) -> Result<(), AttachError> {
             return Err(AttachError::Protocol(format!("Docker still has the container {name}")));
         }
     }
-    docker.remove_network(name, BUILD_LABEL)
+    Ok(())
 }

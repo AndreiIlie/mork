@@ -601,9 +601,11 @@ def landing(fixed, own):
     check("the records have the builder's handoff, commit and loose file, and nothing of the review's clones",
           says("note.md") == "note\n" and late in commits and "+loose" in says("changes.patch")
           and "theirs" not in says("changes.patch") and "index.sh" not in kept, sorted(kept))
-    elsewhere = [what for what, j in work() if not j["spec"].get("container")]
-    check(f"of all {len(work())} jobs of the three cards, turns or not, the host ran four alone: the candidates, which Git"
-          " makes", elsewhere == ["candidate"] * 4, elsewhere)
+    elsewhere = [(what, common.apart(what, j)) for what, j in work() if not j["spec"].get("container")]
+    check(f"of all {len(work())} jobs of the three cards, turns or not, four ran in no seat's container: the candidates,"
+          " which Git made in containers of their own", elsewhere == [("candidate", True)] * 4, elsewhere)
+    check("nothing of those containers is left", within("them to go", lambda: not common.candidates_left()),
+          common.candidates_left())
     check("no hook, setting, command or program of a clone or of the checkout was set off on the host",
           not os.path.exists(MARK))
 
