@@ -29,6 +29,8 @@ STATE = "/home/node/.mork/vibe"
 COPY, PART = f"{STATE}/oidc_tokens.json", f"{STATE}/.oidc_tokens.json.mork"
 HOUR = 3600
 UNSURE = "copy of Vibe's login may still be in it"
+# What the container's own check says of a folder that another user has.
+WHY = "Permission denied"
 SECRETS = [b"demo-access-", b"demo-refresh-", HEAD.encode(), b"image-key"]
 # The variables that the demo's image has on purpose, which Docker tells of each of its containers.
 IMAGE_KEYS = [f"{name}_API_KEY=image-key" for name in ("OPENAI", "ANTHROPIC", "MISTRAL")]
@@ -454,7 +456,7 @@ def stuck_copy(seat, step):
     since, count = time.time(), len(turns(seat))
     tell(seat, f"after-{step}", run=[ran(f"after-{step}")])
     text = wait("the ask", lambda: asks(seat), losing=True)[0]
-    check("no turn starts there, and the ask names the container and what to do", UNSURE in text
+    check("no turn starts there, and the ask names the container and what to do", UNSURE in text and WHY in text
           and f"docker rm -f {container(seat)['name']}" in text and f"resume --agent {seat}" in text
           and not calls(seat, since) and len(turns(seat)) == count, text)
     return since
@@ -468,7 +470,7 @@ def unconfirmed():
     let_go_on(FOREMAN)
     time.sleep(8)
     text = (asks(FOREMAN) or [""])[-1]
-    check("nor does one of another CLI", UNSURE in text and len(turns(FOREMAN)) == count and note(FOREMAN), text)
+    check("nor does one of another CLI", UNSURE in text and WHY in text and len(turns(FOREMAN)) == count and note(FOREMAN), text)
     pick(FOREMAN, "mistral-5-flash", "max", "--cli", "vibe")
     inside(FOREMAN, "chown", "node", STATE, user="0")
     box = container(FOREMAN)["id"]
