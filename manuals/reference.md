@@ -2065,7 +2065,8 @@ A path with a comma goes in the JSON form of `paths`.
 It is all or nothing: a link, a special file, an unreadable file, or a name that isn't text or holds a control character refuses the command, named, and leaves the current set as it was.
 A card holds at most 5,000 files and empty folders and 256 MiB, each relative path at most 1,024 bytes.
 The kept files lose their executable bit; Mork never runs or serves them, and nothing goes into a clone or a commit.
-Every change makes a new numbered version, recorded with its sender and time. Attaching approves nothing.
+Every change makes a new numbered version, recorded with its sender and time.
+Attaching approves nothing.
 
 **The freeze.**
 A full card's attachments, and those of the cards it carries, are frozen from its outline's approval.
