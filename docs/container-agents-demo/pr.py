@@ -525,6 +525,8 @@ def host_rereview_setup():
                                      and m["from"] == "engine"]
 
     def takes(seat, step, outcome, run=(), **reply):
+        # A message that Mork's one nudge of a card where nothing moves overtakes finds its plan withheld.
+        wait(f"{LEGACY} to be quiet", lambda: card(LEGACY).get("stalled"))
         idle(seat)
         tell(seat, step, run=[f"cd {clone} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
 

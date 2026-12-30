@@ -96,7 +96,7 @@ fn cleaned(docker: &DockerClient, id: &str) -> Result<Cleaned, String> {
     let argv = [BINARY, "container-clean"].map(str::to_owned);
     let words = |e: &dyn std::fmt::Display| format!("Docker answered: {e}");
     let up = docker
-        .create_exec(id, &argv, &BTreeMap::new(), None, false)
+        .create_exec(id, &argv, &BTreeMap::new(), None, true)
         .and_then(|exec| docker.attach_exec(&exec))
         .map_err(|e| words(&e))?;
     up.stream.set_read_timeout(Some(ANSWERS)).map_err(|e| words(&e))?;
