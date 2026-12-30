@@ -94,8 +94,8 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 
 - Linux with user namespaces, `bwrap` (Bubblewrap) and Landlock ABI 6+
 - Git, and a checkout with a committed branch and a Git `user.name` and `user.email`
-- At least one of `claude`, `codex` or `agy` on your PATH
-- For Docker container seats (every project `mork init` registers): rootless Docker (cgroup 2, systemd driver), `agents.slice`, a local image with the project's tools and `claude`, `codex` or `agy` (`mork image build <recipe>` builds one; `init` never pulls or checks Docker), and that CLI signed in on the host
+- At least one of `claude`, `codex`, `agy` or Vibe on your PATH (Vibe needs Python 3.12+: `uv tool install mistral-vibe` installs its `vibe` and `vibe-app-server`)
+- For Docker container seats (every project `mork init` registers): rootless Docker (cgroup 2, systemd driver), `agents.slice`, a local image with the project's tools and `claude`, `codex`, `agy` or `vibe-app-server` (`mork image build <recipe>` builds one; `init` never pulls or checks Docker), and that CLI signed in on the host
 
 ### Install a prebuilt release (x86_64 Linux)
 

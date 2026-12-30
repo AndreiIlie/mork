@@ -2,6 +2,7 @@
 # Reproducible Docker-host demonstration for `mork image build`:
 # verifies CLI-only cache reuse, source-only invariance, lockfile-only invalidation,
 # mutable base-tag immutability, remote-target refusal and shared RO / private RW mounts.
+# DEMO_VIBE=1 adds recipes with `[clis.vibe]`, which need PyPI and Debian's packages but no account.
 set -euo pipefail
 
 MORK_BIN="${MORK_BIN:-mork}"
@@ -181,6 +182,55 @@ if BUILDX_BUILDER=remote-demo "$MORK_BIN" image build "$tmp/recipe.toml" >/dev/n
     exit 1
 fi
 
+echo "==> 0b. The Dockerfile of a recipe without Vibe, and recipes that are refused before Docker is asked"
+# Stands in for docker: keeps the Dockerfile it is given, and fails the build.
+mkdir "$tmp/stub"
+cat > "$tmp/stub/docker" <<EOF
+#!/bin/sh
+touch "$tmp/stub/asked"
+case "\$*" in
+    *"buildx inspect"*) printf 'Driver: docker\nEndpoint: default\n' ;;
+    *"buildx build"*) cp Dockerfile "$tmp/stub/Dockerfile"; exit 1 ;;
+    *"context inspect"*) echo unix:///var/run/docker.sock ;;
+esac
+EOF
+chmod 0755 "$tmp/stub/docker"
+mork_path="$(command -v "$MORK_BIN")"
+with_stub() {
+    rm -f "$tmp/stub/asked" "$tmp/stub/Dockerfile"
+    env -u DOCKER_HOST -u DOCKER_CONTEXT PATH="$tmp/stub:$PATH" "$mork_path" image build "$1" 2>&1 || true
+}
+with_stub "$tmp/recipe.toml" >/dev/null
+diff "$tmp/stub/Dockerfile" - <<EOF || { echo "FAIL: a recipe without Vibe changed its Dockerfile" >&2; exit 1; }
+FROM $mutable_base
+WORKDIR /work/demo
+COPY ["inputs/", "/work/demo/"]
+RUN ( npm ci --offline --no-audit --no-fund && chown -R 1000:1000 node_modules ) && test -d '/work/demo/node_modules'
+COPY ["clis/claude/binary", "/usr/local/bin/claude"]
+COPY ["clis/codex/binary", "/usr/local/bin/codex"]
+COPY ["clis/agy/binary", "/usr/local/bin/agy"]
+EOF
+refused() {
+    local want="$1" said
+    { sed '/^\[clis/,$d' "$tmp/recipe.toml"; cat; } > "$tmp/refused.toml"
+    said="$(with_stub "$tmp/refused.toml")"
+    [[ "$said" == *"$want"* ]] || { echo "FAIL: expected a refusal with '$want', got '$said'" >&2; exit 1; }
+    [ ! -e "$tmp/stub/asked" ] || { echo "FAIL: Docker was asked before the refusal '$want'" >&2; exit 1; }
+}
+refused "at least one of" <<< "[clis]"
+refused "clis.vibe.version" <<< "[clis.vibe]"
+for version in "" latest 3 3.2 3.2.9.1 03.2.9 3.2.9rc1 "3.2.9 " ">=3.2.9" "3.2.*" "3.2.9;id"; do
+    refused "clis.vibe.version" <<< "[clis.vibe]
+version = \"$version\""
+done
+refused "invalid recipe TOML" <<< "[clis.vibe]
+version = 3"
+refused "is where \`clis.vibe\` is installed" <<< '[clis.agy]
+binary = "clis/agy"
+companions = [{ source = "clis/agy", dest = "/usr/local/bin/vibe-app-server" }]
+[clis.vibe]
+version = "3.2.9"'
+
 echo "==> 1. Initial build"
 img1="$(BUILDKIT_PROGRESS=plain "$MORK_BIN" image build "$tmp/recipe.toml")"
 [[ "$img1" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "FAIL: invalid image ID '$img1'" >&2; exit 1; }
@@ -284,5 +334,9 @@ out_new="$(docker_local run --rm --user 1000:1000 -e HOME=/home/node \
     --mount "type=volume,src=$vol_rev_b,dst=/work/demo/node_modules,readonly" \
     "$img4" node /work/demo/src/app.js)"
 assert_eq "$out_new" "app-v2:1.0.1" "fresh volume for img4 must expose updated dependencies"
+
+if [ "${DEMO_VIBE:-}" = 1 ]; then
+    . "$(dirname "$0")/docker-image-demo-vibe.sh"
+fi
 
 echo "PASS: all Docker agent image build, cache, immutability, guard and mount checks succeeded"

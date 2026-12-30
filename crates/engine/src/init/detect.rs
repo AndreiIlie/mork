@@ -43,9 +43,25 @@ fn npm_package(target: &Path) -> Option<&Path> {
     }
 }
 
+// The Python environment a program is installed in, as uv, pipx and venv make them.
+fn python_env(target: &Path) -> Option<&Path> {
+    target.ancestors().skip(1).find(|p| p.join("pyvenv.cfg").is_file())
+}
+
+// The folder of the Python an environment runs on, when it is an installation of its own inside `home`.
+fn base_python(env: &Path, home: &Path) -> Option<PathBuf> {
+    let settings = fs::read_to_string(env.join("pyvenv.cfg")).ok()?;
+    let bin = settings.lines().filter_map(|l| l.split_once('=')).find(|(key, _)| key.trim() == "home")?.1.trim();
+    let root = Path::new(bin).parent()?;
+    let own = fs::read_dir(root.join("lib")).ok()?.flatten().any(|e| e.path().join("os.py").is_file());
+    (root.starts_with(home) && own).then(|| root.to_owned())
+}
+
 impl Tools {
     fn add(&mut self, name: &str, place: &Path, target: &Path, home: &Path) {
-        let package = npm_package(target);
+        let env = python_env(target).filter(|_| name.starts_with("vibe"));
+        self.mounts.extend(env.and_then(|env| base_python(env, home)));
+        let package = npm_package(target).or(env);
         let mount = package.unwrap_or_else(|| if place.starts_with(home) { place } else { target });
         if mount.starts_with(home) {
             self.mounts.insert(mount.to_owned());
@@ -63,11 +79,18 @@ impl Tools {
     }
 }
 
-pub(super) fn installed(home: &Path) -> Result<Tools, String> {
+pub(super) fn installed(home: &Path, data: &Path) -> Result<Tools, String> {
     let path = env::var_os("PATH").unwrap_or_default();
     let mut tools = Tools::default();
-    for name in ["claude", "codex", "agy", "node", "npm", "npx", "cargo"] {
+    for name in ["claude", "codex", "agy", "vibe", "node", "npm", "npx", "cargo"] {
         let Some((place, target)) = env::split_paths(&path).find_map(|d| executable(&d, name)) else { continue };
+        if name == "vibe" {
+            // `vibe` only signs in: turns, renewals and usage reads run the other program.
+            let Some((place, target)) = env::split_paths(&path).find_map(|d| executable(&d, "vibe-app-server")) else {
+                continue;
+            };
+            tools.add("vibe-app-server", &place, &target, home);
+        }
         tools.add(name, &place, &target, home);
         if let Some(cli) = Cli::parse(name) {
             tools.clis.push(cli);
@@ -89,8 +112,13 @@ pub(super) fn installed(home: &Path) -> Result<Tools, String> {
             }
         }
     }
+    // A folder that also holds Mork's own, or most of the home as `~/.local` does, would show it all to every seat.
+    let private = [data, &home.join(".local/share")];
+    tools.mounts.retain(|mount| !private.iter().any(|own| own.starts_with(mount)));
     if tools.clis.is_empty() {
-        return Err("install claude, codex or agy and put it on PATH".into());
+        return Err("install claude, codex, agy or vibe and put it on PATH (Vibe: uv tool install mistral-vibe, for \
+             vibe and vibe-app-server)"
+            .into());
     }
     Ok(tools)
 }

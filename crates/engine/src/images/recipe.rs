@@ -22,13 +22,27 @@ pub struct Recipe {
     pub clis: Clis,
 }
 
-/// Configured agent CLI payloads, copied in deterministic order at the end of the Dockerfile.
+/// Where a recipe's Vibe is installed in the image, apart from the system's and the project's packages.
+pub const VIBE_DIR: &str = "/opt/mork-vibe";
+
+/// The Vibe program that seats run, on the image's `PATH`.
+pub const VIBE_PROGRAM: &str = "/usr/local/bin/vibe-app-server";
+
+/// Configured agent CLIs, added in deterministic order at the end of the Dockerfile.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Clis {
     pub claude: Option<CliPayload>,
     pub codex: Option<CliPayload>,
     pub agy: Option<CliPayload>,
+    pub vibe: Option<VibePackage>,
+}
+
+/// The `mistral-vibe` release to install in the image; `version` is optional here so that its absence gets named.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VibePackage {
+    pub version: Option<String>,
 }
 
 /// One agent CLI's standalone executable and optional named companion files.
@@ -49,7 +63,7 @@ pub struct Companion {
 }
 
 impl Clis {
-    /// Configured CLIs in deterministic layer order: `claude`, `codex`, `agy`.
+    /// CLIs copied from the host, in deterministic layer order: `claude`, `codex`, `agy`.
     pub fn entries(&self) -> Vec<(&'static str, &CliPayload)> {
         let mut out = Vec::new();
         if let Some(p) = &self.claude {
@@ -248,8 +262,11 @@ fn validate_deps_command(command: &str) -> Result<(), String> {
 
 fn validate_clis(clis: &Clis, project: &str) -> Result<(), String> {
     let entries = clis.entries();
-    if entries.is_empty() {
-        return Err("`clis` must configure at least one of `claude`, `codex` or `agy`".into());
+    if entries.is_empty() && clis.vibe.is_none() {
+        return Err("`clis` must configure at least one of `claude`, `codex`, `agy` or `vibe`".into());
+    }
+    if let Some(vibe) = &clis.vibe {
+        validate_vibe_version(vibe.version.as_deref())?;
     }
     let work_prefix = format!("/work/{project}");
     let mut dests: BTreeSet<String> = entries.iter().map(|(name, _)| Clis::binary_dest(name)).collect();
@@ -258,12 +275,31 @@ fn validate_clis(clis: &Clis, project: &str) -> Result<(), String> {
         for comp in &payload.companions {
             validate_host_path(&comp.source, &format!("clis.{name}.companions.source"))?;
             validate_container_dest(&comp.dest, &work_prefix)?;
+            if clis.vibe.is_some() && replaces_vibe(&comp.dest) {
+                return Err(format!("companion `dest` `{}` is where `clis.vibe` is installed", comp.dest));
+            }
             if !dests.insert(comp.dest.clone()) {
                 return Err(format!("duplicate CLI destination path `{}`", comp.dest));
             }
         }
     }
     Ok(())
+}
+
+fn validate_vibe_version(version: Option<&str>) -> Result<(), String> {
+    let number = |part: &str| {
+        (1..=9).contains(&part.len())
+            && part.bytes().all(|b| b.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0'))
+    };
+    if version.is_some_and(|v| v.split('.').count() == 3 && v.split('.').all(number)) {
+        return Ok(());
+    }
+    Err("`clis.vibe.version` must name one exact mistral-vibe release, as three numbers such as \"3.2.9\"".into())
+}
+
+fn replaces_vibe(dest: &str) -> bool {
+    [VIBE_DIR, VIBE_PROGRAM].iter().any(|own| Path::new(dest).starts_with(own) || Path::new(own).starts_with(dest))
 }
 
 fn validate_container_dest(dest: &str, work_prefix: &str) -> Result<(), String> {

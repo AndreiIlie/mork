@@ -294,7 +294,7 @@ WORKDIR /home/node
 ```
 
 Leave out the programs of a CLI that you don't use: one CLI is enough, agy alone too.
-Vibe is a Python program with its libraries, so it is installed instead of copied: `pip install mistral-vibe==<version>` in an environment of its own, with its `vibe-app-server` linked into the `PATH`.
+Vibe is a Python program with its libraries, so it is installed instead of copied: `mork image build` does it for a recipe with `[clis.vibe]`, and in a Dockerfile of your own it is `pip install mistral-vibe==<version>` in an environment of its own, with its `vibe-app-server` linked into the `PATH`.
 Vibe trusts certificates of its own, or the bundle that `SSL_CERT_FILE` names.
 
 `docker run --rm <image> codex doctor --network-only` then checks, without a login, whether Codex reaches its provider from there over HTTPS.
@@ -2887,13 +2887,17 @@ A root `package-lock.json` adds `install = "npm ci"`.
 A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’s domains, and a package manifest adds `registry.npmjs.org`.
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
-It needs both and at least one of `claude`, `codex` and `agy` on PATH.
+It needs both and at least one of `claude`, `codex`, `agy` and Vibe on PATH.
+Vibe counts when both its programs are there: `vibe`, which signs in, and `vibe-app-server`, which runs its turns, renews its login and reads its usage.
+It needs Python 3.12 or newer, and `uv tool install mistral-vibe==<version>` installs both; `uv tool update-shell` puts uv's folder of programs on PATH.
 Container seats run Claude, Codex, agy or Vibe: one of them, signed in on the host and present in the image, is enough, and `init` checks neither.
 Init writes no `[seats.*]` model defaults and no `[pools.*]`.
 Each detected CLI adds its model and login domains.
 
 Init detects Node, npm, npx, Cargo and the Rust proxies beside Cargo.
 For tools in the operator’s home, it lists the program file or its individual npm package directory in `toolchains`.
+For Vibe it lists the Python environment that holds it, and the Python that environment runs on when that is an installation of its own in the home, such as one of uv’s.
+It lists no folder that holds Mork’s home or `~/.local/share`.
 For executables outside the standard system bin directories, it adds links under `<Mork home>/tools/bin` to the wall’s PATH.
 It sets `RUSTUP_HOME` when found and exposes the installed `toolchains`, `update-hashes` and `settings.toml` entries when inside the operator’s home.
 Cargo and npm get their shared download caches.
@@ -2937,14 +2941,45 @@ The recipe is a standalone TOML file rejecting unknown keys:
 - `inputs`: non-empty list of relative file paths inside `source_dir` (normal path components only, no duplicates or parent/child collisions); declare only credential-free files and never stage a `.npmrc` or other file containing registry tokens, logins or secrets into the build context or image.
 - `deps_command`: single-line shell command run in `/work/<project>` to install dependencies.
 - `deps_dir`: relative path inside `/work/<project>` (such as `node_modules`) verified to exist after `deps_command`.
-- `[clis.<name>]`: at least one of `claude`, `codex` and `agy`, each naming its standalone regular executable in `binary` and any companion files one by one in `companions = [{ source = "...", dest = "..." }]` with normalized absolute container paths outside `/work/<project>`.
+- `[clis.<name>]`: at least one of `claude`, `codex`, `agy` and `vibe`.
+  The first three each name its standalone regular executable in `binary` and any companion files one by one in `companions = [{ source = "...", dest = "..." }]` with normalized absolute container paths outside `/work/<project>`.
+  `[clis.vibe]` has one key, `version`: one exact `mistral-vibe` release as three numbers, such as `"3.2.9"`, with no range or pre-release.
 
 Staging creates a private `0700` temporary folder removed on exit, opens `inputs` beneath `source_dir` and CLI payloads without following symlinks, refuses symlinks and special files, stream-copies files while normalizing modes (`0644` or `0755`), and embeds no host path, state or credential in the context, Dockerfile, tag or output.
 When an installed CLI path on the host is a symlink to a versioned executable, pass the resolved file path (for example from `readlink -f`).
 For Codex, point `binary` at the native executable inside the package rather than its Node wrapper script.
 
 The generated Dockerfile uses a fixed order with no `ARG` instructions: `FROM <base_image>`, optional `project_dockerfile`, `WORKDIR /work/<project>`, `COPY ["inputs/", "/work/<project>/"]`, `RUN ( <deps_command> ) && test -d '/work/<project>/<deps_dir>'`, and last one `COPY` per CLI binary (to `/usr/local/bin/<name>`) and companion in `claude`, `codex`, `agy` order.
+With `[clis.vibe]`, `FROM` and `project_dockerfile` become a stage that two others start from.
+One of them installs that Vibe release from PyPI with `uv`, as root, in a Python environment of its own at `/opt/mork-vibe`, and sees neither `inputs` nor the installed dependencies.
+The other is the image: the same lines as above, then a copy of that environment and of its `vibe-app-server` to `/usr/local/bin`, and last a start of that program as the image's user, which fails the build when it can't run.
+A companion can't take either place.
 Because nothing below the CLI copies reads a CLI file or build argument and no undeclared source file is staged, updating only a CLI reuses the dependency layer, editing only an undeclared source file reuses every layer, and changing a lockfile or declared input reruns `deps_command`.
+A new Vibe version reuses the dependency layer too, and only that version, `base_image` or `project_dockerfile` changing installs Vibe again.
+
+A recipe with `[clis.vibe]` needs Python 3.12 or newer and `uv` in `base_image` or from `project_dockerfile`, where the image's user can run that Python: Mork doesn't let `uv` download one.
+Without `[clis.vibe]` a recipe needs neither.
+Use the version that the host runs.
+Set no `PYTHONPATH` in the image, since Vibe would load modules from there.
+A recipe for Vibe alone, on Debian's Python, with the user that seats run as:
+
+```toml
+project = "shop"
+base_image = "node:24-trixie-slim"
+project_dockerfile = """
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 python3-venv && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv && ln -s /opt/uv/bin/uv /usr/local/bin/uv
+RUN install -d -o node /work/shop
+USER node
+"""
+source_dir = "/home/operator/checkouts/shop"
+inputs = ["package.json", "package-lock.json"]
+deps_command = "npm ci --no-audit --no-fund"
+deps_dir = "node_modules"
+
+[clis.vibe]
+version = "3.2.9"
+```
 
 The recipe accepts an operator-supplied Claude Code binary payload with no pinned worker version (the `2.1.0` path below is illustrative); Claude Code `2.1.354` is the tested host version supporting `claude-opus-5-6` and `claude-sonnet-5-6` across all five efforts.
 The example's `project_dockerfile` installs `ca-certificates` because Debian's slim images have no system certificates, which Codex and git need for HTTPS.
@@ -2982,6 +3017,7 @@ Create a new named volume for every new image and never reuse a stale volume aft
 A builder that needs writes uses a private writable checkout copy and a private writable copy or volume of `<deps_dir>`.
 Docker's experimental `type=image` mount is an optional alternative on hosts that support it, never a requirement.
 Run `docs/docker-image-demo.sh` on a Docker host to verify cache reuse, lockfile invalidation, source-only invariance, mutable base tag immutability, remote-target refusals and the reviewer/builder mount layout with safe offline fixtures.
+With `DEMO_VIBE=1` it also installs Vibe from PyPI, without an account, and checks its recipe, caching and start.
 
 ### mork container
 

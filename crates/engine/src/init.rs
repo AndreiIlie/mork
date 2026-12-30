@@ -90,10 +90,10 @@ struct Setup {
 }
 
 impl Setup {
-    fn detect(repo: &Path, bin: &Path) -> Result<Self, String> {
+    fn detect(repo: &Path, bin: &Path, data: &Path) -> Result<Self, String> {
         let host = std::env::var_os("HOME").ok_or("set HOME to detect installed tools")?;
         let host = Path::new(&host).canonicalize().map_err(|e| at(Path::new(&host), e))?;
-        let tools = detect::installed(&host)?;
+        let tools = detect::installed(&host, data)?;
         let identity = |key| {
             git::unlogged(repo, &["config", "--get", key])
                 .ok()
@@ -344,7 +344,7 @@ impl Registration {
                 .into(),
         );
         lines.push(
-            "Container seats run Claude, Codex or agy: sign in on the host and include that CLI in the image; \
+            "Container seats run Claude, Codex, agy or Vibe: sign in on the host and include that CLI in the image; \
              registering an image checks neither."
                 .into(),
         );
@@ -371,7 +371,8 @@ pub fn register(home: &Home, opts: &Options<'_>, bin: &Path) -> Result<String, S
         return Ok(message);
     }
     let registration = Registration::prepare(home, config, root, opts)?;
-    let setup = if existing.is_none() { Some(Setup::detect(&registration.root, bin)?) } else { None };
+    let setup =
+        if existing.is_none() { Some(Setup::detect(&registration.root, bin, registration.home.root())?) } else { None };
     let _locks = locks(registration.home.root(), &registration.config)?;
     let current = Existing::read(&registration.config)?;
     if let Some(message) = current.as_ref().and_then(|old| old.registered(&registration.root)) {

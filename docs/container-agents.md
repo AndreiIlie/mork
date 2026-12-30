@@ -988,7 +988,9 @@ WORKDIR /home/node
 
 The three programs are the Linux ones themselves, as [for the run with the real CLIs](#the-run-with-the-real-clis).
 Put `agy` beside them for its seats, or alone: an image with agy as its only CLI is enough.
-Vibe needs Python and is installed instead, as [the demo's own image](container-agents-demo/vibe.Dockerfile) does it, for its seats or alone.
+Vibe needs Python and is installed instead, for its seats or alone: `mork image build` does it for a recipe with `[clis.vibe]`, on a base with Python 3.12 or newer and `uv`, as `mork manual reference` says under `mork image`.
+In a Dockerfile of your own, do it as [the demo's own image](container-agents-demo/vibe.Dockerfile) does.
+The host needs Vibe too, to sign in and renew the login: `uv tool install mistral-vibe==<version>`, with the image's version.
 
 Check the image before you use it:
 
