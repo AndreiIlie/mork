@@ -22,7 +22,7 @@ const STEPS_EVERY: Duration = Duration::from_millis(250);
 pub struct Cache {
     pub(crate) claude_accounts: crate::claude_accounts::Accounts,
     pub(crate) vibe_status: mork_types::usage::VibePoolStatus,
-    vibe_checked: Option<Instant>,
+    pub(super) vibe_checked: Option<Instant>,
     pub tz_offset_min: i32,
     pub master: Master,
     /// Mork repo's master tip, as the operator's checkout has it, when git can say.

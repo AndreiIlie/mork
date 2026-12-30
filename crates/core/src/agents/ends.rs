@@ -176,7 +176,10 @@ fn failed_or_waits(
             .account
             .as_deref()
             .map(|acc| super::pools::mark_auth_expired(p, ctx, acc, job.auth_stamp.as_deref()))
-            .or_else(|| (launched_cli(a, session) == Some(mork_types::config::Cli::Vibe)).then(|| Some("vibe".into())));
+            .or_else(|| {
+                (launched_cli(a, session) == Some(mork_types::config::Cli::Vibe))
+                    .then(|| (!super::vibe_quota::auth_ok(ctx.vibe_status)).then(|| "vibe".into()))
+            });
         if let Some(pool) = pool {
             wait_for_auth(p, a, job, pool, ctx);
             return Settlement::Failed { words: words.to_owned() };

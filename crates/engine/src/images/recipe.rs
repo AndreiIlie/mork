@@ -288,9 +288,7 @@ fn validate_clis(clis: &Clis, project: &str) -> Result<(), String> {
 
 fn validate_vibe_version(version: Option<&str>) -> Result<(), String> {
     let number = |part: &str| {
-        (1..=9).contains(&part.len())
-            && part.bytes().all(|b| b.is_ascii_digit())
-            && (part == "0" || !part.starts_with('0'))
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) && (part == "0" || !part.starts_with('0'))
     };
     if version.is_some_and(|v| v.split('.').count() == 3 && v.split('.').all(number)) {
         return Ok(());

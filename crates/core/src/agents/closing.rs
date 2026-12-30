@@ -276,7 +276,12 @@ fn waits(
         let vibe =
             mork_types::cost::Selection::from_spec(&job.spec).is_some_and(|s| s.cli == mork_types::config::Cli::Vibe);
         if vibe {
-            super::pools::wait_for_sign_in(a, "vibe".into(), ctx.now);
+            if super::vibe_quota::auth_ok(ctx.vibe_status) {
+                a.status = AgentStatus::Idle;
+                a.not_before = None;
+            } else {
+                super::pools::wait_for_sign_in(a, "vibe".into(), ctx.now);
+            }
             return Some(Settlement::Failed { words: words.to_owned() });
         }
         return None;

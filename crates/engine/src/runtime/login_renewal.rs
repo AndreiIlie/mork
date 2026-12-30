@@ -437,6 +437,9 @@ impl Engine {
         let login = Login::of(&logins, pool);
         if !self.known_refused(pool) && login.as_ref().is_some_and(|l| !short(pool, l, lead(pool))) {
             self.links.logins.tries.remove(pool);
+            if *pool == Pool::Vibe {
+                self.views_cache.vibe_checked = None;
+            }
             return self.log(&format!("the login of {pool} was renewed"));
         }
         let tries = self.links.logins.tries.entry(pool.clone()).or_insert(Tries { failed: 0, last: clock::instant() });
