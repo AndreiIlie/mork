@@ -271,6 +271,10 @@ fn words(a: &Attachments) -> String {
 // The command that lists this very set: its card's id alone may name another project's.
 fn listing(a: &Attachments) -> String {
     let project = a.project.as_str();
+    if project == "--help" || a.card.as_str() == "--help" {
+        let cmd = json!({"card.files": {"card": a.card, "project": project}}).to_string();
+        return format!("mork ctl --json '{}'", cmd.replace('\'', r"'\''"));
+    }
     let plain = !project.is_empty() && project.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
     let project = if plain { project.to_owned() } else { format!("'{}'", project.replace('\'', r"'\''")) };
     format!("mork ctl card.files {} --project {project}", a.card)
