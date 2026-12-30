@@ -95,6 +95,8 @@ def calls(seat, since=0.0):
 
 def begin(step, *seats):
     """Begins a turn of each that does one thing and goes on until `go`. It returns how many turns each had."""
+    for seat in seats:
+        idle(seat)
     counts = {seat: len(turns(seat)) for seat in seats}
     for seat in seats:
         tell(seat, step, run=[ran(step)], until=True)
@@ -117,6 +119,18 @@ def does(seat, step):
     tell(seat, step, run=[ran(step)])
     did(seat, step)
     return calls(seat)[-1]["token"]
+
+
+def let_go_on(seat):
+    """`resume` for a seat that doesn't reply at once: its ask stays open until it does, so nothing waits for that."""
+    ok, said = ctl("resume", "--agent", seat)
+    if not ok:
+        raise RuntimeError(f"resume of {seat}: {said}")
+
+
+def answered(seat):
+    """Checks that the reply of the turn that went on closed the ask that held it."""
+    check(f"{seat}'s reply closes its ask", within("the ask to close", lambda: not asks(seat), losing=True), asks(seat))
 
 
 def settled(seat, count):
@@ -360,19 +374,21 @@ def unconfirmed():
         cut(seat, counts[seat])
     holds(FOREMAN, counts[FOREMAN], "can't tell", "without the record of the line the seat is held")
     holds(RESEARCHER, counts[RESEARCHER], "can't tell", "and so is the other seat")
-    resume(FOREMAN)
+    let_go_on(FOREMAN)
     went_on(FOREMAN, "lost", counts[FOREMAN], "after `resume`")
+    answered(FOREMAN)
 
     sign_in(beth, HOUR)
     tell(RESEARCHER, "more", run=[ran("more")])
     time.sleep(6)
     check("a message alone doesn't have a seat go on under another login",
           len(turns(RESEARCHER)) == counts[RESEARCHER] + 1 and asks(RESEARCHER), asks(RESEARCHER))
-    resume(RESEARCHER)
+    let_go_on(RESEARCHER)
     wait("the seat to go on", lambda: len(turns(RESEARCHER)) > counts[RESEARCHER] + 1, losing=True)
     go(RESEARCHER, "lost")
     did(RESEARCHER, "more")
     check("`resume` does, once, and the message follows", times(RESEARCHER, "lost") == times(RESEARCHER, "more") == 1)
+    answered(RESEARCHER)
 
 
 def emails():
@@ -395,8 +411,9 @@ def emails():
     did(FOREMAN, "again")
     check("signed in to the first account again, a message has it go on, by the email", times(FOREMAN, "mail") == 1
           and times(FOREMAN, "again") == 1 and turns(FOREMAN)[counts[FOREMAN] + 1].get("after_expiry"))
-    resume(RESEARCHER)
+    let_go_on(RESEARCHER)
     went_on(RESEARCHER, "mail", counts[RESEARCHER], "after the first account's sign-in")
+    answered(RESEARCHER)
     common.held_on_purpose.difference_update(both)
 
 
@@ -410,9 +427,10 @@ def unusable():
     check("without a login no turn starts, and the ask names the sign-in", ok and "isn't signed in" in said
           and len(turns(RESEARCHER)) == count, said)
     replace(LOGIN, good["token"])
-    ctl("resume", "--agent", RESEARCHER)
-    ok, said = wait("the other ask", lambda: (t := asks(RESEARCHER)) and "form" in t[0] and (True, t[0]), losing=True)
-    check("nor with one in the form that agy no longer reads", ok and "mork login agy" in said
+    let_go_on(RESEARCHER)
+    # The first ask is open until the seat replies.
+    said = wait("the other ask", lambda: next(t for t in asks(RESEARCHER) if "no longer reads" in t), losing=True)
+    check("nor with one in the form that agy no longer reads", "mork login agy" in said
           and len(turns(RESEARCHER)) == count, said)
     replace(LOGIN, good)
     resume(RESEARCHER)
@@ -438,17 +456,21 @@ def stalled(count):
     check("the seat is held after one turn that went on, and no other follows", "ended again" in text
           and made == len(turns(SECOND)) == count + 2 and [e["held"] for e in expiries(SECOND)] == [False, True],
           (made - count, text))
-    resume(SECOND)
+    let_go_on(SECOND)
     wait("the seat to go on", lambda: len(turns(SECOND)) > count + 2, losing=True)
     go(SECOND, "cut")
     did(SECOND, "cut")
     check("`resume` has it finish, what was done still done once", times(SECOND, "cut") == 1,
           len(turns(SECOND)) - count)
+    answered(SECOND)
     common.held_on_purpose.discard(SECOND)
 
 
 def left():
     scene("10. What the containers and Mork's home hold, and what Google was asked")
+    # A researcher's report may have woken the foreman.
+    for seat in PLACES:
+        idle(seat)
     for seat in PLACES:
         gone, found = no_login(seat), in_container(seat, "demo-(access|refresh|identity)")
         check(f"{seat}'s container has no login and no token, where its conversations are",
