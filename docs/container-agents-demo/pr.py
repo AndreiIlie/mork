@@ -30,6 +30,8 @@ from forges import APPROVER, BOT, OWNER, TOKEN, FakeGitHub
 from review import COMMAND, candidate, gone
 
 INCOMPAT = os.environ["INCOMPAT_COMMIT"]
+# The Mini-Mork protocols of this build and of the incompatible one, which the guide makes from the same source.
+SPOKEN, NEXT = 8, 9
 SUITE = "sh tools/test.sh"
 PR1, PR2, PR3, PR4 = "pr-demo-1", "pr-demo-2", "pr-demo-3", "pr-demo-4"
 FOREMAN1, REV1, REV2 = f"{PR1}/foreman", f"{PR1}/reviewer-1", f"{PR1}/reviewer-2"
@@ -762,14 +764,15 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     check("incompatible `pin` and `reload` are refused while a PR review is live",
           not ok_pin and not ok_rel and "protocol" in said_pin and "protocol" in said_rel, (said_pin, said_rel))
 
-    # Plain restart hands over to pinned INCOMPAT, which refuses startup while live protocol-7 containers exist.
+    # Plain restart hands over to pinned INCOMPAT, which refuses startup while live containers of the older protocol
+    # exist.
     common.kill_main()
     incompat_run = subprocess.run(
         [BIN, "--no-browser"],
         env=common.environment(), cwd=ROOT, capture_output=True, text=True, timeout=30,
     )
     check("plain startup of pinned incompatible build refuses while live PR containers remain",
-          incompat_run.returncode != 0 and "Mini-Mork protocol 7" in incompat_run.stderr + incompat_run.stdout,
+          incompat_run.returncode != 0 and f"Mini-Mork protocol {SPOKEN}" in incompat_run.stderr + incompat_run.stdout,
           (incompat_run.returncode, (incompat_run.stderr + incompat_run.stdout).strip()))
     # Recover using the compatible build's own executable, then start Mork back on OTHER.
     repin = subprocess.run(
@@ -784,8 +787,8 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
     ruled(PR2, "pass-pr2", "review-pass")
     parked_all = parked([FOREMAN1, REV1, REV2, FOREMAN2])
     old_boxes = [container(s) for s in (FOREMAN1, REV1, REV2, FOREMAN2)]
-    check("all 4 containers across PR 1 and PR 2 are now stopped with protocol 7",
-          all(not p["running"] and p["protocol"] == 7 for p in parked_all.values()), parked_all)
+    check(f"all 4 containers across PR 1 and PR 2 are now stopped with protocol {SPOKEN}",
+          all(not p["running"] and p["protocol"] == SPOKEN for p in parked_all.values()), parked_all)
 
     ok_pin2, said_pin2 = ctl("pin", INCOMPAT)
     check("incompatible `pin` succeeds again once only stopped completed-PR containers remain", ok_pin2, said_pin2)
@@ -794,27 +797,28 @@ def tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3):
           within("incompatible containers discarded", lambda: not entities("container"), patience=30)
           and all(gone(b, losing=False) for b in old_boxes))
 
-    # Next commit on PR 1 recreates containers on protocol 8 with fresh sessions, preserving finding #3 and its script.
+    # Next commit on PR 1 recreates containers on the newer protocol with fresh sessions, preserving finding #3 and its
+    # script.
     head4 = commit_push("feat-pr1", "Fix three.txt", **{"three.txt": "fixed3\n"})
     github.update_head("demo-repo", 1, head4)
     at4, box4 = candidate(PR1)
     let(PR1, "install", "checks", "test")
     round_asked(PR1, 4)
-    check("after upgrade discard, foreman recreated on protocol 8 with fresh session and finding #3",
-          container(FOREMAN1)["protocol"] == 8 and not log(FOREMAN1, "launch")[0]["resumed"]
+    check(f"after upgrade discard, foreman recreated on protocol {NEXT} with fresh session and finding #3",
+          container(FOREMAN1)["protocol"] == NEXT and not log(FOREMAN1, "launch")[0]["resumed"]
           and sorted(inside(FOREMAN1, "ls", f"{CLONE}/{FOUND}/existing")[1].split()) == ["3"],
           container(FOREMAN1)["protocol"])
     ask_reviewer(PR1, REV1, "verify-3", "review-pass",
                  [f"sh {FOUND}/existing/3/index.sh", f"mork ctl resolve {PR1} 3"])
-    check("reviewer-1 recreated on protocol 8 with fresh session, original task, finding #3's script and resolved it",
-          container(REV1)["protocol"] == 8 and not log(REV1, "launch")[0]["resumed"]
+    check(f"reviewer-1 recreated on protocol {NEXT} with fresh session, original task, finding #3's script and resolved it",
+          container(REV1)["protocol"] == NEXT and not log(REV1, "launch")[0]["resumed"]
           and "Check one.txt." in prompts(REV1, 0)[-1]
           and holds(REV1, "existing/3") == wrote3, container(REV1)["protocol"])
     wait("run 4 verify container gone", lambda: gone(box4, losing=False))
     ruled(PR1, "pass-r4", "review-pass")
     parked4 = parked([FOREMAN1, REV1])
-    check("new protocol-8 seat containers stop cleanly once PR 1 run 4 completes",
-          all(not p["running"] and p["protocol"] == 8 for p in parked4.values()), parked4)
+    check(f"new protocol-{NEXT} seat containers stop cleanly once PR 1 run 4 completes",
+          all(not p["running"] and p["protocol"] == NEXT for p in parked4.values()), parked4)
     return [container(FOREMAN1), container(REV1)]
 
 
