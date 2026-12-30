@@ -81,7 +81,7 @@ def note(seat):
 
 def bare(seat, what):
     """Checks that nothing of a login is left for the seat: neither what it was handed, nor the copy, nor a part."""
-    left = lambda: [f for f in inside(seat, "ls", "-A", STATE, user="0")[1].split() if "oidc_tokens" in f]
+    left = lambda: [f for f in inside(seat, "ls", "-A", STATE, user="0")[1].split() if f"{STATE}/{f}" in (COPY, PART)]
     gone = no_login(seat) and within("the copy to go", lambda: not left() and not note(seat), losing=True)
     check(f"{what}: {seat}'s container has no handed login, no copy and no part of one", gone, (left(), note(seat)))
 

@@ -1,4 +1,4 @@
-// A full card's seat finds its skills under `/run/mork/skills`. Claude is told that folder; Codex and agy look for each
+// A full card's seat finds its skills under `/run/mork/skills`. Claude is told that folder; Codex, agy and Vibe look for each
 // skill in their user's own `~/.agents/skills`, where a link to it is enough.
 
 use std::io::{self, ErrorKind};
