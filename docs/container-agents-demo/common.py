@@ -535,8 +535,8 @@ def told_by_docker(seat, own):
 def traces(after, secrets, printed=(), beside=(), own=()):
     """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything, but in the folders `beside`
     of its home. One that a command printed may be in what the CLIs said, in later turns too: Codex tells a resumed
-    thread's past again. `own` are whole variables, as in `NAME=value`, that the image itself has. It names each place
-    and what a token there begins with, never the token."""
+    thread's past again. `own` are whole variables, `NAME=value`, that the image itself has. It names each place and
+    what a token there begins with, never the token."""
     found = []
     note = lambda place, held: found.extend((place, s.decode()) for s in secrets if s in held)
     for at, folders, names in os.walk(HOME):

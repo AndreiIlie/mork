@@ -768,6 +768,26 @@ All of this was shown on the disposable host:
 
 The CLIs also asked their providers for things that the stand-in doesn't know, such as settings and event logs, and one on the host asked for `github.com`: none of it was answered.
 
+### With the real agy, at a stand-in for Google
+
+**On the same disposable host**, offline and with made-up accounts, [its run](#the-run-with-the-real-agy) passed all 79 checks on 2026-12-30 with agy 1.6.6 on `node:24-trixie`, with no failures or skips.
+Mork was built at `7f3229bc` and the script was that of `6206b32c`.
+Everything in the run's list was shown, and all 15 renewals came from the host.
+
+The other runs passed there with the same build of Mork, each by itself and with no failures or skips:
+
+| Run | Checks passed |
+|---|---|
+| With stand-ins and `DEMO_RESTART_DOCKER=1` | 154 |
+| With Claude Code 2.1.358 and Codex 0.177.3 | 106 |
+| The PR reviews, with stand-ins | 60 |
+| The look-backs, with stand-ins | 59 |
+
+The full card's builder, its preview, a branch's reviews, the hosted full cards and Mork's builds of itself weren't run again.
+
+Five earlier runs of it ended early or with a failure, each by a fault of the script's own.
+The look-backs' first run had one failure, "Resource temporarily unavailable", while other runs were busy on the host, and it didn't come back when they ran alone.
+
 ## What the real CLIs do
 
 Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on or works around:
