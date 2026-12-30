@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -229,4 +230,24 @@ pub fn rotate(path: &Path, max: u64, keep: u32) {
         let _ = fs::rename(path, dir.join(format!("{name}.1")));
     }
     let _ = lock.unlock();
+}
+
+/// A private folder at a path of Mork's own, empty when it is made and gone when this is dropped.
+pub(crate) struct Scratch(PathBuf);
+
+impl Scratch {
+    pub fn make(at: PathBuf) -> io::Result<Self> {
+        match fs::remove_dir_all(&at) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&at)?;
+        Ok(Self(at))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }

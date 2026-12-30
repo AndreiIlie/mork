@@ -169,7 +169,7 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     // No wall is a seat's own (fac-25), written by the engine as the rest of job.json is.
     let walled = spec.wall != WallMode::None;
     let argv = if walled {
-        wall::argv(spec, false)
+        wall::argv(spec)
     } else if spec.sandbox.is_some() {
         vec![spec.mork_bin.clone(), "sandbox-turn".into(), job.dir.display().to_string()]
     } else {

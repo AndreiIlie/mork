@@ -6,8 +6,9 @@ use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use crate::{files, paths::Home};
+use crate::{clock, files, paths::Home};
 
 /// A Claude pool's credentials and account files, in its folder [`claude_dir`].
 pub const CLAUDE_CREDENTIALS: &str = ".credentials.json";
@@ -187,7 +188,7 @@ fn claude_lock_file(home: &Home, pool: &str) -> io::Result<File> {
 }
 
 /// Takes the Claude pool's login for a sign-in, after waiting for a renewal under way.
-pub fn hold_claude(home: &Home, pool: &str) -> io::Result<File> {
+pub(crate) fn hold_claude(home: &Home, pool: &str) -> io::Result<File> {
     let file = claude_lock_file(home, pool)?;
     file.lock()?;
     Ok(file)
@@ -210,6 +211,18 @@ pub fn claude_unlinked(logins: &Path, pool: &str) -> io::Result<()> {
         }
     }
     regular(logins, &dir.join(CLAUDE_CREDENTIALS)).map(drop)
+}
+
+/// Refuses a shared login file that is no regular one: a seat can plant a link there. None at all is fine.
+pub(crate) fn replaceable(logins: &Path, rel: &Path) -> io::Result<()> {
+    match regular(logins, rel) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) if mork_sys::not_followed(&e) => {
+            Err(io::Error::other(format!("logins/{} is a link, or lies behind one: remove it", rel.display())))
+        }
+        Err(e) => Err(io::Error::new(e.kind(), format!("logins/{}: {e}", rel.display()))),
+        Ok(_) => Ok(()),
+    }
 }
 
 /// Holds the parent directory open when a seat can change the login path.
@@ -273,7 +286,7 @@ impl Drop for Staged<'_> {
     }
 }
 
-/// Publishes the regular file that an interactive login leaves in place of its link.
+/// Publishes the regular file that a sign-in leaves in place of its link.
 pub fn publish_codex(home: &Home) -> io::Result<()> {
     let local = home.login_home();
     let rel = Path::new(".codex/auth.json");
@@ -290,8 +303,15 @@ pub fn publish_codex(home: &Home) -> io::Result<()> {
     mork_sys::link_beneath(&local, rel, &logins.join(CODEX))
 }
 
+// A sign-in catches the signals that would otherwise end this wait.
 fn codex_lock(logins: &Path, name: &str) -> io::Result<File> {
     let file = lock_file(logins, Path::new(name), "Codex")?;
-    file.lock()?;
+    while !mork_sys::try_lock_exclusive(&file)? {
+        if mork_sys::term_requested() {
+            let why = "ended while another process holds the lock of Codex's login: the shared login is unchanged";
+            return Err(io::Error::new(io::ErrorKind::Interrupted, why));
+        }
+        clock::sleep(Duration::from_millis(20));
+    }
     Ok(file)
 }

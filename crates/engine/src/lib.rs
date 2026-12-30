@@ -10,6 +10,7 @@ pub mod board;
 pub mod builds;
 pub mod choice;
 pub mod claude_accounts;
+pub mod claude_login;
 pub mod cli;
 pub mod clipboard;
 pub mod clock;

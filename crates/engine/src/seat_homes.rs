@@ -56,37 +56,54 @@ pub fn vibe_env(vars: &mut BTreeMap<String, String>) {
     vars.insert("VIBE_DISABLE_EXTERNAL_MONITORING".into(), "1".into());
 }
 
-/// Prepares the private CLI home and binds only a Codex or Claude job's own login folder read-write, a Claude job's
-/// its pool's. An agy seat gets a private copy of the shared login, and no wall holds agy's login folder.
-pub fn login_places(
-    home: &Home,
-    dir: &Path,
-    cli: Cli,
-    account: Option<&str>,
-    places: &mut WallPlaces,
-) -> io::Result<()> {
+// Codex's login files in a home, and the shared ones they are links to.
+const CODEX_LINKS: [(&str, &str); 2] =
+    [(".codex/auth.json", login_files::CODEX), (".codex/auth.lock", login_files::CODEX_WRITERS[0])];
+
+fn folders(home: &Home, dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let logins = home.logins();
     std::fs::create_dir_all(&logins)?;
     for name in ["claude", "codex", "agy", "vibe"] {
         mork_sys::mkdir_beneath(&logins, Path::new(name))?;
     }
-    let links: &[(&str, &str)] = match cli {
-        Cli::Codex => &[(".codex/auth.json", login_files::CODEX), (".codex/auth.lock", "codex/auth.lock")],
-        Cli::Agy | Cli::Claude | Cli::Vibe => &[],
-    };
-    for (local, shared) in links {
-        let rel = Path::new(local);
-        if let Some(parent) = rel.parent() {
-            mkdir(dir, parent)?;
-        }
-        if dir == home.login_home() && *shared == login_files::CODEX && login_files::regular(dir, rel).is_ok() {
+    Ok(())
+}
+
+/// Readies the login home for a sign-in.
+pub fn login_home(home: &Home) -> io::Result<()> {
+    folders(home, &home.login_home())
+}
+
+/// Links the login home's Codex login to the shared one. In no wall, Codex would follow a link that a seat put in its
+/// place, so that is refused.
+pub fn link_codex_login(home: &Home) -> io::Result<()> {
+    let (dir, logins) = (home.login_home(), home.logins());
+    mkdir(&dir, Path::new(".codex"))?;
+    for (local, shared) in CODEX_LINKS {
+        login_files::replaceable(&logins, Path::new(shared))?;
+        // A sign-in cut before it published left its login here.
+        if shared == login_files::CODEX && login_files::regular(&dir, Path::new(local)).is_ok() {
             continue;
         }
-        mork_sys::link_beneath(dir, rel, &logins.join(shared))?;
+        mork_sys::link_beneath(&dir, Path::new(local), &logins.join(shared))?;
     }
-    // The login home's copy is seeded by the trusted run; a Vibe seat's copy is seeded by `vibe_login::seed_for_identity`.
-    if dir != home.login_home() && cli == Cli::Agy {
+    Ok(())
+}
+
+// Prepares the private CLI home and binds only a Codex or Claude job's own login folder read-write, a Claude job's
+// its pool's. An agy seat gets a private copy of the shared login, and no wall holds agy's login folder.
+fn login_places(home: &Home, dir: &Path, cli: Cli, account: Option<&str>, places: &mut WallPlaces) -> io::Result<()> {
+    folders(home, dir)?;
+    let logins = home.logins();
+    if cli == Cli::Codex {
+        mkdir(dir, Path::new(".codex"))?;
+        for (local, shared) in CODEX_LINKS {
+            mork_sys::link_beneath(dir, Path::new(local), &logins.join(shared))?;
+        }
+    }
+    // A Vibe seat's copy is seeded by `vibe_login::seed_for_identity`.
+    if cli == Cli::Agy {
         agy_login::seed(home, dir)?;
     }
     places.agent_home = dir.display().to_string();
@@ -99,25 +116,14 @@ pub fn login_places(
         mkdir(&logins, &rel)?;
         places.read_write.push(logins.join(rel).display().to_string());
     }
-    mask_state_folder(cli, dir, &home.login_home(), Cli::Agy, Path::new(agy_login::STATE), places)?;
-    mask_state_folder(cli, dir, &home.login_home(), Cli::Vibe, Path::new(vibe_login::STATE), places)?;
+    mask_state_folder(cli, dir, Cli::Agy, Path::new(agy_login::STATE), places)?;
+    mask_state_folder(cli, dir, Cli::Vibe, Path::new(vibe_login::STATE), places)?;
     Ok(())
 }
 
-fn mask_state_folder(
-    cli: Cli,
-    dir: &Path,
-    login_home: &Path,
-    owner: Cli,
-    state: &Path,
-    places: &mut WallPlaces,
-) -> io::Result<()> {
+fn mask_state_folder(cli: Cli, dir: &Path, owner: Cli, state: &Path, places: &mut WallPlaces) -> io::Result<()> {
     if cli == owner {
         return Ok(());
-    }
-    // A sign-in can start beside another CLI's read, so login_home's folder exists to hide beforehand.
-    if dir == login_home {
-        mkdir(dir, state)?;
     }
     if mork_sys::open_beneath(dir, state).and_then(|f| f.metadata()).is_ok_and(|m| m.is_dir()) {
         let path = std::fs::canonicalize(dir)?.join(state);

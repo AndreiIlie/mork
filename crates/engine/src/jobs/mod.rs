@@ -33,6 +33,7 @@ pub mod runner;
 pub mod sandbox;
 pub mod sandbox_turn;
 pub mod sandbox_work;
+pub mod sign_in;
 pub mod slice;
 pub mod slot_client;
 pub mod stamps;

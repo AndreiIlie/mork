@@ -82,7 +82,8 @@ impl Home {
     pub fn login_home(&self) -> PathBuf {
         self.root.join("login-home")
     }
-    /// What Mork's own account commands work in: Codex's private home and each CLI's temporary folder. No wall shows it.
+    /// What the account commands on the host work in: Codex's private home, a Claude sign-in's folder and each command's
+    /// temporary one. No wall shows it.
     pub fn login_runs(&self) -> PathBuf {
         self.root.join("login-runs")
     }

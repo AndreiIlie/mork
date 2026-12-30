@@ -8,10 +8,10 @@ pub enum ForkOutcome {
     Child,
 }
 
-/// Forks. Only ever called by a single-threaded process (the supervisor before it spawns
-/// anything), where a fork is sound.
+/// Forks. Only ever called by a single-threaded process (the supervisor or a sign-in, before it
+/// spawns anything), where a fork is sound.
 pub fn fork() -> io::Result<ForkOutcome> {
-    // SAFETY: the supervisor is single-threaded when it forks, so the child holds no lock
+    // SAFETY: the caller is single-threaded when it forks, so the child holds no lock
     // another thread could own.
     let pid = unsafe { libc::fork() };
     match pid {
@@ -93,10 +93,19 @@ extern "C" fn on_term(_sig: libc::c_int) {
 /// Installs a SIGTERM and SIGINT handler that only sets a flag, read by [`term_requested`]:
 /// either is a clean shutdown (2.7).
 pub fn install_term_flag() -> io::Result<()> {
+    flag_on(&[libc::SIGTERM, libc::SIGINT])
+}
+
+/// As [`install_term_flag`], for a command on a terminal: also when the terminal closes, and on its quit key.
+pub fn install_end_flag() -> io::Result<()> {
+    flag_on(&[libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT])
+}
+
+fn flag_on(signals: &[libc::c_int]) -> io::Result<()> {
     let handler: extern "C" fn(libc::c_int) = on_term;
-    for sig in [libc::SIGTERM, libc::SIGINT] {
+    for sig in signals {
         // SAFETY: the handler only stores into an atomic, which is async-signal-safe.
-        let r = unsafe { libc::signal(sig, handler as libc::sighandler_t) };
+        let r = unsafe { libc::signal(*sig, handler as libc::sighandler_t) };
         if r == libc::SIG_ERR {
             return Err(io::Error::last_os_error());
         }
@@ -104,7 +113,7 @@ pub fn install_term_flag() -> io::Result<()> {
     Ok(())
 }
 
-/// Whether SIGTERM or SIGINT arrived since [`install_term_flag`].
+/// Whether a signal arrived since [`install_term_flag`] or [`install_end_flag`] that it flags.
 pub fn term_requested() -> bool {
     TERM.load(Ordering::SeqCst)
 }
@@ -137,15 +146,27 @@ pub fn prepare_guard_spawn(cmd: &mut std::process::Command) {
 /// The child never outlives the caller (SIGKILL on parent death) and leads its own group. Only descriptors that close at
 /// exec may be open: a program that can't run is then an error of `spawn`.
 pub fn prepare_held_spawn(cmd: &mut std::process::Command) {
-    let parent = std::process::id().cast_signed();
     cmd.process_group(0);
+    prepare_foreground_spawn(cmd);
+}
+
+/// As [`prepare_held_spawn`], in the caller's own group: on a terminal only its foreground group can read what is typed.
+pub fn prepare_foreground_spawn(cmd: &mut std::process::Command) {
+    let parent = std::process::id().cast_signed();
     // SAFETY: the hook calls only async-signal-safe functions, and allocates nothing.
     unsafe {
         cmd.pre_exec(move || die_with(parent, libc::SIGKILL));
     }
 }
 
-// Between fork and exec: `death` comes once the thread that forked is gone.
+/// Ties a process just forked to `parent`, which forked it: SIGTERM comes once the parent is gone. It adopts what its
+/// descendants leave, as [`set_child_subreaper`] says.
+pub fn keep_for(parent: i32) -> io::Result<()> {
+    die_with(parent, libc::SIGTERM)?;
+    set_child_subreaper()
+}
+
+// In a process just forked: `death` comes once the thread that forked it is gone.
 fn die_with(parent: i32, death: i32) -> io::Result<()> {
     // SAFETY: prctl, getppid and _exit with integers; all are async-signal-safe.
     unsafe {

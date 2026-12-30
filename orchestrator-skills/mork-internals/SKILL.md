@@ -10,7 +10,7 @@ When it is unset, the operator does, and `build`, `pin` and every `reload` are r
 For a command's syntax and who may send it, run `mork ctl search <query>` or `mork ctl <command> --help`; the configuration keys are under Configuration in `mork manual reference`.
 
 Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`.
-It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirrors/`, `records/`, `builds/`, `logins/`, `login-home/`, `login-runs/` (what Mork's own renewals and usage reads work in), `homes/` (each seat's home), `targets.toml` and `logs/app.log`.
+It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirrors/`, `records/`, `builds/`, `logins/`, `login-home/`, `login-runs/` (what sign-ins and Mork's own renewals and usage reads work in), `homes/` (each seat's home), `targets.toml` and `logs/app.log`.
 When Mork runs as another user, `$MORK_HOME` names its access folder instead (`MORK_ACCESS` in the reference): this home, `mork.toml` and `mork login` are reached only as that user.
 
 ## Config and accounts (never print a secret)
@@ -23,6 +23,7 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - **`targets.toml`**, in Mork's home, holds the door's targets: never read or print a credential's value.
 - **Claude pools:** each `[pools.<name>]` with `cli = "claude"` is a subscription the engine runs at once with the others; its login is `logins/claude/<name>/` (`.credentials.json` and `.claude.json`).
   A pool signs in, or in again once its sign-in expired, with `mork login claude <name>`, interactive: ask the operator to run it when Usage or main says a pool needs it.
+  While it is open Mork doesn't renew that pool's login, so one left unfinished is ended with Ctrl-C.
   A seat's pool is the engine's choice or the operator's `pick --account`: never pick one, nor offer to.
 - **Seat CLIs:** `claude`, `codex` and `agy`.
   After a CLI upgrade, run a turn of a seat on it and check that it ends and `mork ctl usage` still reads its pool.

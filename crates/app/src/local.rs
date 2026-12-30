@@ -1,5 +1,6 @@
 // These work whether or not Mork is running.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -62,10 +63,15 @@ pub fn version(rest: &[String]) -> i32 {
 }
 
 pub(crate) fn context(home: &Home) -> Result<Context, String> {
-    let path = config::path().ok_or("no config path")?;
-    let config = config::read(&path)?;
     let telemetry =
         std::env::var_os("HOME").map(|h| settings::read_telemetry(std::path::Path::new(&h))).unwrap_or_default();
+    context_with(home, telemetry)
+}
+
+/// A context whose jobs get `telemetry` in their environment: the operator's own holds a credential.
+pub(crate) fn context_with(home: &Home, telemetry: BTreeMap<String, String>) -> Result<Context, String> {
+    let path = config::path().ok_or("no config path")?;
+    let config = config::read(&path)?;
     Ok(Context::new(home.clone(), config, bin(), telemetry))
 }
 

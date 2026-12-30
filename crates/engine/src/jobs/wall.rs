@@ -44,25 +44,20 @@ fn push_mount(a: &mut Vec<String>, m: &Mount) {
     }
 }
 
-/// The whole argv of a walled job. `interactive` drops `--new-session` (`mork login`).
-pub fn argv(spec: &JobSpec, interactive: bool) -> Vec<String> {
-    argv_with(spec, !interactive, !interactive)
+/// The whole argv of a walled job.
+pub fn argv(spec: &JobSpec) -> Vec<String> {
+    argv_with(spec, true)
 }
 
-/// The argv of a walled command without a supervisor (a waker's run, a preview): a session of its own, and no
-/// status descriptor, since no supervisor reads one.
+/// The argv of a walled command without a supervisor (a waker's run, a preview): no status descriptor, since no
+/// supervisor reads one.
 pub fn argv_short(spec: &JobSpec) -> Vec<String> {
-    argv_with(spec, true, false)
+    argv_with(spec, false)
 }
 
-fn argv_with(spec: &JobSpec, new_session: bool, status: bool) -> Vec<String> {
+fn argv_with(spec: &JobSpec, status: bool) -> Vec<String> {
     let mut a = vec![BWRAP.to_owned()];
-    for f in FLAGS {
-        if !new_session && *f == "--new-session" {
-            continue;
-        }
-        a.push((*f).to_owned());
-    }
+    a.extend(FLAGS.iter().map(|f| (*f).to_owned()));
     if spec.net.is_some() {
         a.push("--unshare-net".into());
     }

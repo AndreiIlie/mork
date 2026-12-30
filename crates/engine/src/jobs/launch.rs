@@ -1,5 +1,5 @@
-//! Starting processes: a job's supervisor (1.4.3), short commands (1.2.3), an `exec` of
-//! another build (reload, the launcher, `ctl`), and the interactive login wall (1.7.2).
+//! Starting processes: a job's supervisor (1.4.3), short commands (1.2.3), and an `exec` of
+//! another build (reload, the launcher, `ctl`).
 
 use std::io;
 use std::os::unix::process::CommandExt;
@@ -8,9 +8,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use mork_types::job::JobSpec;
-
-use super::{proclog, wall};
+use super::proclog;
 use crate::clock;
 use crate::lock::Lock;
 
@@ -245,16 +243,6 @@ pub fn browser(home_root: &Path, address: &str) -> io::Result<()> {
 /// Replaces this process with `bin` and `args`; returns only on failure.
 pub fn exec(bin: &Path, args: &[String], env: &[(String, String)]) -> io::Error {
     Command::new(bin).args(args).envs(env.iter().map(|(a, b)| (a, b))).exec()
-}
-
-/// Runs the login wall: bwrap with the terminal attached and without `--new-session`, so the
-/// CLI's URL can be followed (1.7.2). Returns the CLI's exit code.
-pub fn interactive_wall(spec: &JobSpec, home_root: &Path) -> io::Result<i32> {
-    let argv = wall::argv(spec, true);
-    proclog::record(home_root, "login", &argv, &spec.cwd, true);
-    let (program, args) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
-    let status = Command::new(program).args(args).status()?;
-    Ok(status.code().unwrap_or(1))
 }
 
 /// Receives the next stdout line before `start + cut` in 200 ms slices, or `Ok(None)` on EOF.

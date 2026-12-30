@@ -1,10 +1,9 @@
-//! The account commands that Mork runs for itself, on the host and in no wall: they renew the logins and read the usage.
-//! [`Op`] lists them all, so nothing that a seat, a card or a project names can run here.
+//! The account commands that run on the host and in no wall: Mork's own, which renew the logins and read the usage, and
+//! the operator's sign-ins. [`Op`] lists them all, so nothing that a seat, a card or a project names can run here.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -14,10 +13,12 @@ use mork_types::config::Cli;
 use super::context::Context;
 use super::launch::{end_guarded, guard, recv_line};
 use super::{proclog, procs::libc_sig};
+use crate::files::Scratch;
 use crate::lock::Lock;
-use crate::{cli, clock, codex_login, seat_homes};
+use crate::paths::Home;
+use crate::{claude_login, cli, clock, codex_login, seat_homes};
 
-/// One account command of Mork's own.
+/// One account command.
 #[derive(Debug, Clone, Copy)]
 pub enum Op<'a> {
     /// Renews the login of the Claude pool it names.
@@ -26,6 +27,16 @@ pub enum Op<'a> {
     ReadCodex,
     ReadAgy,
     ReadVibe,
+    SignIn(Account<'a>),
+}
+
+/// What the operator signs in to: a Claude pool, or another CLI's one login.
+#[derive(Debug, Clone, Copy)]
+pub enum Account<'a> {
+    Claude(&'a str),
+    Codex,
+    Agy,
+    Vibe,
 }
 
 // In no wall, Claude would also read the project settings and MCP servers of the folders above its own.
@@ -42,6 +53,43 @@ const CLAUDE: [&str; 10] = [
     "--strict-mcp-config",
 ];
 
+impl Account<'_> {
+    fn cli(self) -> Cli {
+        match self {
+            Self::Claude(_) => Cli::Claude,
+            Self::Codex => Cli::Codex,
+            Self::Agy => Cli::Agy,
+            Self::Vibe => Cli::Vibe,
+        }
+    }
+
+    fn argv(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude(_) => &["claude", "--setting-sources", "", "auth", "login"],
+            Self::Codex => &["codex", "login"],
+            Self::Agy => &["agy", "acp", "--login"],
+            Self::Vibe => &["vibe", "--setup"],
+        }
+    }
+
+    fn env(self, home: &Home, env: &mut BTreeMap<String, String>) {
+        env.insert("TERM".into(), std::env::var("TERM").unwrap_or_else(|_| "xterm-256color".into()));
+        match self {
+            Self::Claude(pool) => {
+                let dir = claude_login::dir(home, pool).display().to_string();
+                env.insert("CLAUDE_CONFIG_DIR".into(), dir.clone());
+                env.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), dir);
+            }
+            Self::Vibe => {
+                env.insert("VIBE_CLI_OIDC_FLOW".into(), "device".into());
+                env.remove("DISPLAY");
+                env.remove("WAYLAND_DISPLAY");
+            }
+            Self::Codex | Self::Agy => {}
+        }
+    }
+}
+
 impl Op<'_> {
     fn cli(self) -> Cli {
         match self {
@@ -49,6 +97,7 @@ impl Op<'_> {
             Self::RenewCodex | Self::ReadCodex => Cli::Codex,
             Self::ReadAgy => Cli::Agy,
             Self::ReadVibe => Cli::Vibe,
+            Self::SignIn(account) => account.cli(),
         }
     }
 
@@ -58,6 +107,34 @@ impl Op<'_> {
             Self::RenewCodex | Self::ReadCodex => cli::codex::app_server(),
             Self::ReadAgy => ["agy", "usage", "--json"].map(str::to_owned).to_vec(),
             Self::ReadVibe => cli::vibe::argv(),
+            Self::SignIn(account) => account.argv().iter().map(|a| (*a).to_owned()).collect(),
+        }
+    }
+
+    // Two sign-ins to Codex can run at once, so each has a folder of its own.
+    fn tmp(self) -> String {
+        match self {
+            Self::SignIn(_) => format!("sign-in-{}", mork_sys::getpid()),
+            _ => self.cli().as_str().to_owned(),
+        }
+    }
+
+    // What the command itself needs, put over the configured environment.
+    fn env(self, home: &Home, env: &mut BTreeMap<String, String>) {
+        match self.cli() {
+            Cli::Vibe => seat_homes::vibe_env(env),
+            Cli::Agy => drop(env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "true".into())),
+            Cli::Claude | Cli::Codex => {}
+        }
+        if let Self::RenewCodex | Self::ReadCodex = self {
+            env.insert("CODEX_HOME".into(), codex_login::dir(home).display().to_string());
+        }
+        if let Self::ReadCodex = self {
+            // A stop, a reload or the cut can end the read at any moment, so it must never be renewing the login.
+            env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), cli::codex::RENEWS_AT.into());
+        }
+        if let Self::SignIn(account) = self {
+            account.env(home, env);
         }
     }
 }
@@ -65,37 +142,24 @@ impl Op<'_> {
 /// An [`Op`] ready to run, in the login home.
 #[derive(Debug)]
 pub struct Run {
-    argv: Vec<String>,
-    env: BTreeMap<String, String>,
-    cwd: String,
-    tmp: PathBuf,
-    root: PathBuf,
+    pub(super) argv: Vec<String>,
+    pub(super) env: BTreeMap<String, String>,
+    pub(super) cwd: String,
+    pub(super) tmp: PathBuf,
+    pub(super) root: PathBuf,
 }
 
 impl Run {
     pub fn new(ctx: &Context, op: Op<'_>) -> Self {
         let (home, dir) = (&ctx.home, ctx.home.login_home());
-        let tmp = home.login_runs().join("tmp").join(op.cli().as_str());
+        let tmp = home.login_runs().join("tmp").join(op.tmp());
         let mut env = ctx.host_env();
         let pool = if let Op::RenewClaude(pool) = op { Some(pool) } else { None };
         seat_homes::env(home, &dir, pool, &mut env);
-        if let Op::ReadVibe = op {
-            seat_homes::vibe_env(&mut env);
-        }
-        let mut set = |name: &str, value: String| drop(env.insert(name.into(), value));
-        match op {
-            Op::ReadAgy => set("AGY_CLI_DISABLE_AUTO_UPDATE", "true".into()),
-            Op::RenewCodex => set("CODEX_HOME", codex_login::dir(home).display().to_string()),
-            Op::ReadCodex => {
-                set("CODEX_HOME", codex_login::dir(home).display().to_string());
-                // A stop, a reload or the cut can end the read at any moment, so it must never be renewing the login.
-                set("CODEX_REFRESH_TOKEN_URL_OVERRIDE", cli::codex::RENEWS_AT.into());
-            }
-            Op::RenewClaude(_) | Op::ReadVibe => {}
-        }
+        op.env(home, &mut env);
         // Without it a CLI finds the desktop's own bus, and there the operator's keyring.
-        set("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null".into());
-        set("TMPDIR", tmp.display().to_string());
+        env.insert("DBUS_SESSION_BUS_ADDRESS".into(), "unix:path=/dev/null".into());
+        env.insert("TMPDIR".into(), tmp.display().to_string());
         Self { argv: op.argv(), env, cwd: dir.display().to_string(), tmp, root: home.root().to_path_buf() }
     }
 
@@ -109,7 +173,7 @@ impl Run {
         cancel: &Cancel,
         drive: impl FnOnce(Option<ChildStdin>, &Receiver<String>, &mut Started<'_>) -> io::Result<T>,
     ) -> io::Result<T> {
-        let _tmp = Scratch::make(&self.tmp)?;
+        let _tmp = Scratch::make(self.tmp.clone())?;
         proclog::record(&self.root, "limits", &self.argv, &self.cwd, false);
         let mut cmd = guard(&self.argv);
         cmd.env_clear().envs(&self.env).current_dir(&self.cwd);
@@ -151,26 +215,6 @@ impl Run {
     }
 }
 
-// The command's temporary folder, empty when it starts and gone once it has ended.
-struct Scratch<'a>(&'a Path);
-
-impl<'a> Scratch<'a> {
-    fn make(at: &'a Path) -> io::Result<Self> {
-        match std::fs::remove_dir_all(at) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(at)?;
-        Ok(Self(at))
-    }
-}
-
-impl Drop for Scratch<'_> {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(self.0);
-    }
-}
-
 #[derive(Debug, Default)]
 enum Step {
     #[default]
@@ -178,6 +222,11 @@ enum Step {
     // The guard's PID, until it is reaped.
     Running(i32),
     Over,
+}
+
+pub(super) fn not_found(program: &str) -> io::Error {
+    let why = format!("`{program}`, or what it runs on, isn't on Mork's `PATH` on this host");
+    io::Error::new(io::ErrorKind::NotFound, why)
 }
 
 /// Ends one run from another thread, however early.
@@ -255,10 +304,7 @@ impl Started<'_> {
     fn explain(&mut self, why: io::Error, program: &str) -> io::Error {
         let _ = self.exited(clock::instant(), Duration::from_millis(200));
         match self.ended() {
-            Ok(Some(status)) if status.code() == Some(127) => io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("`{program}`, or what it runs on, isn't on Mork's `PATH` on this host"),
-            ),
+            Ok(Some(status)) if status.code() == Some(127) => not_found(program),
             _ => why,
         }
     }
