@@ -890,11 +890,13 @@ Vibe 3.2.9 behaves in these ways, tried at the stand-in alone:
 
 - **Vibe reads its login only from a regular file of its own user's.**
   It refuses a link, and a file handed in from the host is another user's there, so Mork makes a private copy for the length of the turn.
-  A new file in its place is read at the next request.
+  It goes on with what it has read until 30 seconds before that ends, and then reads the file again.
 - **Vibe signs its requests with the identity token.**
   It wants the access token filled in, and never sends it: Mork hands it a word in its place.
 - **A session says its model and effort just after it opens, and not in the answer that opens it.**
   Mork sends the task only once they are the ones it asked for.
+- **A message during a turn is read when `turn/started` comes again and names it, or one after it.**
+  The answer to `turn/steer` says only that Vibe took it in, and `turn/steered` never came, even when asked for.
 - **Vibe stops 30 seconds before its access ends, and without a refresh token it asks for a new sign-in.**
 - **`account/read` renews a login that is marked as ended, and asks no model.**
   Mork marks a copy so on the host, and keeps the result only when it is still the same account's, in the same organization and workspace.

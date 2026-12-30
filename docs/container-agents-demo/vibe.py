@@ -278,7 +278,8 @@ def renewing():
     first = calls(FOREMAN)[-1]["token"]
     check("the running turn's copy follows a renewal", within("the new copy", lambda: holds(FOREMAN, COPY) not in
           (None, old) and holds(FOREMAN, COPY) == holds(FOREMAN, HANDED) == on_host(), 90), first == old)
-    wait("a request on the new login", lambda: calls(FOREMAN)[-1]["token"] == on_host())
+    # Vibe goes on with the login that it has read until 30 seconds before that ends.
+    wait("a request on the new login", lambda: calls(FOREMAN)[-1]["token"] == on_host(), 330)
     go(FOREMAN, "long")
     did(FOREMAN, "long")
     check("and the same turn goes on with it", len(turns(FOREMAN)) == count + 1 and times(FOREMAN, "long") == 1

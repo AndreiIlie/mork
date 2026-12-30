@@ -20,6 +20,8 @@ pub struct VibeState {
     opened: Option<String>,
     confirmed: Option<String>,
     entries: BTreeMap<String, Value>,
+    // Messages that Vibe took in during the turn and its model hasn't read, in their order.
+    unread: Vec<String>,
     model_outputs: BTreeSet<String>,
     last_assistant: Option<String>,
 }
@@ -103,8 +105,7 @@ fn notification(st: &mut StreamState, method: &str, params: &Value, end: u64) {
         return;
     }
     match method {
-        "turn/started" => turn::started(st),
-        "turn/steered" => on_steered(st, params),
+        "turn/started" => on_started(st, params),
         "history/entryAdded" => on_entry_added(st, params),
         "history/entryUpdated" => on_entry_updated(st, params),
         "session/statsUpdated" => on_stats(st, params),
@@ -130,18 +131,24 @@ fn on_compacted(st: &mut StreamState, params: &Value) {
     }
 }
 
-fn on_steered(st: &mut StreamState, params: &Value) {
-    let Some(id) = params.get("deliveryId").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return };
-    if st.result.is_none() && !st.staged.iter().chain(&st.taken).any(|s| s == id) {
-        st.staged.push(id.to_owned());
-        let step = st.steps.iter().filter(|s| s.thread.is_none()).count();
-        st.read_at.entry(id.to_owned()).or_insert(step);
+// Vibe says this again when its model goes on to later messages, and names only the last of those that it reads.
+fn on_started(st: &mut StreamState, params: &Value) {
+    turn::started(st);
+    let input = params.pointer("/turn/inputEntryId").and_then(Value::as_str);
+    let Some(last) = st.vibe.unread.iter().position(|id| Some(id.as_str()) == input) else { return };
+    let step = st.steps.iter().filter(|s| s.thread.is_none()).count();
+    for id in st.vibe.unread.drain(..=last) {
+        st.read_at.entry(id.clone()).or_insert(step);
+        st.staged.push(id);
     }
 }
 
 fn on_entry_added(st: &mut StreamState, params: &Value) {
     let Some(entry) = params.get("entry") else { return };
     let Some(id) = entry.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return };
+    if entry.get("source").and_then(Value::as_str) == Some("turn_steer") && !st.vibe.entries.contains_key(id) {
+        st.vibe.unread.push(id.to_owned());
+    }
     st.vibe.entries.insert(id.to_owned(), entry.clone());
     project_entry(st, entry);
 }
