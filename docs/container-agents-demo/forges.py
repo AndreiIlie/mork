@@ -208,6 +208,8 @@ class FakeGitHub:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
+                # Said, or a client may take the connection for its next request just as it closes.
+                self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(raw)
 
@@ -541,6 +543,7 @@ class FakeBitbucket:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(raw)
 

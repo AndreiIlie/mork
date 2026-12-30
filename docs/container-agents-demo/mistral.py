@@ -68,6 +68,8 @@ class Mistral(Provider):
                 self.send_response(code)
                 self.send_header("content-type", kind)
                 self.send_header("content-length", str(len(answer)))
+                # Said, or a client may take the connection for its next request just as it closes.
+                self.send_header("connection", "close")
                 self.end_headers()
                 self.wfile.write(answer)
 
