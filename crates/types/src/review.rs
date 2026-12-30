@@ -314,6 +314,12 @@ impl Review {
         self.current().rev().find(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
     }
 
+    /// Starts it again: its rounds so far approve and carry nothing.
+    pub fn restart(&mut self) {
+        self.approved.clear();
+        self.afresh = Some(self.rounds.last().map_or(1, |r| r.n + 1));
+    }
+
     /// The round whose verdict is still owed, including while its clone is prepared.
     pub fn open(&self) -> Option<&Round> {
         self.rounds.last().filter(|r| r.verdict.is_none())

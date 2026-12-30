@@ -11,6 +11,9 @@ mod relay;
 mod transfer;
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    std::process::exit(cli::run(&args));
+    let args: Result<Vec<String>, _> = std::env::args_os().map(std::ffi::OsString::into_string).collect();
+    std::process::exit(match args {
+        Ok(args) => cli::run(&args),
+        Err(word) => ctl::usage(&format!("{word:?} isn't text, so nothing was done")),
+    });
 }

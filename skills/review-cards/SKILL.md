@@ -133,7 +133,7 @@ Nothing reviews a review card in turn.
    Findings there count like any other.
    Give it the comparison endpoints the request names for its own last candidate, the base comparison from its last round's base, and, on a pushed PR, the source-head endpoints from the head its own last reviewed round read to this round's.
    Step 8 of the `reviewing-a-topic` skill says which comparison applies and what the reviewer reads when an endpoint is missing.
-   In the first round after our card went back to brief, earlier approvals count for nothing.
+   In the first round after our card went back to brief, or of its pull request after its attachments changed, earlier approvals count for nothing.
    Reviewers on current topics read the whole change against the new plan and trace the round's changes.
    Earlier findings keep their dispositions.
    The foreman and each returning reviewer receive the replacement specification under “Under review” when their sessions next read the new round, even if a reviewer skipped a round.

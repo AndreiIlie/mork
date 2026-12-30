@@ -17,6 +17,7 @@ Our card's new head takes it out, and passing its checks puts it back.
 **Verification, in order:** its destination merged into the branch (`Merge <base> into <branch>`), then the project's checks, unless a matching pass already stands for that commit, base, command and environment; then, on that same commit, its review card's round and, when one is configured, the whole suite side by side, neither waiting for the other.
 The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
+After a change of the attachments of the card whose pull request it is, its earlier rounds approve nothing and the round reads the whole pull request again.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
 The suite is skipped when the project has no suite configured or the same tree already passed it under the same command (and the same container image for container cards and reviews).
 Both results come back together once the round and any suite ended: a failed round never stops the suite, nor returns the card before it ends.

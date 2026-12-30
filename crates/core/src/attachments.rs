@@ -6,10 +6,11 @@ use mork_types::card::{BoardCard, Card, Mode, Stage};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Job, Sender};
-use mork_types::{CardId, Command};
+use mork_types::{CardId, Command, ProjectId};
 use serde_json::{Value, json};
 
 use crate::decide::{Ctx, Decision};
+use crate::lifecycle::carried;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
@@ -35,7 +36,7 @@ pub(crate) fn buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorB
     else {
         return None;
     };
-    let own = |p: &mork_types::ProjectId| board_card(state, card).is_some_and(|b| b.project == *p);
+    let own = |p: &ProjectId| board_card(state, card).is_some_and(|b| b.project == *p);
     if *from == Sender::Operator || matches!(from, Sender::Orchestrator(p) if own(p)) {
         return None;
     }
@@ -45,8 +46,7 @@ pub(crate) fn buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorB
 
 /// The runs that ever held the card, its own and those carrying it, among those the state holds.
 pub(crate) fn runs<'s>(state: &'s State, id: &CardId) -> impl Iterator<Item = &'s Card> {
-    let of = move |c: &&Card| c.mode != Mode::Review && (c.id == *id || c.carries.iter().any(|k| k.id == *id));
-    state.cards.values().filter(of)
+    state.cards.values().filter(move |c| c.mode != Mode::Review && carried::cards(c).any(|k| k == id))
 }
 
 /// The PR review cards of those runs.
@@ -106,30 +106,34 @@ pub(crate) fn kept(state: &State, set: &Attachments, names: &[String], ctx: Ctx<
 fn restart(p: &mut Poster<'_>, id: &CardId) {
     let Some(mut rc) = p.card(id) else { return };
     let Some(review) = rc.review.as_deref_mut() else { return };
-    review.approved.clear();
+    review.restart();
     review.finished = None;
-    review.afresh = Some(review.rounds.last().map_or(1, |r| r.n + 1));
     p.put_card(rc);
 }
 
 fn tell(p: &mut Poster<'_>, mut run: Card, set: &Attachments) {
     let id = run.id.clone();
-    let now = if set.files.is_empty() { format!("{} has no attachments any more.", set.card) } else { words(set) };
-    let lead = format!("{}'s attachments changed, part of its specification. {now}", set.card);
+    let headline = format!("{}'s attachments changed", set.card);
+    let now = if set.files.is_empty() {
+        format!("{} has no attachments any more.", set.card)
+    } else {
+        format!("{} Your next turn has them.", words(set))
+    };
+    let lead = format!("{headline}, part of its specification. {now}");
     if run.mode == Mode::Full && run.stage == Stage::Brief {
         // Withdrawn first: a request doesn't wake a builder whose recap waits.
         if crate::lifecycle::brief::redraft(p, &mut run) {
             p.put_card(run.clone());
         }
         let text = format!(
-            "{lead}\n\nYour turn that takes this request has these files. Check the specification against them, then \
+            "{lead}\n\nThe turn that takes this request has these files. Check the specification against them, then \
              recap: a recap from a turn begun before this request doesn't count."
         );
         run.attached = Some(crate::messages::requests::ask_agent(p, &id, Role::Builder, "Attachments changed", &text));
         p.put_card(run);
+        crate::messages::announce::to_dms(p, &id, &headline, &lead);
     } else if run.stage != Stage::Starting {
-        let text = format!("{lead} Your next turn has them.");
-        crate::messages::announce::to_card(p, &id, &format!("{}'s attachments changed", set.card), &text);
+        crate::messages::announce::to_card(p, &id, &headline, &lead);
     }
 }
 
@@ -138,14 +142,42 @@ pub(crate) fn unread(card: &Card, job: &Job) -> bool {
     card.attached.is_some_and(|seq| job.seen.is_none_or(|seen| seen <= seq))
 }
 
-/// The card's files, when it has any.
+/// The card's files, when it has any. Those of another project's card that once had its id are none of its.
 pub fn of_card<'s>(state: &'s State, id: &CardId) -> Option<&'s Attachments> {
-    state.attachments.get(id).filter(|a| !a.files.is_empty())
+    let own = |a: &&Attachments| state.board.get(id).is_none_or(|b| b.project == a.project);
+    state.attachments.get(id).filter(|a| !a.files.is_empty()).filter(own)
 }
 
 /// The files of a run's cards: its own and those it carries.
 pub fn of_run<'s>(state: &'s State, run: &Card) -> Vec<&'s Attachments> {
-    std::iter::once(&run.id).chain(run.carries.iter().map(|k| &k.id)).filter_map(|id| of_card(state, id)).collect()
+    carried::cards(run).filter_map(|id| of_card(state, id)).collect()
+}
+
+fn card_of<'s>(state: &'s State, a: &Agent) -> Option<&'s Card> {
+    crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id))
+}
+
+// The PR a card reviews by itself, with its project.
+fn reviewed_pr(rc: &Card) -> Option<(&ProjectId, u64)> {
+    rc.pr.filter(|_| crate::reviews::gate::entry(rc)).map(|pr| (&rc.project, pr))
+}
+
+// The card a review card judges. A PR's keeps it once that card is closed: its rounds go on against the same files.
+fn reviewed<'s>(state: &'s State, rc: &Card) -> Option<&'s Card> {
+    if let Some(id) = crate::reviews::gate::subject_of(rc) {
+        return state.cards.get(id);
+    }
+    let (project, pr) = reviewed_pr(rc)?;
+    let holds = |c: &&Card| c.mode != Mode::Review && c.project == *project && c.pr == Some(pr);
+    state.cards.values().filter(holds).max_by_key(|c| (c.stage.is_live(), c.started_ms))
+}
+
+/// The PR a seat reviews when the state holds no card of ours for it, though one the store holds may have attachments.
+pub fn unheld_pr<'s>(state: &'s State, a: &Agent) -> Option<(&'s ProjectId, u64)> {
+    let rc = card_of(state, a)?;
+    let (project, pr) = reviewed_pr(rc)?;
+    let attached = state.attachments.values().any(|s| s.project == *project && !s.files.is_empty());
+    (attached && reviewed(state, rc).is_none()).then_some((project, pr))
 }
 
 /// The files a seat's turn is given: its card's, or on a review of one of our cards that card's. None on its closing turn.
@@ -153,15 +185,34 @@ pub fn of_seat<'s>(state: &'s State, a: &Agent) -> Vec<&'s Attachments> {
     if crate::agents::closing::ending_turn(a) {
         return Vec::new();
     }
-    let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
-    let Some(card) = card else { return Vec::new() };
-    let subject = crate::reviews::gate::reviewed_card_id(state, card).and_then(|id| state.cards.get(id));
-    of_run(state, subject.unwrap_or(card))
+    let Some(card) = card_of(state, a) else { return Vec::new() };
+    of_run(state, reviewed(state, card).unwrap_or(card))
 }
 
 /// What a seat's prompt says of a card's files; nothing when it has none.
 pub(crate) fn section(state: &State, id: &CardId) -> String {
-    of_card(state, id).map(|a| format!("\nAttachments, part of the specification: {}\n", words(a))).unwrap_or_default()
+    of_card(state, id).map(said).unwrap_or_default()
+}
+
+const LEAD: &str = "Attachments, part of the specification: ";
+
+fn said(a: &Attachments) -> String {
+    format!("\n{LEAD}{}\n", words(a))
+}
+
+/// What a turn is told of the files it is given that `told`, what its prompt or session already says, doesn't: a
+/// resumed session or a saved prompt may name an earlier version.
+pub(crate) fn current(state: &State, a: &Agent, told: &str) -> String {
+    let sets = of_seat(state, a);
+    if sets.is_empty() && told.contains(LEAD) && !crate::agents::closing::ending_turn(a) {
+        return format!("\n{LEAD}there are none any more.\n");
+    }
+    sets.into_iter().map(said).filter(|s| !told.contains(s.as_str())).collect()
+}
+
+// Where a card's files are to a seat in a wall or a container, and to one without.
+fn folders(id: &CardId) -> (String, String) {
+    (format!("{AT}/{id}/files"), format!("${ENV}/{id}/files"))
 }
 
 fn words(a: &Attachments) -> String {
@@ -169,9 +220,10 @@ fn words(a: &Attachments) -> String {
     let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
     let more = if more == 0 { String::new() } else { format!(" and {more} more") };
     let id = &a.card;
+    let (folder, unwalled) = folders(id);
     format!(
-        "version {} of {id}'s files, {} in all, {}. They are read-only in `{AT}/{id}/files/`, or without a wall in \
-         `${ENV}/{id}/files/`. At the top: {}{more}. `list.txt` beside `files/` lists every path with its size, as \
+        "version {} of {id}'s files, {} in all, {}. They are read-only in `{folder}/`, or without a wall in \
+         `{unwalled}/`. At the top: {}{more}. `list.txt` beside `files/` lists every path with its size, as \
          does `mork ctl card.files {id}`.",
         a.version,
         a.files.len(),
@@ -202,8 +254,9 @@ fn named<'n>(names: impl Iterator<Item = &'n str>) -> (Vec<String>, usize) {
 pub(crate) fn summary(state: &State, id: &CardId) -> Value {
     let Some(a) = of_card(state, id) else { return Value::Null };
     let (names, more) = named(a.items.iter().map(|i| i.name.as_str()));
+    let (folder, unwalled) = folders(id);
     json!({"version": a.version, "files": a.files.len(), "bytes": a.bytes(), "names": names, "more": more,
-           "by": a.by.label(), "at_ms": a.at_ms, "folder": format!("{AT}/{id}/files"),
+           "by": a.by.label(), "at_ms": a.at_ms, "folder": folder, "unwalled_folder": unwalled,
            "listing": format!("mork ctl card.files {id}")})
 }
 

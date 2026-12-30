@@ -2058,14 +2058,18 @@ Every seat of the card, later and replacement ones too, and the foreman and revi
 A seat without a wall finds a copy of its own, made again before each turn, in `$MORK_ATTACHMENTS/<card>/`.
 A run's carried cards bring theirs, each in a folder of its own.
 A prompt and `card.show` carry only a short summary: the version, the number of files, their size, up to 10 top-level names and where the listing is.
+Every later turn of a session, a retry too, gives the summary of the version that turn has.
+A PR review under way keeps the files of a card that is closed meanwhile.
 
 `mork ctl` reads each path itself, relative to where it runs, and sends the bytes, so Mork never needs to read them where they are: moving or editing the originals later changes nothing.
 Each path is attached under its last name; one already attached under that name is replaced whole.
 A path with a comma goes in the JSON form of `paths`.
 It is all or nothing: a link, a special file, an unreadable file, or a name that isn't text or holds a control character refuses the command, named, and leaves the current set as it was.
-A card holds at most 5,000 files and empty folders and 256 MiB, each relative path at most 1,024 bytes.
+An empty path is refused too.
+A card holds at most 5,000 files and folders, every folder counted, and 256 MiB, each relative path at most 1,024 bytes.
 The kept files lose their executable bit; Mork never runs or serves them, and nothing goes into a clone or a commit.
 Every change makes a new numbered version, recorded with its sender and time.
+A card whose id another project's card once had starts with none of that card's files.
 Attaching approves nothing.
 
 **The freeze.**
@@ -2077,8 +2081,8 @@ A running report card's seats are told, and have the new files on their next tur
 A PR review that ended starts again when it reopens: its earlier rounds approve nothing.
 
 **A held turn.**
-Before each turn Mork compares its copy with the names, sizes and times it recorded.
-A difference, or a copy that fails, holds the turn with an error naming the file: attach that item again, after `brief` when they are frozen, then `resume` the seat.
+Before each turn Mork compares its copy with the names, sizes and times it recorded, and checks that it can read every file.
+A difference, an unreadable file, or a copy that fails holds the turn with an error naming the file: put right what it names or attach that item again, after `brief` when they are frozen, then `resume` the seat.
 A closing turn is given none.
 A wall or a container keeps a seat from changing Mork's copy.
 Nothing keeps an unwalled process that runs as Mork's own user from finding and changing it: the comparison catches an ordinary edit, not one that also restores the file's size and time.
@@ -2105,7 +2109,7 @@ Example: `mork ctl card.attach.file ex-120 notes.md aGkK --last`
 ### card.detach
 
 Removes attached files and folders from a card, by their top-level names, under `card.attach`'s rules and freeze.
-One name the card doesn't have refuses the whole command.
+One name the card doesn't have, an empty one too, refuses the whole command.
 Answers `{"card.detach": {"card", "version", "files", "bytes"}}`.
 
 Example: `mork ctl card.detach ex-120 prototype`
@@ -2116,7 +2120,8 @@ Lists a card's attached files, a page at a time.
 
 Answers `{"card.files": {"card", "version", "count", "files": [{"path", "size"}], "next"}}`: at most 1,000 files a page, and `next`, when not `null`, is the `from` of the next page.
 An empty folder's path ends in `/`.
-The operator and the orchestrators read any card's; a seat its own project's, as with `history.journal`.
+The operator and the orchestrators read any card's.
+A seat reads those of its own card's project; when `[mork] project` is set, a seat of a card of that project reads any project's.
 Refused when the card has none.
 A read.
 
@@ -2310,7 +2315,7 @@ A card whole: its board file's text, notes and acceptance, its run, its open ask
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
 Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "attachments", "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "difficulty", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
-`attachments` is `null`, or `{"version", "files", "bytes", "names", "more", "by", "at_ms", "folder", "listing"}`: `names` are its first 10 top-level names and `more` how many others there are; `card.files` lists every path.
+`attachments` is `null`, or `{"version", "files", "bytes", "names", "more", "by", "at_ms", "folder", "unwalled_folder", "listing"}`: `names` are its first 10 top-level names and `more` how many others there are; `folder` is where a seat in a wall or a container has them, `unwalled_folder` where one without a wall does; `card.files` lists every path.
 Each deliverable's `difficulty` is its builder topic rating string, or `null` on other modes or older records without a rating.
 Both compact and full answers include it.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.

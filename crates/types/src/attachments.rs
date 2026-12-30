@@ -1,5 +1,7 @@
 //! The files and folders attached to a board card: part of its specification, kept by Mork as numbered whole versions.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::state::Sender;
@@ -7,8 +9,8 @@ use crate::{CardId, ProjectId};
 
 /// The most bytes a card's set holds.
 pub const MOST_BYTES: u64 = 256 << 20;
-/// The most files and empty folders a card's set holds.
-pub const MOST_FILES: usize = 5000;
+/// The most files and folders a card's set holds, a folder counted whether or not it is empty.
+pub const MOST_ENTRIES: usize = 5000;
 /// The longest relative path in a set, in bytes.
 pub const MOST_PATH: usize = 1024;
 
@@ -49,13 +51,36 @@ impl Entry {
 
     /// The top-level name it is attached under.
     pub fn item(&self) -> &str {
-        self.path.split('/').next().unwrap_or_default()
+        item(&self.path)
     }
+}
+
+/// The top-level name `path` is attached under.
+pub fn item(path: &str) -> &str {
+    path.split('/').next().unwrap_or_default()
+}
+
+/// The folders a set's path names: those above a file, and an empty folder itself.
+pub fn folders(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/').map(|(at, _)| &path[..at])
+}
+
+/// Why a set can't hold this many files and folders, or bytes.
+pub fn limit_refusal(entries: usize, bytes: u64) -> Option<String> {
+    let most = MOST_BYTES >> 20;
+    (entries > MOST_ENTRIES || bytes > MOST_BYTES)
+        .then(|| format!("a card's attachments hold at most {MOST_ENTRIES} files and folders, and {most} MiB"))
 }
 
 impl Attachments {
     pub fn bytes(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
+    }
+
+    /// Its files and folders, those that hold others included.
+    pub fn entries(&self) -> usize {
+        let folders: BTreeSet<&str> = self.files.iter().flat_map(|f| folders(&f.path)).collect();
+        folders.len() + self.files.iter().filter(|f| !f.is_folder()).count()
     }
 
     /// The listing kept beside the files.

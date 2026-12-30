@@ -39,8 +39,8 @@ fn list(raw: &[String], name: &str) -> Result<Value, String> {
             .map(|items| json!(items))
             .map_err(|e| format!("`{name}` takes a JSON array of strings: {e}"));
     }
-    // `carries` keeps a blank field so `start` refuses `ex-551,` as the reference says (fac-606).
-    let keep_blank = name == "carries";
+    // A blank card, path or name is kept for its command to refuse: dropped, the rest would go ahead (fac-606).
+    let keep_blank = matches!(name, "carries" | "paths" | "names");
     Ok(json!(raw.iter().flat_map(|r| r.split(',')).filter(|s| keep_blank || !s.is_empty()).collect::<Vec<_>>()))
 }
 

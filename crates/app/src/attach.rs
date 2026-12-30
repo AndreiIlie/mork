@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use mork_engine::encoding::base64;
-use mork_types::attachments::{MOST_BYTES, MOST_FILES, path_refusal};
+use mork_types::attachments::{limit_refusal, path_refusal};
 use mork_types::protocol::MAX_PIECE;
 use serde_json::{Value, json};
 
@@ -22,6 +22,8 @@ struct Found {
 #[derive(Default)]
 struct Tree {
     found: Vec<Found>,
+    // Every file and folder, those that hold others included.
+    entries: usize,
     bytes: u64,
 }
 
@@ -41,7 +43,7 @@ pub fn send(link: &mut Link, cmd: &Value, sent_as: Option<&str>) -> Result<(), i
 
 impl Tree {
     fn root(&mut self, path: &Path) -> Result<(), String> {
-        let name = path.file_name().ok_or_else(|| format!("{} has no name to attach it under", path.display()))?;
+        let name = path.file_name().ok_or_else(|| format!("`{}` has no name to attach it under", path.display()))?;
         let name = name.to_str().ok_or_else(|| format!("the name of {path:?} isn't text"))?;
         // Without a trailing slash, which would follow a link.
         self.add(path.with_file_name(name), name.to_owned())
@@ -54,14 +56,16 @@ impl Tree {
         let failed = |e: io::Error| format!("{} can't be read: {e}", at.display());
         let meta = std::fs::symlink_metadata(&at).map_err(failed)?;
         if meta.is_dir() {
+            self.count(0)?;
             return self.folder(&at, path);
         }
         if !meta.is_file() {
             return Err(format!("{} is a link or a special file", at.display()));
         }
         open(&at).map_err(failed)?;
-        self.bytes += meta.len();
-        self.push(Found { at, path })
+        self.count(meta.len())?;
+        self.found.push(Found { at, path });
+        Ok(())
     }
 
     fn folder(&mut self, at: &Path, path: String) -> Result<(), String> {
@@ -69,7 +73,7 @@ impl Tree {
         let mut entries: Vec<_> = std::fs::read_dir(at).map_err(failed)?.collect::<Result<_, _>>().map_err(failed)?;
         entries.sort_by_key(std::fs::DirEntry::file_name);
         if entries.is_empty() {
-            return self.push(Found { at: at.to_owned(), path: format!("{path}/") });
+            self.found.push(Found { at: at.to_owned(), path: format!("{path}/") });
         }
         for e in entries {
             let name = e.file_name();
@@ -79,12 +83,9 @@ impl Tree {
         Ok(())
     }
 
-    fn push(&mut self, found: Found) -> Result<(), String> {
-        self.found.push(found);
-        if self.found.len() > MOST_FILES || self.bytes > MOST_BYTES {
-            return Err(format!("a card's attachments hold at most {MOST_FILES} files and {} MiB", MOST_BYTES >> 20));
-        }
-        Ok(())
+    fn count(&mut self, bytes: u64) -> Result<(), String> {
+        (self.entries, self.bytes) = (self.entries + 1, self.bytes + bytes);
+        limit_refusal(self.entries, self.bytes).map_or(Ok(()), Err)
     }
 }
 

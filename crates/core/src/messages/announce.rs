@@ -53,6 +53,13 @@ pub(crate) fn to_card(p: &mut Poster<'_>, card: &CardId, headline: &str, text: &
     }
 }
 
+/// Posts an announcement in each DM of a card, its room told apart.
+pub(crate) fn to_dms(p: &mut Poster<'_>, card: &CardId, headline: &str, text: &str) {
+    for place in card_places(p, card).into_iter().filter(|place| place != card.as_str()) {
+        post(p, &place, None, headline, text);
+    }
+}
+
 /// A live run's card, its own or one it carries, whose words changed since its agents had them is announced whole in
 /// its places, never as an approval; compared with the run's copy, so a change made while the engine was down counts.
 pub(crate) fn boards_read(p: &mut Poster<'_>, cards: &[BoardCard]) {

@@ -158,6 +158,7 @@ impl Engine {
             if !boxed && self.renewing_codex() && seat.as_ref().is_ok_and(|s| s.cli == Cli::Codex) {
                 continue;
             }
+            self.load_reviewed(&key);
             let ctx = self.ctx_now();
             let codex_exec = !contained && seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
             let Some(plan) = turns::plan(&self.state, &key, ctx, codex_exec) else { continue };

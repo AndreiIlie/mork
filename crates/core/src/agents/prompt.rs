@@ -70,6 +70,8 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         }
         out.push_str(&crate::reviews::history::first_task(state, a));
     }
+    let attached = crate::attachments::current(state, a, &out);
+    out.push_str(&attached);
     let project = card_of(state, a).map(|c| c.project.as_str());
     out.push_str(&crate::memory::index(state, project, ctx.config.mork.project.as_ref(), a.role));
     live(state, a, ctx, s, &mut out);
@@ -97,6 +99,8 @@ fn follow_up(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> St
             card(state, subject, true, &mut out);
         }
     }
+    let attached = crate::attachments::current(state, a, &out);
+    out.push_str(&attached);
     live(state, a, ctx, s, &mut out);
     reply_reminder(state, a, s, &mut out);
     out

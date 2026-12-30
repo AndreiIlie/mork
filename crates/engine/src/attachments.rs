@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use mork_types::attachments::{Attachments, Entry, Item, MOST_BYTES, MOST_FILES, path_refusal};
+use mork_types::attachments::{Attachments, Entry, Item, folders, item, limit_refusal, path_refusal};
 use mork_types::{CardId, ProjectId};
 
 use crate::paths::Home;
@@ -25,6 +25,7 @@ pub struct Incoming {
     items: BTreeSet<String>,
     open: Option<(String, File)>,
     files: usize,
+    folders: BTreeSet<String>,
     bytes: u64,
 }
 
@@ -38,11 +39,8 @@ fn folder(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o755).create(path)
 }
 
-fn over(files: usize, bytes: u64) -> Result<(), String> {
-    if files <= MOST_FILES && bytes <= MOST_BYTES {
-        return Ok(());
-    }
-    Err(format!("a card's attachments hold at most {MOST_FILES} files and {} MiB", MOST_BYTES >> 20))
+fn within(entries: usize, bytes: u64) -> Result<(), String> {
+    limit_refusal(entries, bytes).map_or(Ok(()), Err)
 }
 
 impl Incoming {
@@ -52,7 +50,16 @@ impl Incoming {
         let dir = home.attachments().join(INCOMING).join(name);
         tree::remove(&dir)?;
         folder(&dir.join(FILES))?;
-        Ok(Self { card: card.clone(), dir, items: BTreeSet::new(), open: None, files: 0, bytes: 0 })
+        let (items, folders) = (BTreeSet::new(), BTreeSet::new());
+        Ok(Self { card: card.clone(), dir, items, open: None, files: 0, folders, bytes: 0 })
+    }
+
+    // Counts a new path, a file's or an empty folder's, with the folders above it, before anything of it is made.
+    fn count(&mut self, path: &str) -> Result<(), String> {
+        self.files += usize::from(!path.ends_with('/'));
+        self.folders.extend(folders(path).map(str::to_owned));
+        self.items.insert(item(path).to_owned());
+        within(self.files + self.folders.len(), self.bytes)
     }
 
     /// Takes the next bytes of `path`, one file after another; `last` finishes it. An empty folder's path ends in `/`.
@@ -63,9 +70,8 @@ impl Incoming {
         let failed = |e: io::Error| format!("{path} can't be kept: {e}");
         let to = self.dir.join(FILES).join(path);
         if path.ends_with('/') {
-            over(self.files + 1, self.bytes)?;
+            self.count(path)?;
             folder(&to).map_err(failed)?;
-            (self.files, _) = (self.files + 1, self.items.insert(item(path)));
             return Ok(0);
         }
         if self.open.as_ref().is_some_and(|(open, _)| open != path) {
@@ -74,14 +80,13 @@ impl Incoming {
         let mut file = match self.open.take() {
             Some((_, file)) => file,
             None => {
-                over(self.files + 1, self.bytes)?;
+                self.count(path)?;
                 folder(to.parent().unwrap_or(&to)).map_err(failed)?;
-                (self.files, _) = (self.files + 1, self.items.insert(item(path)));
                 File::create_new(&to).map_err(failed)?
             }
         };
         self.bytes += bytes.len() as u64;
-        over(self.files, self.bytes)?;
+        within(self.files + self.folders.len(), self.bytes)?;
         file.write_all(bytes).map_err(failed)?;
         let size = file.metadata().map_err(failed)?.len();
         if last {
@@ -105,16 +110,13 @@ impl Incoming {
     }
 }
 
-fn item(path: &str) -> String {
-    path.split('/').next().unwrap_or_default().to_owned()
-}
-
 /// Where the version's folder is kept.
 pub fn at(home: &Home, set: &Attachments) -> PathBuf {
     home.attachments().join(set.card.as_str()).join(set.version.to_string())
 }
 
 /// The card's next version: `old` without `gone`, with what came in. Whole on disk once this returns, not yet recorded.
+/// Of an `old` of another project's, whose card once had this id, only the number counts.
 pub fn build(
     home: &Home,
     old: Option<&Attachments>,
@@ -127,7 +129,7 @@ pub fn build(
     let root = incoming.dir.join(FILES);
     let mut kept: Vec<Entry> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
-    if let Some(old) = old {
+    if let Some(old) = old.filter(|o| o.project == *project) {
         items.extend(old.items.iter().filter(|i| stays(&i.name)).cloned());
         kept.extend(old.files.iter().filter(|f| stays(f.item())).cloned());
         link(&at(home, old).join(FILES), &root, &kept)?;
@@ -141,7 +143,7 @@ pub fn build(
     items.sort_by(|a, b| a.name.cmp(&b.name));
     let (card, version) = (incoming.card.clone(), old.map_or(1, |o| o.version + 1));
     let set = Attachments { card, project: project.clone(), version, items, files, by: by.clone(), at_ms };
-    over(set.files.len(), set.bytes())?;
+    within(set.entries(), set.bytes())?;
     if !set.files.is_empty() {
         put(home, &incoming.dir, &set).map_err(failed)?;
     }
@@ -186,17 +188,19 @@ pub fn discard(home: &Home, set: &Attachments) {
     let _ = tree::remove(&at(home, set));
 }
 
-// Every file and empty folder beneath `root`, as a set records them; anything else there is an error.
+// Every file and empty folder beneath `root`, as a set records them; anything else there is an error, its path named.
 fn scan(root: &Path) -> io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     let mut dirs = vec![(root.to_owned(), String::new())];
     while let Some((dir, rel)) = dirs.pop() {
+        let unread = |e: io::Error| at_path(if rel.is_empty() { FILES } else { &rel }, e);
         let mut empty = true;
-        for e in fs::read_dir(&dir)? {
-            let e = e?;
+        for e in fs::read_dir(&dir).map_err(unread)? {
+            let e = e.map_err(unread)?;
             empty = false;
             let name = e.file_name().into_string().map_err(|n| io::Error::other(format!("{n:?} isn't text")))?;
-            let (path, meta) = (format!("{rel}{name}"), fs::symlink_metadata(e.path())?);
+            let path = format!("{rel}{name}");
+            let meta = fs::symlink_metadata(e.path()).map_err(|e| at_path(&path, e))?;
             if meta.is_dir() {
                 dirs.push((e.path(), format!("{path}/")));
             } else if meta.is_file() {
@@ -212,6 +216,10 @@ fn scan(root: &Path) -> io::Result<Vec<Entry>> {
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)
+}
+
+fn at_path(path: &str, e: io::Error) -> io::Error {
+    io::Error::other(format!("{path}: {e}"))
 }
 
 // The first path the two lists don't have alike.
@@ -234,20 +242,38 @@ fn matches(dir: &Path, set: &Attachments) -> Result<(), String> {
     }
 }
 
-/// Holds a turn when the kept version isn't as recorded, with what to do about it.
+// A bind shows the files as they are, so a wall's seat reads one only if the engine's user can.
+fn readable(dir: &Path, set: &Attachments) -> Result<(), String> {
+    for f in set.files.iter().filter(|f| !f.is_folder()) {
+        mork_sys::open_no_follow(&dir.join(FILES).join(&f.path))
+            .map_err(|e| format!("can't be read: {}: {e}", f.path))?;
+    }
+    Ok(())
+}
+
+/// Holds a turn when the kept version isn't as recorded or can't be read, with what to do about it.
 pub fn check(home: &Home, set: &Attachments) -> Result<(), String> {
-    matches(&at(home, set), set).map_err(|why| {
-        format!(
-            "Mork's copy of {}'s attachments, version {}, {why}. Attach that item again (once a full card's outline is \
-             approved, after `brief`), then `resume` the seat",
-            set.card, set.version
-        )
-    })
+    let dir = at(home, set);
+    matches(&dir, set)
+        .and_then(|()| readable(&dir, set))
+        .map_err(|why| held(&format!("Mork's copy of {}'s attachments, version {}, {why}", set.card, set.version)))
+}
+
+// Why a turn can't have its attachments, with how to put it right.
+fn held(why: &str) -> String {
+    format!(
+        "{why}. Put right what this names, or attach that item again (once a full card's outline is approved, after \
+         `brief`), then `resume` the seat"
+    )
 }
 
 /// Makes `root` hold a copy of each set, by its card, and nothing else. `again` copies even what is there and looks the
 /// same, for a folder its seat can write.
 pub fn copy_to(home: &Home, sets: &[&Attachments], root: &Path, again: bool) -> Result<(), String> {
+    copies(home, sets, root, again).map_err(|why| held(&why))
+}
+
+fn copies(home: &Home, sets: &[&Attachments], root: &Path, again: bool) -> Result<(), String> {
     let failed = |e: io::Error| format!("the seat's attachments folder can't be made: {e}");
     if again || sets.is_empty() {
         tree::remove(root).map_err(failed)?;

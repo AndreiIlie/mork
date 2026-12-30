@@ -66,7 +66,8 @@ impl Engine {
         } else {
             env.insert(LOGIN_DIR.into(), login);
         }
-        if owns && !closing::ending_turn(a) {
+        // A closing turn has none, so the copy its last turn left goes.
+        if owns {
             let sets = self.checked_attachments(a)?;
             let folder = Folder::of(&self.opts.home, &c.name).map_err(|e| e.to_string())?;
             crate::attachments::copy_to(&self.opts.home, &sets, &folder.attachments(), false)?;

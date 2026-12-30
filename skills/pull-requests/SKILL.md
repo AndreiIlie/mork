@@ -56,6 +56,7 @@ When each PR review round starts, the review bot posts `Review started on <short
 A failed round still owes any configured suite, and the results are posted once the round and any suite ended.
 Its foreman reviews it as the "Review cards" skill says.
 A push is reviewed from the last reviewed source head to the new one, including after a failed round, rebase, force-push or revert.
+When the attachments of the card whose pull request it is changed since, its earlier rounds approve nothing and the whole pull request is read again.
 A pull request moved to another destination on the same head is verified again on the new one, its open round superseded.
 With the whole pull request as context, reviewers also trace the merged destination's effects into affected callers and dependents.
 At completion of every run, its round and any configured suite ended, automatic or explicitly requested, the review bot posts its proven findings as line comments, each the issue and its proof, or “No findings.”; each pushed run gets its own result, without waiting for the merge queue.

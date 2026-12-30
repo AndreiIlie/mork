@@ -20,6 +20,9 @@ use crate::{clock, random};
 // Each kept version's folder, and where a wall shows it.
 type Binds = Vec<(String, String)>;
 
+// An unwalled seat's copy in its home, under a name no seat's own files have: Mork removes it before each turn.
+const COPY: &str = ".mork-attachments";
+
 fn refused(words: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorCode::Refused, words)
 }
@@ -67,20 +70,19 @@ impl Engine {
         card: &CardId,
         (path, data, last): (&str, &str, bool),
     ) -> Result<Value, ErrorBody> {
+        // Put back once the piece is taken: a refused one drops all its connection sent.
+        let earlier = self.attaching.remove(&conn);
         let id = rules::changeable(&self.state, card).map_err(refused)?.id.clone();
         let bytes = unbase64(data).ok_or_else(|| ErrorBody::new(ErrorCode::Invalid, "`data` isn't padded base64"))?;
-        if self.attaching.get(&conn).is_none_or(|i| i.card != id) {
-            // Dropped first: it removes the folder of the same name that the new one makes.
-            self.attaching.remove(&conn);
-            let made = Incoming::new(&self.opts.home, &id, &conn.to_string());
-            self.attaching.insert(conn, made.map_err(|e| refused(format!("nothing can be kept: {e}")))?);
-        }
-        let Some(incoming) = self.attaching.get_mut(&conn) else { return Err(refused("nothing can be kept")) };
-        let taken = incoming.take(path, &bytes, last);
-        if taken.is_err() {
-            self.attaching.remove(&conn);
-        }
-        Ok(json!({"size": taken.map_err(refused)?}))
+        // Another card's is dropped here, before the new one makes a folder of the same name.
+        let mut incoming = match earlier.filter(|i| i.card == id) {
+            Some(incoming) => incoming,
+            None => Incoming::new(&self.opts.home, &id, &conn.to_string())
+                .map_err(|e| refused(format!("nothing can be kept: {e}")))?,
+        };
+        let size = incoming.take(path, &bytes, last).map_err(refused)?;
+        self.attaching.insert(conn, incoming);
+        Ok(json!({"size": size}))
     }
 
     fn detach(&mut self, card: &CardId, names: &[String], from: &Sender) -> Result<Value, ErrorBody> {
@@ -88,10 +90,10 @@ impl Engine {
         if names.is_empty() {
             return Err(refused("name at least one attached item"));
         }
-        let set = self.state.attachments.get(&id);
+        let set = rules::of_card(&self.state, &id);
         let has = |name: &String| set.is_some_and(|s| s.items.iter().any(|i| i.name == *name));
         if let Some(name) = names.iter().find(|n| !has(n)) {
-            return Err(refused(format!("{id} has no attached item named {name}")));
+            return Err(refused(format!("{id} has no attached item named `{name}`")));
         }
         let failed = |e: std::io::Error| refused(format!("nothing can be kept: {e}"));
         let staging = Incoming::new(&self.opts.home, &id, &random::uuid().map_err(failed)?).map_err(failed)?;
@@ -121,7 +123,7 @@ impl Engine {
     fn card_files(&self, card: &CardId, after: u64, from: &Sender) -> Result<Value, ErrorBody> {
         let bc = rules::board_card(&self.state, card);
         let id = bc.map_or_else(|| card.clone(), |b| b.id.clone());
-        let project = self.state.attachments.get(&id).map(|a| &a.project).or(bc.map(|b| &b.project));
+        let project = bc.map(|b| &b.project).or(self.state.attachments.get(&id).map(|a| &a.project));
         let project = project.ok_or_else(|| refused(format!("no configured board holds {card}")))?;
         let mork = self.ctx.config.mork.project.as_ref();
         let scope = mork_core::views::journal::scope(&self.state, from, mork).map_err(refused)?;
@@ -142,6 +144,17 @@ impl Engine {
         attachments::sweep(&self.opts.home, &self.state.attachments, &used);
     }
 
+    /// Takes in our ended card whose PR the seat reviews, if the state doesn't hold it: its attachments stay the review's.
+    pub(super) fn load_reviewed(&mut self, key: &mork_types::AgentKey) {
+        let Some((project, pr)) = self.state.agents.get(key).and_then(|a| rules::unheld_pr(&self.state, a)) else {
+            return;
+        };
+        match self.store.cards_of_pr(project, pr) {
+            Ok(cards) => self.load(&mork_core::state::unloaded::Wanted { cards, ..Default::default() }),
+            Err(e) => self.log(&format!("{key}: the card of PR {pr} couldn't be read: {e}")),
+        }
+    }
+
     /// The seat's attachments, each kept version found as recorded.
     pub(super) fn checked_attachments(&self, a: &Agent) -> Result<Vec<&Attachments>, String> {
         let sets = rules::of_seat(&self.state, a);
@@ -159,7 +172,7 @@ impl Engine {
     ) -> Result<(Binds, Option<String>), String> {
         let sets = self.checked_attachments(a)?;
         if wall == WallMode::None {
-            let root = seat_home.join("attachments");
+            let root = seat_home.join(COPY);
             attachments::copy_to(&self.opts.home, &sets, &root, true)?;
             return Ok((Vec::new(), (!sets.is_empty()).then(|| root.display().to_string())));
         }

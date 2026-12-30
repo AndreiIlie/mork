@@ -38,6 +38,7 @@ pub(in crate::agents) fn rerun(
     let restore = resume && held::lost(a, asked, codex_exec, correction);
     let prompt = if restore { without_again(asked_prompt) } else { asked_prompt };
     let mut text = asked.and_then(contract_since).map_or_else(|| prompt.to_owned(), |c| format!("{prompt}\n\n{c}"));
+    text.push_str(&crate::attachments::current(state, a, prompt));
     // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
     let mut staged = if restore || correction { BTreeMap::new() } else { held::retried(state, a, asked_prompt) };
     let mut s = Sections::holding(a, (correction && !restore && !codex_exec).then_some(&a.held));
@@ -76,6 +77,7 @@ pub(in crate::agents) fn continuation(
     if let Some(c) = contract_since(request) {
         let _ = writeln!(text, "\n{c}");
     }
+    text.push_str(&crate::attachments::current(state, a, request.request_text()));
     // Its session holds what the request's prompt sent and no later one may have replaced, read so at launch; through
     // `codex exec` all is sent (fac-620).
     let certain = held::certain(state, a, request);

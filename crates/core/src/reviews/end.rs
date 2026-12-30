@@ -38,8 +38,7 @@ pub fn withdrawn(p: &mut Poster<'_>, subject: &Card, held: bool, why: &str, afre
             rc.findings.clear();
         }
         if afresh {
-            review.approved.clear();
-            review.afresh = Some(review.rounds.last().map_or(1, |r| r.n + 1));
+            review.restart();
         }
     }
     let id = rc.id.clone();
