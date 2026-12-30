@@ -7,6 +7,7 @@ rootless Docker and MORK_BIN and OTHER_MORK_BIN the two builds.
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -500,6 +501,9 @@ def traces(after, secrets, printed=(), beside=()):
         folders[:] = [f for f in folders if f"{at}/{f}" not in [f"{HOME}/{b}" for b in ("logins", "builds", *beside)]]
         for name in names:
             path = f"{at}/{name}"
+            # A host read or renewal can be using or replacing its private login while we look.
+            if at == f"{HOME}/login-runs/codex" and re.fullmatch(r"auth\.(json(\.new)?|[0-9a-f-]{36})", name):
+                continue
             # A running turn's own copy is where its access belongs, and a link leads to the logins.
             if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
                 continue

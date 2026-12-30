@@ -297,7 +297,7 @@ CODEX_RENEWER = f"""#!{sys.executable} -I
 import base64, json, os, sys, time
 if "OPENAI_API_KEY" in os.environ or sys.argv[1:] != ["app-server"]:
     sys.exit("asked for something else")
-path = os.path.realpath(os.environ["HOME"] + "/.codex/auth.json")
+path = os.environ["CODEX_HOME"] + "/auth.json"
 for line in sys.stdin:
     asked = json.loads(line)
     if "id" not in asked:
