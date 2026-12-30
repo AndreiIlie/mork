@@ -524,7 +524,8 @@ The image names an API key in its environment and in `~/.vibe/.env`, and another
 - A login with 3 minutes left is renewed on the host before a turn; one that is due during a turn is renewed there, and the turn goes on with it.
   After 4 refused renewals the seat is held until `resume`.
 - With another workspace than the sign-in's, a plan that isn't Pro, PAYG turned on, billing that can't be read or a spent month, no turn starts.
-- A quota or an access refused during a turn ends it, and nothing else is asked instead.
+- A quota refused during a turn ends it, and nothing else is asked instead.
+  So does refused access when the host can't renew the login; once the host has handed a newer one, the turn goes on with that.
   Another account's sign-in never reaches a running turn, and no turn begins on an account before its billing was read.
 - The holder of a turn is killed, its container is killed by Docker, and with `DEMO_RESTART_DOCKER=1` Docker is restarted: each time the copy of the login is gone before any other turn runs there.
 - When the copy can't be removed, no turn starts in that container, of Vibe or of Claude, and the ask says why.
@@ -890,7 +891,7 @@ Vibe 3.2.9 behaves in these ways, tried at the stand-in alone:
 
 - **Vibe reads its login only from a regular file of its own user's.**
   It refuses a link, and a file handed in from the host is another user's there, so Mork makes a private copy for the length of the turn.
-  It goes on with what it has read until 30 seconds before that ends, and then reads the file again.
+  It goes on with what it has read until 30 seconds before that ends, and then reads the file again, as it does when Mistral refuses its access.
 - **Vibe signs its requests with the identity token.**
   It wants the access token filled in, and never sends it: Mork hands it a word in its place.
 - **A session says its model and effort just after it opens, and not in the answer that opens it.**

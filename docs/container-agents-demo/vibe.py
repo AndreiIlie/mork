@@ -69,6 +69,11 @@ def on_host():
     return mark(entry(open(LOGIN).read())["id_token"])
 
 
+def refuse(access):
+    """Mistral takes that access no longer."""
+    mistral.refused.update(t for t in list(mistral.access) if mark(t) == access)
+
+
 def holds(seat, at):
     """What marks the access in that file of the seat's container, or none."""
     code, text = inside(seat, "cat", at, user="0")
@@ -349,13 +354,29 @@ def refusals():
     check("once the month has room the seat goes on, what was done still done once", times(FOREMAN, "quota") == 1)
 
     count, old = begin(FOREMAN, "access"), on_host()
-    mistral.refused.update(t for t in mistral.access if mark(t) == old)
-    wait("the turn to end", lambda: turns(FOREMAN)[count].get("settled"), losing=True)
+    new = sign_in(anna)
+    wait("the newer login in the container", lambda: holds(FOREMAN, COPY) == new)
+    refuse(old)
+    wait("a request on the newer login", lambda: calls(FOREMAN)[-1]["token"] == new)
     go(FOREMAN, "access")
-    finishes(FOREMAN, "access")
-    check("access that Mistral refuses ends the turn, and the next one runs on what the host renewed",
-          len(turns(FOREMAN)) > count + 1 and calls(FOREMAN)[-1]["token"] == on_host() != old
-          and times(FOREMAN, "access") == 1, len(turns(FOREMAN)) - count)
+    did(FOREMAN, "access")
+    check("access refused during a turn is no matter once the host has handed a newer login",
+          len(turns(FOREMAN)) == count + 1 and times(FOREMAN, "access") == 1, len(turns(FOREMAN)) - count)
+
+    # A renewal that Mistral refuses too, so that nothing newer comes in time.
+    count, old = begin(FOREMAN, "refused"), on_host()
+    mistral.gives["outcome"] = "fail"
+    refuse(old)
+    wait("the turn to end", lambda: turns(FOREMAN)[count].get("settled"), losing=True)
+    check("without one the turn ends, and no other starts on the refused access",
+          holds(FOREMAN, COPY) is None and still(FOREMAN) and on_host() == old, len(turns(FOREMAN)) - count)
+    mistral.gives["outcome"] = "keep"
+    read_again("ready")
+    go(FOREMAN, "refused")
+    finishes(FOREMAN, "refused")
+    check("the next turn runs on what the host renewed", len(turns(FOREMAN)) > count + 1
+          and calls(FOREMAN)[-1]["token"] == on_host() != old and times(FOREMAN, "refused") == 1,
+          len(turns(FOREMAN)) - count)
 
     read_again("ready")
     count, old = begin(FOREMAN, "moved"), on_host()
