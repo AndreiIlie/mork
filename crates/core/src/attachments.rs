@@ -1,6 +1,8 @@
 //! A board card's attached files: who may change them, when they are frozen, what a change does to the card's run and
 //! PR review, which seats get them, and the bounded words said of them.
 
+use std::collections::BTreeSet;
+
 use mork_types::attachments::Attachments;
 use mork_types::card::{BoardCard, Card, Mode, Stage};
 use mork_types::protocol::{ErrorBody, ErrorCode};
@@ -44,21 +46,35 @@ pub(crate) fn buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorB
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-/// The runs that ever held the card, its own and those carrying it, among those the state holds.
-pub(crate) fn runs<'s>(state: &'s State, id: &CardId) -> impl Iterator<Item = &'s Card> {
-    state.cards.values().filter(move |c| c.mode != Mode::Review && carried::cards(c).any(|k| k == id))
+/// The project's runs that ever held its card, the card's own and those carrying it, among those the state holds.
+pub(crate) fn runs<'s>(state: &'s State, project: &ProjectId, id: &CardId) -> impl Iterator<Item = &'s Card> {
+    let ours = move |c: &&Card| c.mode != Mode::Review && c.project == *project;
+    state.cards.values().filter(ours).filter(move |c| carried::cards(c).any(|k| k == id))
 }
 
-/// The PR review cards of those runs.
-pub(crate) fn pr_reviews(state: &State, id: &CardId) -> Vec<CardId> {
-    runs(state, id).filter_map(|c| Some(crate::reviews::cards::card_id(c.project.as_str(), c.pr?))).collect()
+/// The PR review cards of those runs, and of runs whose records are gone.
+pub(crate) fn pr_reviews(state: &State, project: &ProjectId, id: &CardId) -> BTreeSet<CardId> {
+    let gone = stored(state, project, id).into_iter().flat_map(|a| a.prs.iter().copied());
+    let prs = runs(state, project, id).filter_map(|c| c.pr).chain(gone);
+    prs.map(|pr| crate::reviews::cards::card_id(project.as_str(), pr)).collect()
+}
+
+/// A run of `project` takes the place of `prior`: when that was another project's, its files remember the PR they were
+/// reviewed for, which nothing else will.
+pub(crate) fn displaced(p: &mut Poster<'_>, prior: &Card, project: &ProjectId) {
+    let Some(pr) = prior.pr.filter(|_| prior.project != *project) else { return };
+    for set in of_run(p.state, prior) {
+        let mut set = set.clone();
+        set.prs.insert(pr);
+        p.other.push(Change::PutAttachments(Box::new(set)));
+    }
 }
 
 /// The board card whose attachments may change now, or why they can't.
 pub fn changeable<'s>(state: &'s State, card: &CardId) -> Result<&'s BoardCard, String> {
     let bc = board_card(state, card).ok_or_else(|| format!("no configured board holds {card}"))?;
     let id = &bc.id;
-    if let Some(run) = runs(state, id).find(|c| c.stage.is_live()) {
+    if let Some(run) = runs(state, &bc.project, id).find(|c| c.stage.is_live()) {
         let whose = if run.id == *id { String::new() } else { format!(", which carries {id}") };
         if state.sandboxes.contains_key(&run.id) {
             return Err(format!("{}{whose} runs in a sandbox, which can't be given attachments", run.id));
@@ -72,7 +88,7 @@ pub fn changeable<'s>(state: &'s State, card: &CardId) -> Result<&'s BoardCard, 
         }
     }
     let live = |r: &&CardId| state.cards.get(*r).is_some_and(|c| c.stage.is_live() && crate::reviews::gate::entry(c));
-    if let Some(review) = pr_reviews(state, id).iter().find(live) {
+    if let Some(review) = pr_reviews(state, &bc.project, id).iter().find(live) {
         return Err(format!("{id}'s attachments are frozen while {review}, the review of its PR, is live"));
     }
     Ok(bc)
@@ -85,10 +101,10 @@ pub(crate) fn kept(state: &State, set: &Attachments, names: &[String], ctx: Ctx<
     }
     let mut p = Poster::for_ctx(state, ctx);
     p.other.push(Change::PutAttachments(Box::new(set.clone())));
-    for id in pr_reviews(state, &set.card) {
+    for id in pr_reviews(state, &set.project, &set.card) {
         restart(&mut p, &id);
     }
-    let run = runs(state, &set.card).find(|c| c.stage.is_live()).and_then(|c| p.card(&c.id));
+    let run = runs(state, &set.project, &set.card).find(|c| c.stage.is_live()).and_then(|c| p.card(&c.id));
     if let Some(run) = run {
         tell(&mut p, run, set);
     }
@@ -142,15 +158,19 @@ pub(crate) fn unread(card: &Card, job: &Job) -> bool {
     card.attached.is_some_and(|seq| job.seen.is_none_or(|seen| seen <= seq))
 }
 
-/// The card's files, when it has any. Those of another project's card that once had its id are none of its.
-pub fn of_card<'s>(state: &'s State, id: &CardId) -> Option<&'s Attachments> {
-    let own = |a: &&Attachments| state.board.get(id).is_none_or(|b| b.project == a.project);
-    state.attachments.get(id).filter(|a| !a.files.is_empty()).filter(own)
+/// The project's card's current set, an empty one too.
+pub fn stored<'s>(state: &'s State, project: &ProjectId, id: &CardId) -> Option<&'s Attachments> {
+    state.attachments.get(&(project.clone(), id.clone()))
+}
+
+/// The project's card's files, when it has any.
+pub fn of_card<'s>(state: &'s State, project: &ProjectId, id: &CardId) -> Option<&'s Attachments> {
+    stored(state, project, id).filter(|a| !a.files.is_empty())
 }
 
 /// The files of a run's cards: its own and those it carries.
 pub fn of_run<'s>(state: &'s State, run: &Card) -> Vec<&'s Attachments> {
-    carried::cards(run).filter_map(|id| of_card(state, id)).collect()
+    carried::cards(run).filter_map(|id| of_card(state, &run.project, id)).collect()
 }
 
 fn card_of<'s>(state: &'s State, a: &Agent) -> Option<&'s Card> {
@@ -165,7 +185,7 @@ fn reviewed_pr(rc: &Card) -> Option<(&ProjectId, u64)> {
 // The card a review card judges. A PR's keeps it once that card is closed: its rounds go on against the same files.
 fn reviewed<'s>(state: &'s State, rc: &Card) -> Option<&'s Card> {
     if let Some(id) = crate::reviews::gate::subject_of(rc) {
-        return state.cards.get(id);
+        return state.cards.get(id).filter(|c| c.project == rc.project);
     }
     let (project, pr) = reviewed_pr(rc)?;
     let holds = |c: &&Card| c.mode != Mode::Review && c.project == *project && c.pr == Some(pr);
@@ -182,18 +202,25 @@ pub fn unheld_pr<'s>(state: &'s State, a: &Agent) -> Option<(&'s ProjectId, u64)
 
 /// The files a seat's turn is given: its card's, or on a review of one of our cards that card's. None on its closing turn.
 pub fn of_seat<'s>(state: &'s State, a: &Agent) -> Vec<&'s Attachments> {
-    run_of(state, a).map(|run| of_run(state, run)).unwrap_or_default()
+    let Some((project, cards)) = cards_of(state, a) else { return Vec::new() };
+    cards.into_iter().filter_map(|id| of_card(state, project, id)).collect()
 }
 
-// The run whose files a seat's turn is given; none on its closing turn.
-fn run_of<'s>(state: &'s State, a: &Agent) -> Option<&'s Card> {
+// The cards whose files a seat's turn is given, with their project; none on its closing turn.
+fn cards_of<'s>(state: &'s State, a: &Agent) -> Option<(&'s ProjectId, Vec<&'s CardId>)> {
     let card = card_of(state, a).filter(|_| !crate::agents::closing::ending_turn(a))?;
-    Some(reviewed(state, card).unwrap_or(card))
+    let run = reviewed(state, card);
+    if let Some((project, pr)) = reviewed_pr(card).filter(|_| run.is_none()) {
+        let its = |s: &&Attachments| s.project == *project && s.prs.contains(&pr);
+        return Some((project, state.attachments.values().filter(its).map(|s| &s.card).collect()));
+    }
+    let run = run.unwrap_or(card);
+    Some((&run.project, carried::cards(run).collect()))
 }
 
 /// What a seat's prompt says of a card's files; nothing when it has none.
-pub(crate) fn section(state: &State, id: &CardId) -> String {
-    of_card(state, id).map(said).unwrap_or_default()
+pub(crate) fn section(state: &State, project: &ProjectId, id: &CardId) -> String {
+    of_card(state, project, id).map(said).unwrap_or_default()
 }
 
 const LEAD: &str = "Attachments, part of the specification: ";
@@ -205,16 +232,16 @@ fn said(a: &Attachments) -> String {
 /// What a turn is told of the files it is given that `told`, what its prompt or session already says, doesn't: a
 /// resumed session or a saved prompt may name an earlier version.
 pub(crate) fn current(state: &State, a: &Agent, told: &str) -> String {
-    let Some(run) = run_of(state, a) else { return String::new() };
+    let Some((project, cards)) = cards_of(state, a) else { return String::new() };
     let named = |id: &CardId| {
         let its = format!(" of {id}'s files, ");
         told.lines().any(|line| line.starts_with(LEAD) && line.contains(&its))
     };
-    let now = |id: &CardId| match of_card(state, id) {
+    let now = |id: &CardId| match of_card(state, project, id) {
         Some(set) => Some(said(set)).filter(|s| !told.contains(s.as_str())),
         None => named(id).then(|| format!("\n{LEAD}{id} has none any more.\n")),
     };
-    carried::cards(run).filter_map(now).collect()
+    cards.into_iter().filter_map(now).collect()
 }
 
 // Where a card's files are to a seat in a wall or a container, and to one without.
@@ -258,13 +285,32 @@ fn named<'n>(names: impl Iterator<Item = &'n str>) -> (Vec<String>, usize) {
 }
 
 /// What `card.show` says of a card's files: null when it has none.
-pub(crate) fn summary(state: &State, id: &CardId) -> Value {
-    let Some(a) = of_card(state, id) else { return Value::Null };
+pub(crate) fn summary(state: &State, project: &ProjectId, id: &CardId) -> Value {
+    let Some(a) = of_card(state, project, id) else { return Value::Null };
     let (names, more) = named(a.items.iter().map(|i| i.name.as_str()));
     let (folder, unwalled) = folders(id);
     json!({"version": a.version, "files": a.files.len(), "bytes": a.bytes(), "names": names, "more": more,
            "by": a.by.label(), "at_ms": a.at_ms, "folder": folder, "unwalled_folder": unwalled,
            "listing": format!("mork ctl card.files {id}")})
+}
+
+/// The files `card.files` lists: the card's its board names, or, when its reader can't reach that project or it is on no
+/// board, those a card with this id has in a project the reader reaches.
+pub fn listed<'s>(
+    state: &'s State,
+    card: &CardId,
+    reaches: impl Fn(&ProjectId) -> bool,
+) -> Result<&'s Attachments, String> {
+    let bc = board_card(state, card);
+    let id = bc.map_or(card, |b| &b.id);
+    if let Some(b) = bc.filter(|b| reaches(&b.project)) {
+        return of_card(state, &b.project, id).ok_or_else(|| format!("{id} has no attachments"));
+    }
+    let kept = state.attachments.values().find(|a| a.card == *id && !a.files.is_empty() && reaches(&a.project));
+    kept.ok_or_else(|| match bc {
+        Some(_) => format!("{id} is no card of your project's"),
+        None => format!("no configured board holds {card}, or your project has no files of it"),
+    })
 }
 
 /// A page of the listing after its first `from` files, with where the next one starts, if any is left.

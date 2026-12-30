@@ -110,6 +110,7 @@ fn start_in(
     c.port = if owns { None } else { port(p, ctx) };
     if let Some(prior) = prior.as_ref().filter(|x| x.mode != Mode::Review && mode != Mode::Review) {
         continued(&mut c, prior);
+        crate::attachments::displaced(p, prior, &c.project);
         // A branch an earlier run published keeps its name, whatever the push now refuses (fac-394).
         if prior.pushed.is_none() && prior.pr.is_none() {
             crate::lifecycle::branches::rebuild(p, &mut c, ctx);

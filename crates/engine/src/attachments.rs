@@ -1,4 +1,4 @@
-//! Mork's kept copies of cards' attachments: `attachments/<card>/<version>/`, each `files/` with `list.txt` beside it,
+//! Mork's kept copies of cards' attachments: `attachments/<project>/<card>/<version>/`, each `files/` with `list.txt` beside it,
 //! written whole under `.incoming/` first and never changed after.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +20,7 @@ const INCOMING: &str = ".incoming";
 /// The files one connection sent for its next attach, on disk until then. Dropping it removes them.
 #[derive(Debug)]
 pub struct Incoming {
+    pub project: ProjectId,
     pub card: CardId,
     dir: PathBuf,
     items: BTreeSet<String>,
@@ -45,13 +46,14 @@ fn within(entries: usize, bytes: u64) -> Result<(), String> {
 
 impl Incoming {
     /// An empty one under `name`, in place of what an earlier one left there.
-    pub fn new(home: &Home, card: &CardId, name: &str) -> io::Result<Self> {
+    pub fn new(home: &Home, (project, card): (&ProjectId, &CardId), name: &str) -> io::Result<Self> {
         fs::DirBuilder::new().recursive(true).mode(0o700).create(home.attachments())?;
         let dir = home.attachments().join(INCOMING).join(name);
         tree::remove(&dir)?;
         folder(&dir.join(FILES))?;
         let (items, folders) = (BTreeSet::new(), BTreeSet::new());
-        Ok(Self { card: card.clone(), dir, items, open: None, files: 0, folders, bytes: 0 })
+        let (project, card) = (project.clone(), card.clone());
+        Ok(Self { project, card, dir, items, open: None, files: 0, folders, bytes: 0 })
     }
 
     // Counts a new path, a file's or an empty folder's, with the folders above it, before anything of it is made.
@@ -112,16 +114,14 @@ impl Incoming {
 
 /// Where the version's folder is kept.
 pub fn at(home: &Home, set: &Attachments) -> PathBuf {
-    home.attachments().join(set.card.as_str()).join(set.version.to_string())
+    home.attachments().join(set.project.as_str()).join(set.card.as_str()).join(set.version.to_string())
 }
 
 /// The card's next version: `old` without `gone`, with what came in. Whole on disk once this returns, not yet recorded.
-/// Of an `old` of another project's, whose card once had this id, only the number counts.
 pub fn build(
     home: &Home,
     old: Option<&Attachments>,
     (incoming, gone): (&Incoming, &[String]),
-    project: &ProjectId,
     (by, at_ms): (&mork_types::state::Sender, i64),
 ) -> Result<Attachments, String> {
     let failed = |e: io::Error| format!("the attachments can't be kept: {e}");
@@ -129,7 +129,7 @@ pub fn build(
     let root = incoming.dir.join(FILES);
     let mut kept: Vec<Entry> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
-    if let Some(old) = old.filter(|o| o.project == *project) {
+    if let Some(old) = old {
         items.extend(old.items.iter().filter(|i| stays(&i.name)).cloned());
         kept.extend(old.files.iter().filter(|f| stays(f.item())).cloned());
         link(&at(home, old).join(FILES), &root, &kept)?;
@@ -141,8 +141,10 @@ pub fn build(
     }
     items.extend(incoming.items.iter().map(|name| Item { name: name.clone(), by: by.clone(), at_ms }));
     items.sort_by(|a, b| a.name.cmp(&b.name));
-    let (card, version) = (incoming.card.clone(), old.map_or(1, |o| o.version + 1));
-    let set = Attachments { card, project: project.clone(), version, items, files, by: by.clone(), at_ms };
+    let (project, card) = (incoming.project.clone(), incoming.card.clone());
+    let version = old.map_or(1, |o| o.version + 1);
+    let prs = old.map(|o| o.prs.clone()).unwrap_or_default();
+    let set = Attachments { card, project, version, items, files, prs, by: by.clone(), at_ms };
     within(set.entries(), set.bytes())?;
     if !set.files.is_empty() {
         put(home, &incoming.dir, &set).map_err(failed)?;
@@ -330,16 +332,13 @@ fn one(from: &Path, to: &Path, f: &Entry) -> io::Result<()> {
 }
 
 /// Removes every version that isn't its card's current one and that `used` doesn't name.
-pub fn sweep(home: &Home, sets: &BTreeMap<CardId, Attachments>, used: &BTreeSet<PathBuf>) {
-    for card in crate::files::child_dirs(&home.attachments()).into_iter().flatten() {
-        if card.file_name().is_some_and(|n| n == INCOMING) {
-            continue;
-        }
-        let current = card.file_name().and_then(|n| n.to_str()).and_then(|n| sets.get(n)).map(|s| at(home, s));
-        for version in crate::files::child_dirs(&card).into_iter().flatten() {
-            if Some(&version) != current.as_ref() && !used.contains(&version) {
-                let _ = tree::remove(&version);
-            }
+pub fn sweep<'s>(home: &Home, sets: impl Iterator<Item = &'s Attachments>, used: &BTreeSet<PathBuf>) {
+    let current: BTreeSet<PathBuf> = sets.map(|s| at(home, s)).collect();
+    let within = |dir: &Path| crate::files::child_dirs(dir).unwrap_or_default();
+    let projects = within(&home.attachments()).into_iter().filter(|p| p.file_name().is_none_or(|n| n != INCOMING));
+    for version in projects.flat_map(|p| within(&p)).flat_map(|card| within(&card)) {
+        if !current.contains(&version) && !used.contains(&version) {
+            let _ = tree::remove(&version);
         }
     }
 }

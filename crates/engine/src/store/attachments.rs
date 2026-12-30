@@ -13,7 +13,7 @@ pub fn load(s: &mut State, data: &str) -> Result<()> {
 }
 
 pub fn write(tx: &Transaction<'_>, a: &Attachments) -> Result<()> {
-    put_entity(tx, "attachments", a.card.as_str(), &serde_json::to_string(a)?)
+    put_entity(tx, "attachments", &format!("{}/{}", a.project, a.card), &serde_json::to_string(a)?)
 }
 
 impl Store {

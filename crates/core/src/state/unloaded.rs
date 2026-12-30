@@ -88,7 +88,7 @@ impl Wanted {
             return;
         };
         if let Some(b) = crate::attachments::board_card(state, card) {
-            crate::attachments::pr_reviews(state, &b.id).into_iter().for_each(|id| self.card(state, id));
+            crate::attachments::pr_reviews(state, &b.project, &b.id).into_iter().for_each(|id| self.card(state, id));
         }
     }
 

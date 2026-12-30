@@ -14,7 +14,7 @@ pub const MOST_ENTRIES: usize = 5000;
 /// The longest relative path in a set, in bytes.
 pub const MOST_PATH: usize = 1024;
 
-/// A card's current set. It stays, empty, once everything is detached, so no version number is used twice.
+/// A card's current set, kept by its project and id. It stays, empty, once everything is detached, so no version number is used twice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachments {
     pub card: CardId,
@@ -23,6 +23,10 @@ pub struct Attachments {
     pub items: Vec<Item>,
     /// Sorted by path.
     pub files: Vec<Entry>,
+    /// The PRs of its card's runs whose records another project's run under the same id replaced: their reviews keep
+    /// these files.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub prs: BTreeSet<u64>,
     /// Who made this version, and when.
     pub by: Sender,
     pub at_ms: i64,

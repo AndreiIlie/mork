@@ -28,7 +28,7 @@ pub(super) fn carried(state: &State, c: &Card, blind: bool, out: &mut String) {
         };
         let _ = write!(out, "\n## A card this run carries\n\n{}: {title}\n\n{}\n", k.id, text);
         accepts(acceptance, out);
-        out.push_str(&crate::attachments::section(state, &k.id));
+        out.push_str(&crate::attachments::section(state, &c.project, &k.id));
         out.push_str(&super::standing_decisions(
             &notes,
             "Its later decisions, part of the specification, newest first:",

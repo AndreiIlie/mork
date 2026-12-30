@@ -141,7 +141,7 @@ impl Home {
     pub fn clones(&self) -> PathBuf {
         self.root.join("clones")
     }
-    /// Mork's own copies of cards' attachments, by card and version: no wall shows it, only a version it is given.
+    /// Mork's own copies of cards' attachments, by project, card and version: no wall shows it, only a version it is given.
     pub fn attachments(&self) -> PathBuf {
         self.root.join("attachments")
     }

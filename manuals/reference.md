@@ -2069,7 +2069,7 @@ An empty path is refused too.
 A card holds at most 5,000 files and folders, every folder counted, and 256 MiB, each relative path at most 1,024 bytes.
 The kept files lose their executable bit; Mork never runs or serves them, and nothing goes into a clone or a commit.
 Every change makes a new numbered version, recorded with its sender and time.
-A card whose id another project's card once had starts with none of that card's files.
+Files are kept by project and card: when another project's card later has the same id, each keeps its own, and so does a review of either.
 Attaching approves nothing.
 
 **The freeze.**
