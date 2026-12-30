@@ -1,4 +1,4 @@
-# Run mork init /path/to/repo to generate a starting config for your machine.
+# Run mork init /path/to/repo --image <image> to generate a starting config for your machine.
 
 [mork]
 # Optional: set `project = "mork"` only if you are developing Mork itself
@@ -67,3 +67,8 @@ test = "cargo test"
 # checks = "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings"
 # install = "npm ci"
 # preview = "PORT=$MORK_PORT npm run dev"
+
+[projects.my-app.container]
+# Written by mork init --image; never pulled or checked by init.
+# Container seats run only Claude or Codex today, signed in on the host and present in the image.
+image = "my-app-agents:1"

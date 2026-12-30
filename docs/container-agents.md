@@ -1001,11 +1001,12 @@ END
 git add -A && git commit -m 'Start'
 git init --bare ~/pilot-backup.git
 git remote add backup ~/pilot-backup.git
-mork init ~/pilot --name pilot --prefix pilot --test 'node --test'
+mork init ~/pilot --name pilot --prefix pilot --test 'node --test' --image pilot-agents:1
 ```
 
-`mork init` registers the project and makes its board.
-Then complete its section in `mork.toml`, with your user's name in the paths:
+`mork init` registers the project, writes its `[projects.pilot.container]` section with `pilot-agents:1`, sets `install = "npm ci"` and `domains = ["registry.npmjs.org"]`, and makes its board.
+It never pulls or checks Docker; container seats need rootless Docker, `agents.slice`, and `claude` or `codex` signed in on the host and present in the image.
+Then add `checks` and `forge = { kind = "local", backup = "backup" }` to its section in `mork.toml`, keeping the container section `init` wrote, with your user's name in the paths:
 
 ```toml
 [projects.pilot]
@@ -1014,6 +1015,7 @@ base = "main"
 install = "npm ci"
 checks = "node tools/checks.js"
 test = "node --test"
+domains = ["registry.npmjs.org"]
 board = { kind = "markdown", path = "<the path that init wrote>" }
 forge = { kind = "local", backup = "backup" }
 

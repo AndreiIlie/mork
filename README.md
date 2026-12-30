@@ -95,6 +95,7 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 - Linux with user namespaces, `bwrap` (Bubblewrap) and Landlock ABI 6+
 - Git, and a checkout with a committed branch and a Git `user.name` and `user.email`
 - At least one of `claude`, `codex` or `agy` on your PATH
+- For Docker container seats (every project `mork init` registers): rootless Docker (cgroup 2, systemd driver), `agents.slice`, a local image with the project's tools and `claude` or `codex` (`mork image build <recipe>` builds one; `init` never pulls or checks Docker), and that CLI signed in on the host — container seats run only Claude or Codex today, though `init` still accepts `agy` on PATH
 
 ### Install a prebuilt release (x86_64 Linux)
 
@@ -107,12 +108,12 @@ curl -fLO "https://github.com/AndreiIlie/mork/releases/download/$tag/$bundle.tar
 mkdir -p ~/.local/opt
 tar -xzf "$bundle.tar.gz" -C ~/.local/opt
 cd ~/.local/opt/"$bundle"
-./mork init /path/to/repo
+./mork init /path/to/repo --image <image>
 # For Claude, first add a [pools.<name>] entry with cli = "claude" to mork.toml
 ./mork login codex  # Repeat for each CLI that init lists; Claude takes the pool: ./mork login claude <name>
 ```
 
-Init writes `~/.config/mork/mork.toml` and creates the project's board. It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `mork manual reference`.
+Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run only Claude or Codex today, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `mork manual reference`.
 
 Run `./mork` to start the engine and open the dashboard. On your first visit, run `./mork web` in a second terminal and open the link it prints. `./mork --no-browser` starts the engine alone.
 
@@ -125,7 +126,7 @@ git clone https://github.com/AndreiIlie/mork.git
 cd mork
 cargo xtask web
 cargo build --release -p mork-app
-./target/release/mork init /path/to/repo
+./target/release/mork init /path/to/repo --image <image>
 # For Claude, first add a [pools.<name>] entry with cli = "claude" to mork.toml
 ./target/release/mork login codex  # Use each CLI name printed by init; Claude takes the pool: login claude <name>
 ./target/release/mork

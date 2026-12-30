@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use mork_types::config::{BoardConfig, Config};
 
 use crate::paths::Home;
-use crate::{config, files, git, seat_homes};
+use crate::{config, container_config, files, git, seat_homes};
 
 #[derive(Default)]
 pub struct Options<'a> {
@@ -19,6 +19,7 @@ pub struct Options<'a> {
     pub name: Option<&'a str>,
     pub prefix: Option<&'a str>,
     pub test: Option<&'a str>,
+    pub image: Option<&'a str>,
 }
 
 fn at(path: &Path, e: impl std::fmt::Display) -> String {
@@ -198,12 +199,32 @@ struct Registration {
     name: String,
     base: String,
     test: String,
+    image: String,
     domains: Vec<&'static str>,
     install: Option<&'static str>,
 }
 
+fn checked_image(given: Option<&str>) -> Result<String, String> {
+    let Some(image) = given else {
+        return Err(
+            "pass --image <image> naming a local Docker image (init never pulls or checks Docker; build one with \
+             mork image build <recipe>)"
+                .into(),
+        );
+    };
+    if !container_config::valid_image(image) {
+        return Err(
+            "pass --image <image> with a non-empty local Docker image name, no leading dash and no whitespace \
+             (init never pulls or checks Docker)"
+                .into(),
+        );
+    }
+    Ok(image.to_owned())
+}
+
 impl Registration {
     fn prepare(home: Home, config: PathBuf, root: PathBuf, opts: &Options<'_>) -> Result<Self, String> {
+        let image = checked_image(opts.image)?;
         let branch = git::unlogged(&root, &["symbolic-ref", "--quiet", "HEAD"])
             .map_err(|_| "check out a branch: HEAD is detached")?;
         let base = branch.strip_prefix("refs/heads/").ok_or("HEAD does not name a branch")?.to_owned();
@@ -241,7 +262,7 @@ impl Registration {
         if has_package {
             domains.push("registry.npmjs.org");
         }
-        Ok(Self { home, config, root, name, base, test, domains, install })
+        Ok(Self { home, config, root, name, base, test, image, domains, install })
     }
 
     fn save(&self, prior: Option<&Existing>, setup: Option<&Setup>, given: Option<&str>) -> Result<String, String> {
@@ -270,7 +291,7 @@ impl Registration {
             install: self.install,
             domains: self.domains.clone(),
         };
-        let full = text::add_project(&start, name, &board, &project)?;
+        let full = text::add_project(&start, name, &board, &project, &self.image)?;
         let parsed = config::parse(&full)?;
         let permissions = if prior.is_some() {
             Some(fs::metadata(&self.config).map_err(|e| at(&self.config, e))?.permissions())
@@ -296,6 +317,7 @@ impl Registration {
             format!("Board: {} (prefix {prefix})", board.display()),
             format!("Base: {}", self.base),
             format!("Test: {}", self.test),
+            format!("Image: {}", self.image),
         ];
         if let Some(install) = self.install {
             lines.push(format!("Install: {install}"));
@@ -316,6 +338,16 @@ impl Registration {
         } else {
             lines.push("A running Mork reads the added project at its next start.".into());
         }
+        lines.push(
+            "Container seats need rootless Docker (cgroup 2, systemd driver), agents.slice, and this image locally \
+             (init never pulls or checks Docker; mork image build <recipe> builds one)."
+                .into(),
+        );
+        lines.push(
+            "Container seats run only Claude or Codex today: sign in on the host and include that CLI in the image; \
+             registering an image checks neither."
+                .into(),
+        );
         lines.push("mork".into());
         lines.join("\n")
     }

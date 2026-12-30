@@ -2814,10 +2814,16 @@ Example: `mork ctl orchestrator.review notes example.com`
 
 ### mork init
 
-`mork init [<repo>] [--name <project>] [--prefix <letters>] [--test <command>]` registers a local Git checkout.
+`mork init [<repo>] --image <image> [--name <project>] [--prefix <letters>] [--test <command>]` registers a local Git checkout with its Docker container image; reruns omit or ignore `--image`.
 Run it outside a Mork job, with a repository path or from any directory in the checkout.
 It runs without prompts or a running engine.
-An already registered checkout prints its project name and exits successfully.
+Every new registration requires `--image <image>`, on first setup and when adding another project, writing `[projects.<name>.container]` with `image` so new cards run in Docker containers (see `### container`).
+The value follows the container rule: non-empty, no leading `-` and no whitespace (no trimming).
+Missing or invalid `--image` exits with code 1 and guidance before init creates any folder, board or config.
+Repeated `--image`, a missing value, a value starting with `--` or `--image=value` prints usage and exits with code 2, as the other flags do.
+An already registered checkout prints its project name and exits 0 with or without `--image`, ignoring any passed image and never switching an existing project.
+Init stays offline and non-interactive: it never pulls, builds, starts Docker, selects an image automatically or checks that the image exists.
+Build a local image with `mork image build <recipe>` (its recipe also accepts `agy`, which container seats cannot run today).
 
 Init takes the checked-out branch as the base.
 The branch needs a commit.
@@ -2834,6 +2840,7 @@ A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
 It needs both and at least one of `claude`, `codex` and `agy` on PATH.
+Container seats run only Claude or Codex today, so registering an image on an `agy`-only host succeeds while its cards still need Claude or Codex installed, configured in `mork.toml`, signed in on the host and present in the image.
 Init writes no `[seats.*]` model defaults and no `[pools.*]`.
 Each detected CLI adds its model and login domains.
 
@@ -2856,7 +2863,7 @@ It locks the Mork home and config directories, checks the resulting TOML and rep
 A concurrent init holding either lock causes a refusal.
 Restart a running Mork to load the added project.
 
-Init prints the config, project and board details and, on first setup, the detected tools and sign-in commands.
+Init prints the config, project, image and board details, the Docker seat prerequisites (rootless Docker on cgroup 2 with the systemd driver, `agents.slice`, a local image never pulled or checked by init, and Claude or Codex signed in on the host and present in the image), and, on first setup, the detected tools and sign-in commands.
 Add a `[pools.<name>]` entry with `cli = "claude"` for each Claude subscription, then run `mork login <cli>` for each listed CLI (`mork login claude <pool>` for each Claude pool), price each pool in `[pools.<name>]` in `mork.toml` before starting a card, then run `mork`.
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.

@@ -357,6 +357,7 @@ pub fn init(home: &Home, rest: &[String]) -> i32 {
             "--name" => &mut opts.name,
             "--prefix" => &mut opts.prefix,
             "--test" => &mut opts.test,
+            "--image" => &mut opts.image,
             repo if !repo.starts_with('-') && opts.repo.is_none() => {
                 opts.repo = Some(repo);
                 continue;
@@ -378,7 +379,9 @@ pub fn init(home: &Home, rest: &[String]) -> i32 {
 }
 
 fn init_usage() -> i32 {
-    eprintln!("mork init [<repo>] [--name <project>] [--prefix <letters>] [--test <command>]");
+    eprintln!("mork init [<repo>] --image <image> [--name <project>] [--prefix <letters>] [--test <command>]");
+    eprintln!("New registrations require --image (never pulled or checked against Docker); reruns omit or ignore it.");
+    eprintln!("Container seats run only Claude or Codex today, signed in on the host and present in the image.");
     2
 }
 

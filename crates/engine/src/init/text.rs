@@ -105,7 +105,13 @@ pub(super) struct Project<'a> {
     pub domains: Vec<&'static str>,
 }
 
-pub(super) fn add_project(old: &str, name: &str, board: &Path, project: &Project<'_>) -> Result<String, String> {
+pub(super) fn add_project(
+    old: &str,
+    name: &str,
+    board: &Path,
+    project: &Project<'_>,
+    image: &str,
+) -> Result<String, String> {
     let mut out = old.to_owned();
     if !out.ends_with('\n') {
         out.push('\n');
@@ -116,6 +122,7 @@ pub(super) fn add_project(old: &str, name: &str, board: &Path, project: &Project
         quote(path_text(board)?)
     ));
     out.push_str(&toml::to_string(project).map_err(|e| e.to_string())?);
+    out.push_str(&format!("\n[projects.{}.container]\nimage = {}\n", quote(name), quote(image)));
     Ok(out)
 }
 
