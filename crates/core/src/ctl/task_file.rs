@@ -34,6 +34,11 @@ pub(super) fn prepare(spec: &'static CommandSpec, args: &[String]) -> Result<Opt
     Ok(Some(Pending { spec, field, path, cmd }))
 }
 
+pub(super) fn option_width(spec: &CommandSpec, arg: &str) -> usize {
+    let field = arg.strip_prefix("--").and_then(|n| spec.fields.iter().find(|f| f.name == n));
+    if field.is_some_and(|f| f.ty != FieldType::Bool) { 2 } else { 1 }
+}
+
 // Consume option values as the words parser does so flag-shaped values stay literal.
 fn split(
     spec: &CommandSpec,
@@ -53,8 +58,7 @@ fn split(
             continue;
         }
         inline |= a == named;
-        let field = a.strip_prefix("--").and_then(|n| spec.fields.iter().find(|f| f.name == n));
-        let width = if field.is_some_and(|f| f.ty != FieldType::Bool) { 2 } else { 1 };
+        let width = option_width(spec, a);
         rest.extend(args.iter().skip(i).take(width).cloned());
         i += width;
     }

@@ -50,15 +50,14 @@ pub fn read(args: &[String]) -> Typed {
         Some("search") => return search(&rest[1..]),
         Some(name) => name,
     };
-    let help = rest.iter().any(|a| a == "--help");
-    if name == "door" && help {
+    if name == "door" && rest.iter().any(|a| a == "--help") {
         return door_help(&rest[1..])
             .map_or_else(|| Typed::Print(mork_types::door::help()), |cmd| send(cmd, Some("door.help"), None));
     }
     let Some(spec) = CATALOG.iter().find(|c| c.name == name) else {
         return Typed::Wrong(format!("mork ctl: unknown command `{name}`"));
     };
-    if help {
+    if wants_help(spec, &rest[1..]) {
         return Typed::Print(command_help(spec));
     }
     match task_file::prepare(spec, &rest[1..]) {
@@ -95,6 +94,18 @@ pub fn request_line(cmd: &Value, sent_as: Option<&str>) -> String {
 // Its signature from the catalog, then its section of the reference (fac-14).
 fn command_help(spec: &CommandSpec) -> String {
     manuals::command_help(spec.name).unwrap_or_else(|| format!("{}\n", signature(spec)))
+}
+
+// Skip option values so a flag-shaped value such as `--project --help` stays literal.
+fn wants_help(spec: &CommandSpec, args: &[String]) -> bool {
+    let mut i = 0;
+    while let Some(a) = args.get(i) {
+        if a == "--help" {
+            return true;
+        }
+        i += task_file::option_width(spec, a);
+    }
+    false
 }
 
 fn search(args: &[String]) -> Typed {

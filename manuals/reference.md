@@ -2121,7 +2121,8 @@ Lists a card's attached files, a page at a time.
 
 Answers `{"card.files": {"card", "project", "version", "count", "files": [{"path", "size"}], "next"}}`: at most 1,000 files a page, and `next`, when not `null`, is the `from` of the next page.
 An empty folder's path ends in `/`.
-`--project` names whose card it is when another project's has, or had, the same id, as a prompt's and `card.show`'s summary do; without it, the card is the one now on a board.
+`--project` names whose card it is when another project's has, or had, the same id, as a prompt's and `card.show`'s summary do.
+Without it, Mork picks the card now on a board when you can read its project, and otherwise a kept set with that id in a project you can read.
 The operator and the orchestrators read any card's.
 A seat reads those of its own card's project; when `[mork] project` is set, a seat of a card of that project reads any project's.
 Refused when the card has none.
