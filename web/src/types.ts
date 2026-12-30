@@ -492,6 +492,24 @@ export type Command =
       acceptance?: string;
       description?: string;
     } }
+  | { "card.attach": {
+      card: CardId;
+      paths: Array<string>;
+    } }
+  | { "card.attach.file": {
+      card: CardId;
+      path: string;
+      data: string;
+      last?: boolean;
+    } }
+  | { "card.detach": {
+      card: CardId;
+      names: Array<string>;
+    } }
+  | { "card.files": {
+      card: CardId;
+      from?: number;
+    } }
   | { "card.close": {
       card: CardId;
       as: string;

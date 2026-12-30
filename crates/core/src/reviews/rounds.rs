@@ -304,6 +304,11 @@ fn folders(others: &str) -> String {
 fn since(rc: &Card, n: u32, id: &CardId) -> String {
     if super::gate::entry(rc) {
         let what = if rc.pr.is_some() { "PR" } else { "branch" };
+        if afresh(rc, n) {
+            return format!(
+                " The attachments of the card whose {what} it is changed since the rounds before, which approve nothing now. Reviewers read the whole {what} against its destination and the current attachments, as the candidate has it:"
+            );
+        }
         if previous(rc, n).is_none() {
             return format!(
                 " This first review reads the whole {what} against its destination, as the candidate has it:"

@@ -5,6 +5,7 @@
 pub mod about;
 pub mod action;
 pub mod ask;
+pub mod attachments;
 pub mod card;
 pub mod catalog;
 pub mod chat;

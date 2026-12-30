@@ -172,7 +172,7 @@ pub fn keeps(p: &Poster<'_>, subject: &Card, changes: Option<&Contents>) -> bool
 fn kept(subject: &Card, review: &Review, changes: Option<&Contents>) -> bool {
     entry(subject)
         && changes.is_some_and(Contents::is_empty)
-        && review.last_read().is_some_and(|r| r.verdict == Some(Verdict::Failed))
+        && review.last_current().is_some_and(|r| r.verdict == Some(Verdict::Failed))
         && review.open_findings().next().is_some()
 }
 
@@ -182,7 +182,7 @@ fn changes(subject: &Card) -> Option<&Contents> {
 }
 
 fn new_pr_head(subject: &Card, review: &Review) -> bool {
-    let same = review.last_read().and_then(|r| r.head.as_ref()).zip(subject.head.as_ref());
+    let same = review.last_current().and_then(|r| r.head.as_ref()).zip(subject.head.as_ref());
     entry(subject) && !same.is_some_and(|(a, b)| a == b)
 }
 

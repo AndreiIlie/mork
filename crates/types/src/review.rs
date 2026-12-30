@@ -309,6 +309,11 @@ impl Review {
         self.rounds.iter().rev().find(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
     }
 
+    /// [`Self::last_read`] among the rounds that still count, for a review that started again.
+    pub fn last_current(&self) -> Option<&Round> {
+        self.current().rev().find(|r| matches!(r.verdict, Some(Verdict::Passed | Verdict::Failed)))
+    }
+
     /// The round whose verdict is still owed, including while its clone is prepared.
     pub fn open(&self) -> Option<&Round> {
         self.rounds.last().filter(|r| r.verdict.is_none())

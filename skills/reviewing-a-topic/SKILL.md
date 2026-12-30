@@ -6,6 +6,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
 # Reviewing a topic
 
 1. **Your topic is your first task,** in your DM, with what the specification asks.
+   The card's attachments, when your prompt names any, are part of that specification: read those your topic needs.
    The foreman selects the topics from the round's changed files using the `review-cards` skill.
    Review your own topic.
    Each other topic has its own reviewer.

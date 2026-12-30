@@ -22,6 +22,7 @@ Nothing reviews a review card in turn.
    Plain checks pass that failure text through verbatim without inventing line numbers, and structured legacy reports with an empty `findings` list pass through unchanged.
    For structured legacy reports, standard colleague reviews keep correctness lint and layers, omitting known ESLint style, copies and words findings with dropped counts.
    Your session's "Under review" is the card's agreed specification, its marked later decisions included; the rest of its room stays out.
+   Its attachments, when it names any, are the same files its builder has, and your reviewers have them too.
    A pull request comes against its destination, merged into it, a branch against the base, after their checks, with the whole suite running beside your round when one is configured.
 2. **Choose topics from this round’s changes.**
    Read the diff (`git diff <base> <commit>`), the plan when given, and the reviewed card's risk tags when named in the request.

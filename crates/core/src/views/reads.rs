@@ -92,6 +92,7 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
         "description": description,
         "notes": numbered(&notes),
         "acceptance": acceptance,
+        "attachments": crate::attachments::summary(state, &id),
         "run": run_json,
         "carries": carries(state, run),
         "asks": asks,

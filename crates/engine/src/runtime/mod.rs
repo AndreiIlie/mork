@@ -6,6 +6,7 @@ mod act_forge;
 mod act_found;
 mod act_run;
 mod actions;
+mod attachments;
 mod bundles;
 mod burn;
 mod candidate_read;
@@ -254,6 +255,7 @@ pub struct Engine {
     relay: relayed::RelayRt,
     links: containers::Links,
     uploads: transfers::Uploads,
+    attaching: BTreeMap<u64, crate::attachments::Incoming>,
 }
 
 pub enum Input {

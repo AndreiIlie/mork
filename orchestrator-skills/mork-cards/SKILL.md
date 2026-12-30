@@ -62,6 +62,9 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - Use a single-quoted heredoc (`<<'EOF'`) for every text, so backticks in it never run in the shell.
 - **Full cards.**
   Put the specification agreed in your conversation on the card before starting it.
+  Attach files that belong to it, such as an approved design, a prototype, sample data or an API document, before `start`: `mork ctl --as orchestrator:<project> card.attach <card> <path>...`.
+  Every seat and blind reviewer of the card reads the same copy, and attaching approves nothing.
+  They are frozen from the outline's approval: a later change needs `brief <card>`, a new outline and a new review.
   Include the agreed constraints and evidence the builder needs to check it against the code.
   Exclude unconfirmed proposals, diagnoses and suggestions.
   A question or reaction never counts as agreement.

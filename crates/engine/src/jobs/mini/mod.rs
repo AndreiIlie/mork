@@ -41,6 +41,7 @@ const WORK: &str = "work";
 const SKILLS: &str = "skills";
 const INPUTS: &str = "inputs";
 const FINDINGS: &str = "findings";
+const ATTACHMENTS: &str = "attachments";
 
 /// Whether this process runs in a seat's container.
 pub fn inside() -> bool {
@@ -130,6 +131,10 @@ impl Folder {
     /// The copy of its card's `work/` folder.
     pub fn inputs(&self) -> PathBuf {
         self.agent().join(INPUTS)
+    }
+    /// The seat's copy of its card's attachments: `/run/mork/attachments` in the container.
+    pub fn attachments(&self) -> PathBuf {
+        self.agent().join(ATTACHMENTS)
     }
     /// What each turn is handed of its card's review: `/run/mork/findings` in the container.
     pub fn findings(&self) -> PathBuf {

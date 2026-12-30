@@ -102,12 +102,12 @@ fn keep(path: &Path, bytes: &[u8]) -> io::Result<String> {
     Ok(path.display().to_string())
 }
 
-struct Failed {
-    code: String,
-    message: String,
+pub(crate) struct Failed {
+    pub code: String,
+    pub message: String,
 }
 
-fn ask(link: &mut Link, cmd: &Value, sent_as: Option<&str>) -> Result<Value, Failed> {
+pub(crate) fn ask(link: &mut Link, cmd: &Value, sent_as: Option<&str>) -> Result<Value, Failed> {
     let failed = |code: &str, message: &str| Failed { code: code.to_owned(), message: message.to_owned() };
     let answer =
         exchange(link, &request_line(cmd, sent_as)).ok_or_else(|| failed("refused", "the connection to Mork ended"))?;

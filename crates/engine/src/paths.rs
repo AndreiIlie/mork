@@ -141,6 +141,10 @@ impl Home {
     pub fn clones(&self) -> PathBuf {
         self.root.join("clones")
     }
+    /// Mork's own copies of cards' attachments, by card and version: no wall shows it, only a version it is given.
+    pub fn attachments(&self) -> PathBuf {
+        self.root.join("attachments")
+    }
     /// Each sandbox's one-time Git source, read-only in its VM.
     pub fn sandboxes(&self) -> PathBuf {
         self.root.join("sandboxes")

@@ -243,6 +243,11 @@ pub enum Event {
         status: String,
         why: String,
     },
+    /// The engine kept a new version of a card's attachments, `names` attached or detached in it.
+    AttachmentsKept {
+        set: Box<mork_types::attachments::Attachments>,
+        names: Vec<String>,
+    },
     /// A door call's requester was told how it stands: by its answer, or (`answered` false) now by news.
     DoorDelivered {
         id: mork_types::ActionId,
@@ -387,6 +392,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
             d
         }
         Event::Hooked { project, hooked } => crate::messages::streams::hooked(state, project, *hooked, ctx.now),
+        Event::AttachmentsKept { set, names } => crate::attachments::kept(state, set, names, ctx),
         Event::BoardsRead { cards, prefixes } => events::boards_read(state, cards, prefixes, ctx),
         Event::ActionStarted { id, prepared } => actions::started(state, id, prepared.as_ref(), ctx),
         Event::ActionReturned { id, result } => actions::returned(state, id, result, ctx),
@@ -394,10 +400,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::PrRead { card, seen, before_merge } => crate::queue::pr::pr_read(state, card, seen, *before_merge, ctx),
         Event::OpenPrsRead { project, prs } => crate::reviews::watch::open_prs(state, project, prs, ctx),
         Event::TokenRead { project, refused } => token::token(state, project, refused.as_deref(), ctx),
-        Event::ChecksFolderSeen { project, commit } => Decision {
-            changes: vec![Change::SetChecksFolder { project: project.clone(), commit: commit.clone() }],
-            ..Decision::default()
-        },
+        Event::ChecksFolderSeen { project, commit } => events::checks_folder(project, commit.as_ref()),
         Event::Tick => events::tick(state, ctx),
         Event::LeaseClosed { lease } => crate::queue::leases::closed(state, lease, ctx),
         Event::Started => events::started(state, ctx),

@@ -113,3 +113,9 @@ fn retry_fetches(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         p.intent(Intent::RunAction { id });
     }
 }
+
+/// A project's checks folder was read at this commit, or couldn't be.
+pub(super) fn checks_folder(project: &mork_types::ProjectId, commit: Option<&String>) -> Decision {
+    let change = Change::SetChecksFolder { project: project.clone(), commit: commit.cloned() };
+    Decision { changes: vec![change], ..Decision::default() }
+}

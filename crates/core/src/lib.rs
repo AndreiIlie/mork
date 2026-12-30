@@ -4,6 +4,7 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 
 pub mod agents;
+pub mod attachments;
 pub mod board;
 pub mod container;
 pub mod container_login;

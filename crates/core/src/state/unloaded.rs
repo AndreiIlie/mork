@@ -79,6 +79,19 @@ impl Wanted {
         self.actions.extend(state.unloaded.matching(&prefix, named));
     }
 
+    // A change of a card's attachments restarts its ended PR reviews.
+    fn attachments(&mut self, state: &State, cmd: &Command) {
+        let (Command::CardAttach { card, .. }
+        | Command::CardAttachFile { card, .. }
+        | Command::CardDetach { card, .. }) = cmd
+        else {
+            return;
+        };
+        if let Some(b) = crate::attachments::board_card(state, card) {
+            crate::attachments::pr_reviews(state, &b.id).into_iter().for_each(|id| self.card(state, id));
+        }
+    }
+
     // Every word of a command naming an ended card, its id or a record's under it, or a board card.
     fn words(&mut self, state: &State, v: &Value) {
         match v {
@@ -137,6 +150,7 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
         {
             w.card(state, crate::reviews::cards::card_id(c.project.as_str(), pr));
         }
+        w.attachments(state, cmd);
         if let Command::ReviewBranch { project, branch, .. } = cmd {
             w.card(state, crate::reviews::cards::branch_id(project.as_str(), branch));
         }

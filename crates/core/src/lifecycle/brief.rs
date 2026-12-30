@@ -240,7 +240,7 @@ pub(super) fn recapped(
     (r, handoff): (&Reply, Option<String>),
     ctx: Ctx<'_>,
 ) {
-    if outdated(p, who, &card) {
+    if outdated(p, who, &card) || crate::attachments::unread(&card, job) {
         let id = card.id.clone();
         if redraft(p, &mut card) {
             p.put_card(card);

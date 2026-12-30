@@ -1,6 +1,7 @@
 //! The store (2.1): one SQLite database, `state.db`, with one writer, the engine. WAL mode,
 //! `synchronous = FULL`, foreign keys on. The only place `rusqlite` appears (1.12.2).
 
+mod attachments;
 mod container;
 pub mod drain;
 mod history;
@@ -347,6 +348,7 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let l: Lease = serde_json::from_str(data)?;
             s.leases.insert(l.id.clone(), l);
         }
+        "attachments" => attachments::load(s, data)?,
         "note" | "note-last" => notes::load(s, kind, data)?,
         "pass" => s.passes.push(serde_json::from_str(data)?),
         "lookback" | "pass-baseline" | "landings" => lookback::load(s, kind, data)?,
@@ -478,6 +480,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
         Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => sandbox::write(tx, c)?,
         Change::PutContainer(_) | Change::RemoveContainer { .. } => container::write(tx, c)?,
+        Change::PutAttachments(a) => attachments::write(tx, a)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
         Change::AddMessage(m) => {
             tx.execute(

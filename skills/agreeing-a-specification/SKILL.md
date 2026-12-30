@@ -9,7 +9,7 @@ A full card starts from the specification agreed in the project orchestrator's c
 The builder owns the check and the technical split.
 Before approval the checkout is read-only except for a visual card's mock.
 
-1. **Read the card first** (`mork ctl card.show <card>`) and what it names.
+1. **Read the card first** (`mork ctl card.show <card>`), what it names and its attachments, in the folder your prompt names.
    **Scout the rest.**
    Give researcher seats the other questions the plan depends on: the code and data's facts, what to reuse and the house style, outside documentation, best practices, and whether several paths do the same business thing.
    How many and which questions are yours, with no fixed roster, and you may skip scouting when the card names the place already.

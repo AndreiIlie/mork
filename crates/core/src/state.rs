@@ -37,6 +37,8 @@ pub struct State {
     /// The containers of report cards' seats, by name.
     pub containers: BTreeMap<String, mork_types::container::Container>,
     pub notes: BTreeMap<u64, mork_types::note::Note>,
+    /// Each board card's attached files, by card, whether or not it has a run.
+    pub attachments: BTreeMap<CardId, mork_types::attachments::Attachments>,
     /// The last allocated note id survives deletion, so triage cannot delete a later note by an old id.
     pub notes_last: u64,
     /// Asks by id, open and answered.
@@ -114,6 +116,7 @@ pub enum Change {
     RemoveNote {
         id: u64,
     },
+    PutAttachments(Box<mork_types::attachments::Attachments>),
     PutCard(Box<Card>),
     PutSandbox(Box<mork_types::sandbox::Sandbox>),
     RemoveSandbox {
@@ -263,6 +266,7 @@ impl State {
             Change::PutContainer(_)
             | Change::RemoveContainer { .. }
             | Change::PutNote(_)
+            | Change::PutAttachments(_)
             | Change::RemoveNote { .. } => self.apply_more(c),
             Change::PutOwedWork(_)
             | Change::RemoveOwedWork { .. }
@@ -341,6 +345,8 @@ impl State {
             self.notes.insert(n.id, (**n).clone());
         } else if let Change::RemoveNote { id } = c {
             self.notes.remove(id);
+        } else if let Change::PutAttachments(a) = c {
+            self.attachments.insert(a.card.clone(), (**a).clone());
         } else if let Change::PutBaseline(b) = c {
             self.baselines.insert((b.project.clone(), b.read), b.clone());
         } else if let Change::PutLandings { project, count: n } = c {

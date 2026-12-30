@@ -50,6 +50,10 @@ impl Engine {
                 piece.map_err(|why| refused(format!("{action}: {why}")))
             }
             Command::Say { images: Some(_), .. } if conn.is_anothers() => self.say_held(conn.id, cmd, from, job),
+            cmd @ (Command::CardAttach { .. }
+            | Command::CardAttachFile { .. }
+            | Command::CardDetach { .. }
+            | Command::CardFiles { .. }) => self.attachment_command(conn.id, cmd, &from),
             other => self.decided(other, from, job),
         }
     }

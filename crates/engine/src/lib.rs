@@ -4,6 +4,7 @@
 
 pub mod access;
 pub mod agy_login;
+pub mod attachments;
 mod azure;
 mod bitbucket;
 pub mod board;

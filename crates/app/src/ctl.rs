@@ -11,7 +11,7 @@ use mork_engine::paths::Home;
 use mork_types::protocol::HelloLine;
 use serde_json::{Value, json};
 
-use crate::transfer;
+use crate::{attach, transfer};
 
 const NO_ANSWER: &str = "no answer: the command may or may not have happened; look before sending it again.";
 
@@ -114,6 +114,11 @@ pub fn run(home: &Home, own: &str, args: &[String]) -> i32 {
     };
     let anothers = link.is_anothers();
     if anothers && let Err(status) = transfer::send_images(&mut link, &cmd, sent_as) {
+        return status;
+    }
+    if cmd.get("card.attach").is_some()
+        && let Err(status) = attach::send(&mut link, &cmd, sent_as)
+    {
         return status;
     }
     let mut answer = exchange(&mut link, &request_line(&cmd, sent_as));

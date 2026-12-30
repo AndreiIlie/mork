@@ -1076,3 +1076,8 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - A look-back by a real CLI, and an automatic pass held back or started by Vibe's spare: [the look-backs' run](#the-look-backs-run) has stand-ins and made-up quota stances alone.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
 - A real CLI that builds or reviews in its container's clone: the builder's and the hosted full cards' runs have stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.
+
+## Checking attachments in a real container
+
+Attach a small folder to a pilot card before its start: `mork ctl card.attach pilot-1 ./sample`.
+While its builder's container and later its reviewer's run, `docker exec <container> cat /run/mork/attachments/pilot-1/list.txt` lists the same files in both, and `docker exec <container> touch /run/mork/attachments/pilot-1/files/x` fails, the mount being read-only.

@@ -320,6 +320,7 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         relay: Default::default(),
         links: Default::default(),
         uploads: Default::default(),
+        attaching: Default::default(),
     };
     t.step("context");
     Ok((engine, rx, reload_note, fallback))
@@ -352,6 +353,8 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     engine.sweep_snapshots();
     engine.sweep_bundles();
     engine.sweep_builds();
+    crate::attachments::drop_incoming(&engine.opts.home);
+    engine.sweep_attachments();
     t.step("sweep_bundles");
     engine.say_at_start(reload_note, fallback);
     t.step("say_at_start");

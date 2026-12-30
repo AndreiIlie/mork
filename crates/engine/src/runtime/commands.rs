@@ -86,6 +86,7 @@ impl Engine {
                 self.conn_closed(conn);
                 self.door_closed(conn);
                 self.uploads.remove(&conn);
+                self.attaching.remove(&conn);
             }
         }
     }

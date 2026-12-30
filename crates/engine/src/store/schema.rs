@@ -5,9 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 91 runs some of a full card's candidates in a verification container, which an earlier build would run in its
-/// builder's clone: nothing in the database is rewritten, so it is there to keep such a build from opening this state.
-pub const NEWEST: u32 = 91;
+/// Version 92 keeps cards' attachments, which an earlier build would neither load nor hand to the seats told of them:
+/// nothing in the database is rewritten, so it is there to keep such a build from opening this state.
+pub const NEWEST: u32 = 92;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

@@ -119,7 +119,7 @@ impl Worktree {
         if mork_core::reviews::gate::entry(&self.card) {
             let (files, lines) = mirror::changed(home, mir, on.as_str(), commit.as_str())?;
             m.diff_size = Some(DiffSize { lines, files: files.len() as u64 });
-            let last = self.card.review.as_deref().and_then(|r| r.last_read());
+            let last = self.card.review.as_deref().and_then(|r| r.last_current());
             let changes = match last {
                 Some(r) if r.head.as_ref() == Some(head) => None,
                 Some(r) => {

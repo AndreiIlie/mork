@@ -112,6 +112,7 @@ impl Engine {
         builds::prune(home, &self.opts.commit, reload, jobs);
         door::call::prune(home, self.state.actions.values(), now);
         self.sweep_builds();
+        self.sweep_attachments();
     }
 }
 

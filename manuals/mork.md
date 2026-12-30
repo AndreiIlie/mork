@@ -103,6 +103,7 @@ From its plan's approval through merging, no mock open, the builder writes the w
 Mork's binary, builds, installed browsers and skills, a legacy checks table's checkout and your project's data folder at `/data`, and your seat's credentials remain bound as before.
 
 A listed folder's `hide` names are shown empty and read-only wherever that folder is shown, `/data` included.
+A card's attachments, files the operator or the project's orchestrator attached to it, are in `/run/mork/attachments/<card>/`, read-only, in every wall and container of its seats and of its linked review's; a seat without a wall has a copy of its own in `$MORK_ATTACHMENTS/<card>/`.
 Every wall masks every project's configured forge and tickets token files wherever its folder is shown.
 Each seat has a writable home of its own for its lifetime.
 A walled seat sees only its own home.
@@ -233,6 +234,8 @@ Step 4 of the `agreeing-a-specification` skill covers how to resume an unresolve
 The window shows them, and every session starts with the card: a fresh session reads it first (`card.show`), a blind reviewer's excepted.
 After compaction the engine prepends the card specification and its standing decisions to the seat's next prompt.
 A review includes the specification under review.
+A card's attachments are part of its specification: your prompt names their version, folder and listing.
+They change only through `card.attach` and `card.detach`, the operator's or the project's orchestrator's, and are frozen from a full card's outline approval until `brief` sends it back.
 A decision the operator disowns is withdrawn by its number (`card.change --withdraw <n>`, the number `card.show` gives its note), by him or on his explicit instruction.
 What is not on the card or in the clone is lost with a session.
 The card stays the memory of its decisions; the shared memory holds lessons across cards, never a card's.

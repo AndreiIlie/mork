@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod attach;
 mod cli;
 mod container;
 mod ctl;

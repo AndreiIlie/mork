@@ -326,6 +326,9 @@ impl Engine {
             crate::jobs::wall::skills_at(&io.home)?;
             places.skills = Some(skills.display().to_string());
         }
+        let (attached, folder) = self.host_attachments(agent, self.ctx.wall_of(seat), &io.home)?;
+        places.attached = attached;
+        place.env.extend(folder.map(|f| (mork_core::attachments::ENV.to_owned(), f)));
         places.empty = place.empty.take().filter(|_| walled);
         places.data = place.data.take();
         if walled {

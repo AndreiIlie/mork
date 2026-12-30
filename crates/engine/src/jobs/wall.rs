@@ -134,6 +134,8 @@ pub struct WallPlaces {
     pub sessions: Option<String>,
     /// The operator's Claude Code sockets folder (fac-265), bound read-only where it is; the waker's alone.
     pub sockets: Option<String>,
+    /// A turn's attachments: each kept version's folder, then where the wall shows it read-only.
+    pub attached: Vec<(String, String)>,
     /// The job's card clone on the host, then where the wall shows it (fac-875): every path listed beneath
     /// it is bound there instead, and it is no peer.
     pub clone_at: Option<(String, String)>,
@@ -364,6 +366,7 @@ fn folders(p: &WallPlaces) -> Vec<Mount> {
     if let Some(c) = &p.credentials {
         m.push(Mount::RoAt { src: c.clone(), dest: "/run/credentials".into() });
     }
+    m.extend(p.attached.iter().map(|(src, dest)| Mount::RoAt { src: src.clone(), dest: dest.clone() }));
     if let Some(d) = &p.data {
         m.push(Mount::RoTryAt { src: d.clone(), dest: DATA_AT.into() });
     }

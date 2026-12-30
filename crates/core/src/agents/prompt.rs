@@ -256,6 +256,7 @@ fn card_text(state: &State, c: &Card, blind: bool, out: &mut String) -> Vec<Stri
         if blind { crate::board::notes::apart(state, board, description) } else { (Vec::new(), description.as_str()) };
     let _ = write!(out, "\n## The card\n\n{}: {title}\n\n{}\n", c.id, text);
     carried::accepts(acceptance, out);
+    out.push_str(&crate::attachments::section(state, &c.id));
     carried::carried(state, c, blind, out);
     notes
 }

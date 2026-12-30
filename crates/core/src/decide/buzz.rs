@@ -147,6 +147,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| rereview_buzz(state, from, cmd))
         .or_else(|| rebrief_buzz(state, from, cmd))
         .or_else(|| findings_triage_buzz(state, from, cmd))
+        .or_else(|| crate::attachments::buzz(state, from, cmd))
 }
 
 // A project's stream is its orchestrator's (fac-119, fac-244): nobody else hooks it; only the operator can manually

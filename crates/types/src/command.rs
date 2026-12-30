@@ -351,6 +351,27 @@ pub enum Command {
         #[serde(skip_serializing_if = "Option::is_none")]
         description: Option<String>,
     },
+    /// Attaches the items whose files this connection sent before it, by the paths `mork ctl` read them at.
+    #[serde(rename = "card.attach")]
+    CardAttach { card: CardId, paths: Vec<String> },
+    /// The next bytes, in base64, of a file this connection's `card.attach` will attach; the `last` finish it.
+    #[serde(rename = "card.attach.file")]
+    CardAttachFile {
+        card: CardId,
+        path: String,
+        data: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        last: Option<bool>,
+    },
+    #[serde(rename = "card.detach")]
+    CardDetach { card: CardId, names: Vec<String> },
+    /// A page of a card's attached files, after the first `from`.
+    #[serde(rename = "card.files")]
+    CardFiles {
+        card: CardId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u64>,
+    },
     #[serde(rename = "card.close")]
     CardClose {
         card: CardId,

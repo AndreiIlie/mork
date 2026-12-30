@@ -191,6 +191,10 @@ pub struct Card {
     /// (fac-638, fac-877): this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebrief: Option<Rebrief>,
+    /// The request that told its builder of the latest change to its attachments: a recap from a turn begun before it
+    /// doesn't count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached: Option<u64>,
     /// Its seats run in Docker containers, as its project's section said when this run started.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contained: bool,

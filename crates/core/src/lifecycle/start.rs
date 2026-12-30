@@ -90,6 +90,11 @@ fn start_in(
     if sandboxed && options.visual {
         return Err(format!("{id}'s builder runs in a sandbox, where no mock can be made: start it without --visual"));
     }
+    if sandboxed && !crate::attachments::of_run(p.state, &c).is_empty() {
+        return Err(format!(
+            "{id}'s builder runs in a sandbox, which can't be given its attachments: detach them first"
+        ));
+    }
     let visual = !sandboxed && super::visual::of_run(&c, options.visual, prior.as_ref())?;
     let owns = crate::container::clones::owns(&c);
     if visual && owns {
