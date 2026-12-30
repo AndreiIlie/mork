@@ -180,7 +180,7 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("card.attach", Engine, &[req("card", Str), req("paths", StrList)]),
     cmd("card.attach.file", Engine, &[req("card", Str), req("path", Str), req("data", Str), opt("last", Bool)]),
     cmd("card.detach", Engine, &[req("card", Str), req("names", StrList)]),
-    read("card.files", Engine, &[req("card", Str), opt("from", U64)]),
+    read("card.files", Engine, &[req("card", Str), opt("project", Str), opt("from", U64)]),
     read("findings", Views, &[req("card", Str), opt("full", Bool)]),
     cmd("card.create", Board, &[req("project", Str), req("title", Str), req("description", Str), opt("id", Str)]),
     cmd(

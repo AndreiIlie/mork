@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use mork_core::views::journal::reaches_event;
 use mork_core::views::search::Found;
 use mork_types::ProjectId;
 use mork_types::action::{Action, ActionWhat};
@@ -34,8 +35,11 @@ impl Store {
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
             if let Some(card) = r.get::<_, Option<String>>(1)?.as_deref().and_then(of) {
-                let data = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
-                each(Found::Event { card, time: r.get(0)?, kind: r.get(2)?, data });
+                let (kind, data) = (r.get::<_, String>(2)?, r.get::<_, String>(3)?);
+                let data = serde_json::from_str(&data).unwrap_or_default();
+                if reaches_event(project, &kind, &data) {
+                    each(Found::Event { card, time: r.get(0)?, kind, data });
+                }
             }
         }
         Ok(())

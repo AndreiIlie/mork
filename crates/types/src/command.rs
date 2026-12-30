@@ -365,10 +365,12 @@ pub enum Command {
     },
     #[serde(rename = "card.detach")]
     CardDetach { card: CardId, names: Vec<String> },
-    /// A page of a card's attached files, after the first `from`.
+    /// A page of a card's attached files, after the first `from`; `project` tells apart cards that share an id.
     #[serde(rename = "card.files")]
     CardFiles {
         card: CardId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<u64>,
     },

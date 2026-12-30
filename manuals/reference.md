@@ -1044,6 +1044,7 @@ These kinds locate the recorded facts; their data records changes, not a reconst
 
 A seat reads cards of its own card's project; when `[mork] project` is set, a seat of a card of that project reads any project's cards.
 The operator and the orchestrators read any.
+A `card.attached` row of another project's card that had the same id is left out for a seat limited to its project.
 Refused for a seat of no card, a card outside its reach or an unknown card.
 The read runs on its own read-only connection and one transaction, ended cards included, holding up no other command.
 Allowed during a reload.
@@ -2118,14 +2119,15 @@ Example: `mork ctl card.detach ex-120 prototype`
 
 Lists a card's attached files, a page at a time.
 
-Answers `{"card.files": {"card", "version", "count", "files": [{"path", "size"}], "next"}}`: at most 1,000 files a page, and `next`, when not `null`, is the `from` of the next page.
+Answers `{"card.files": {"card", "project", "version", "count", "files": [{"path", "size"}], "next"}}`: at most 1,000 files a page, and `next`, when not `null`, is the `from` of the next page.
 An empty folder's path ends in `/`.
+`--project` names whose card it is when another project's has, or had, the same id, as a prompt's and `card.show`'s summary do; without it, the card is the one now on a board.
 The operator and the orchestrators read any card's.
 A seat reads those of its own card's project; when `[mork] project` is set, a seat of a card of that project reads any project's.
 Refused when the card has none.
 A read.
 
-Example: `mork ctl card.files ex-120`, then `mork ctl card.files ex-120 --from 1000`
+Example: `mork ctl card.files ex-120`, then `mork ctl card.files ex-120 --project example.com --from 1000`
 
 ### findings
 

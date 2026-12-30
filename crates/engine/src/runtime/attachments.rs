@@ -61,7 +61,10 @@ impl Engine {
                 self.keep_version(&key, (&incoming, &[]), &names, from)
             }
             Command::CardDetach { card, names } => self.detach(&card, &names, from),
-            Command::CardFiles { card, from: after } => self.card_files(&card, after.unwrap_or(0), from),
+            Command::CardFiles { card, project, from: after } => {
+                let project = project.map(ProjectId::new);
+                self.card_files((&card, project.as_ref()), after.unwrap_or(0), from)
+            }
             _ => Err(refused("isn't a command on attachments")),
         }?;
         Ok(json!({ name: answer }))
@@ -125,10 +128,10 @@ impl Engine {
         answer
     }
 
-    fn card_files(&self, card: &CardId, after: u64, from: &Sender) -> Result<Value, ErrorBody> {
+    fn card_files(&self, named: (&CardId, Option<&ProjectId>), after: u64, from: &Sender) -> Result<Value, ErrorBody> {
         let mork = self.ctx.config.mork.project.as_ref();
         let scope = mork_core::views::journal::scope(&self.state, from, mork).map_err(refused)?;
-        let set = rules::listed(&self.state, card, |p| mork_core::views::journal::reaches(scope.as_ref(), p));
+        let set = rules::listed(&self.state, named, |p| mork_core::views::journal::reaches(scope.as_ref(), p));
         let set = set.map_err(refused)?;
         Ok(rules::page(set, after))
     }

@@ -21,6 +21,12 @@ pub fn reaches(scope: Option<&ProjectId>, target: &ProjectId) -> bool {
     scope.is_none_or(|p| p == target)
 }
 
+/// Whether an event of a card within the sender's reach is too: a card id used again in another project keeps the
+/// events of the first one's attachments.
+pub fn reaches_event(scope: Option<&ProjectId>, kind: &str, data: &Value) -> bool {
+    kind != "card.attached" || scope.is_none_or(|p| data["project"] == p.as_str())
+}
+
 /// Refuses a place outside the sender's reach: a project-limited seat reads only its project's cards' places.
 pub fn reach<'a>(
     state: &State,

@@ -10,6 +10,7 @@ use super::{Result, Store};
 struct Reader<'a> {
     conn: &'a Connection,
     read: &'a Read,
+    scope: Option<&'a ProjectId>,
     jobs: BTreeSet<String>,
 }
 
@@ -27,7 +28,7 @@ impl Store {
         if !journal::reaches(scope, &ProjectId::new(target)) {
             return Ok(Err(format!("card `{}` is outside your project's journal reach", read.card)));
         }
-        let reader = Reader { conn: &tx, read, jobs: card_jobs(&tx, &read.card)? };
+        let reader = Reader { conn: &tx, read, scope, jobs: card_jobs(&tx, &read.card)? };
         let pivot = match read.anchor {
             Anchor::Seq(n) | Anchor::Before(n) => n,
             Anchor::At(time) => reader.at(time)?,
@@ -50,7 +51,7 @@ fn card_jobs(conn: &Connection, card: &str) -> Result<BTreeSet<String>> {
 
 impl Reader<'_> {
     fn belongs(&self, card: Option<&str>, kind: &str, data: &Value) -> bool {
-        card == Some(self.read.card.as_str())
+        card == Some(self.read.card.as_str()) && journal::reaches_event(self.scope, kind, data)
             || card.is_none() && journal::cardless(&self.read.card, &self.jobs, kind, data)
     }
 

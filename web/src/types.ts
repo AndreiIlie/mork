@@ -508,6 +508,7 @@ export type Command =
     } }
   | { "card.files": {
       card: CardId;
+      project?: string;
       from?: number;
     } }
   | { "card.close": {

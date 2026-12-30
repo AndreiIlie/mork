@@ -1,5 +1,5 @@
-//! Mork's kept copies of cards' attachments: `attachments/<project>/<card>/<version>/`, each `files/` with `list.txt` beside it,
-//! written whole under `.incoming/` first and never changed after.
+//! Mork's kept copies of cards' attachments: `attachments/<project>/<card>/<version>/`, the project's name hashed, each `files/` with
+//! `list.txt` beside it, written whole under `.incoming/` first and never changed after.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, Permissions};
@@ -114,7 +114,9 @@ impl Incoming {
 
 /// Where the version's folder is kept.
 pub fn at(home: &Home, set: &Attachments) -> PathBuf {
-    home.attachments().join(set.project.as_str()).join(set.card.as_str()).join(set.version.to_string())
+    // Hashed: a project's name may hold a slash, or be the staging folder's.
+    let project = &crate::files::sha256_hex(set.project.as_str().as_bytes())[..16];
+    home.attachments().join(project).join(set.card.as_str()).join(set.version.to_string())
 }
 
 /// The card's next version: `old` without `gone`, with what came in. Whole on disk once this returns, not yet recorded.

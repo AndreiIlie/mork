@@ -187,9 +187,10 @@ fn continued(c: &mut Card, prior: &Card) {
         c.pushed_head = prior.pushed_head.clone();
         c.verified_pushes = prior.verified_pushes.clone();
         // Its PR is the run's once read open (fac-171): the poll's list can be older than its merge.
-        c.pr = prior.pr;
-        c.pr_unconfirmed = prior.pr.is_some();
-        c.carried_push = prior.pr.and(prior.pushed.clone());
+        // Another project's number would name an unrelated PR of this one, whose review would get the card's files.
+        c.pr = prior.pr.filter(|_| prior.project == c.project);
+        c.pr_unconfirmed = c.pr.is_some();
+        c.carried_push = c.pr.and(prior.pushed.clone());
         c.continues = prior.head.clone().or_else(|| prior.continues.clone());
     }
 }

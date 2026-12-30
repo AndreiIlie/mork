@@ -109,7 +109,7 @@ pub(crate) fn kept(state: &State, set: &Attachments, names: &[String], ctx: Ctx<
         tell(&mut p, run, set);
     }
     let (first, more) = named(names.iter().map(String::as_str));
-    let data = json!({"version": set.version, "by": set.by.label(), "names": first, "more": more,
+    let data = json!({"project": set.project, "version": set.version, "by": set.by.label(), "names": first, "more": more,
                       "files": set.files.len(), "bytes": set.bytes()});
     p.journal("card.attached", Some(set.card.as_str()), data);
     let mut d = Decision::ok(json!({"card": set.card, "version": set.version, "files": set.files.len(),
@@ -133,7 +133,8 @@ fn tell(p: &mut Poster<'_>, mut run: Card, set: &Attachments) {
     let now = if set.files.is_empty() {
         format!("{} has no attachments any more.", set.card)
     } else {
-        format!("{} Your next turn has them.", words(set))
+        // Neither names nor sizes: a later card of another project with this id shares the rooms these words stay in.
+        format!("Your next turn has version {} of them, and its prompt says what they are.", set.version)
     };
     let lead = format!("{headline}, part of its specification. {now}");
     if run.mode == Mode::Full && run.stage == Stage::Brief {
@@ -258,12 +259,21 @@ fn words(a: &Attachments) -> String {
     format!(
         "version {} of {id}'s files, {} in all, {}. They are read-only in `{folder}/`, or without a wall in \
          `{unwalled}/`. At the top: {}{more}. `list.txt` beside `files/` lists every path with its size, as \
-         does `mork ctl card.files {id}`.",
+         does `{}`.",
         a.version,
         a.files.len(),
         size(a.bytes()),
-        names.join(", ")
+        names.join(", "),
+        listing(a)
     )
+}
+
+// The command that lists this very set: its card's id alone may name another project's.
+fn listing(a: &Attachments) -> String {
+    let project = a.project.as_str();
+    let plain = !project.is_empty() && project.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    let project = if plain { project.to_owned() } else { format!("'{}'", project.replace('\'', r"'\''")) };
+    format!("mork ctl card.files {} --project {project}", a.card)
 }
 
 fn size(bytes: u64) -> String {
@@ -291,16 +301,23 @@ pub(crate) fn summary(state: &State, project: &ProjectId, id: &CardId) -> Value 
     let (folder, unwalled) = folders(id);
     json!({"version": a.version, "files": a.files.len(), "bytes": a.bytes(), "names": names, "more": more,
            "by": a.by.label(), "at_ms": a.at_ms, "folder": folder, "unwalled_folder": unwalled,
-           "listing": format!("mork ctl card.files {id}")})
+           "listing": listing(a)})
 }
 
-/// The files `card.files` lists: the card's its board names, or, when its reader can't reach that project or it is on no
-/// board, those a card with this id has in a project the reader reaches.
+/// The files `card.files` lists: those of the project it names. With none, the card's its board names, or, when its
+/// reader can't reach that project or it is on no board, those a card with this id has in a project the reader reaches.
 pub fn listed<'s>(
     state: &'s State,
-    card: &CardId,
+    (card, project): (&CardId, Option<&ProjectId>),
     reaches: impl Fn(&ProjectId) -> bool,
 ) -> Result<&'s Attachments, String> {
+    if let Some(project) = project {
+        if !reaches(project) {
+            return Err(format!("{project}'s files are outside your project's reach"));
+        }
+        let set = of_card(state, project, card).or_else(|| of_card(state, project, &CardId::new(card.to_lowercase())));
+        return set.ok_or_else(|| format!("{project} has no attachments of {card}"));
+    }
     let bc = board_card(state, card);
     let id = bc.map_or(card, |b| &b.id);
     if let Some(b) = bc.filter(|b| reaches(&b.project)) {
@@ -328,6 +345,6 @@ pub fn page(a: &Attachments, from: u64) -> Value {
         .map(|f| json!({"path": f.path, "size": f.size}))
         .collect();
     let next = from + files.len();
-    json!({"card": a.card, "version": a.version, "count": a.files.len(), "files": files,
+    json!({"card": a.card, "project": a.project, "version": a.version, "count": a.files.len(), "files": files,
            "next": (next < a.files.len()).then_some(next)})
 }

@@ -226,9 +226,11 @@ starts the Build its first deliverable is planned in, the `card.stage` brief jou
 a `deliverable.completed` stays in Build, a `card.rebriefed` starts a new Spec, and each Spec's and deliverable's
 seats are those spawned in its window ([views/deliverables.rs](../crates/core/src/views/deliverables.rs)); older
 rows without the pick show none.
-A change of a card's attachments records `card.attached` with the new `version`, who made it, the first top-level
+A change of a card's attachments records `card.attached` with its `project`, the new `version`, who made it, the first top-level
 names it attached or detached, how many more there were, and the whole set's `files` and `bytes`
 ([attachments.rs: `kept`](../crates/core/src/attachments.rs)).
+A seat limited to its project never reads another's, left under an id its card uses again
+([views/journal.rs: `reaches_event`](../crates/core/src/views/journal.rs)).
 A `cost` row marks whether its turn held the checkout for writing.
 The retired journal writer recovery no longer selects review vendors. A review is inside or outside by
 whether it reviews our card ([reviews/gate.rs: `kind`](../crates/core/src/reviews/gate.rs)), and its seats'
