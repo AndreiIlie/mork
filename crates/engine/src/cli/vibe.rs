@@ -11,7 +11,7 @@ use mork_types::job::WallMode;
 use serde_json::{Value, json};
 
 use super::live::Delivery;
-use super::vibe_confirm::{self, Expected, rpc_error, verify_init};
+use super::vibe_confirm::{self, Confirming, Expected, Step, rpc_error, verify_init};
 use crate::clock;
 
 pub(crate) const INIT_ID: u64 = 1;
@@ -97,11 +97,10 @@ pub struct Vibe {
     done: bool,
     retrying: bool,
     interrupted: bool,
+    // The handshake's reply that is still to come.
+    awaited: Option<u64>,
     // Its session is open since then, and hasn't said yet which model and effort it has.
-    opened: Option<Instant>,
-    confirmed: bool,
-    // How the model or effort it named last differs from the expected one.
-    mismatch: Option<String>,
+    confirming: Option<(Instant, Confirming)>,
     refused: Option<String>,
 }
 
@@ -126,9 +125,8 @@ impl Vibe {
             done: false,
             retrying: false,
             interrupted: false,
-            opened: None,
-            confirmed: false,
-            mismatch: None,
+            awaited: Some(INIT_ID),
+            confirming: None,
             refused: None,
         };
         (vibe, vec![init_request("mork").to_string()])
@@ -147,15 +145,16 @@ impl Vibe {
                 return vec![no.to_string()];
             }
             let params = ev.get("params").unwrap_or(&Value::Null);
-            if method == vibe_confirm::UPDATED && !self.confirmed {
-                return self.on_updated(params);
+            if method == vibe_confirm::UPDATED {
+                let step = self.confirming.as_mut().map_or(Step::Wait, |(_, c)| c.updated(params));
+                return self.confirming(step);
             }
             self.notification(method, params);
             return Vec::new();
         }
         match id.and_then(Value::as_u64) {
-            Some(INIT_ID) => self.on_init(ev),
-            Some(OPEN_ID) => self.on_open(ev),
+            Some(INIT_ID) if self.awaited == Some(INIT_ID) => self.on_init(ev),
+            Some(OPEN_ID) if self.awaited == Some(OPEN_ID) => self.on_open(ev),
             Some(TURN_ID) if rpc_error(ev).is_some() => {
                 self.done = true;
                 Vec::new()
@@ -164,7 +163,10 @@ impl Vibe {
                 self.turn_known(ev.pointer("/result/turn/id"));
                 Vec::new()
             }
-            _ => Vec::new(),
+            _ => {
+                let step = self.confirming.as_mut().map_or(Step::Wait, |(_, c)| c.reply(&self.expected, ev));
+                self.confirming(step)
+            }
         }
     }
 
@@ -172,6 +174,7 @@ impl Vibe {
         if let Err(why) = verify_init(ev) {
             return self.refuse(why);
         }
+        self.awaited = Some(OPEN_ID);
         vec![INITIALIZED_NOTIFICATION.to_owned(), self.open_session()]
     }
 
@@ -179,32 +182,24 @@ impl Vibe {
         match vibe_confirm::opened(&self.expected, ev) {
             Err(why) => self.refuse(why),
             Ok(sid) => {
-                (self.session, self.opened) = (Some(sid), Some(clock::instant()));
-                self.begin()
+                let (confirming, first) = Confirming::start(&sid);
+                (self.session, self.awaited) = (Some(sid), None);
+                self.confirming = Some((clock::instant(), confirming));
+                vec![first]
             }
         }
     }
 
-    fn on_updated(&mut self, params: &Value) -> Vec<String> {
-        match vibe_confirm::confirmed(&self.expected, params) {
-            None => Vec::new(),
-            // A resumed session loses its choice when Vibe has no list of the account's models yet: it is asked for again, once.
-            Some(Err(why)) => match self.mismatch.replace(why) {
-                None => vec![vibe_confirm::choice(&self.expected, params)],
-                Some(_) => Vec::new(),
-            },
-            Some(Ok(_)) => {
-                self.confirmed = true;
-                self.begin()
+    fn confirming(&mut self, step: Step) -> Vec<String> {
+        match step {
+            Step::Wait => Vec::new(),
+            Step::Ask(line) => vec![line],
+            Step::Refused(why) => self.refuse(format!("{why}, so the task wasn't sent")),
+            Step::Confirmed(_) => {
+                self.confirming = None;
+                self.session.clone().map(|sid| self.turn_start(&sid)).into_iter().collect()
             }
         }
-    }
-
-    // The task goes out once the session is open and has shown its model and effort, whichever is told first.
-    fn begin(&mut self) -> Vec<String> {
-        let Some(sid) = self.session.clone().filter(|_| self.confirmed) else { return Vec::new() };
-        self.opened = None;
-        vec![self.turn_start(&sid)]
     }
 
     fn refuse(&mut self, why: String) -> Vec<String> {
@@ -214,9 +209,9 @@ impl Vibe {
 
     /// Gives the turn up once its session has been open too long without showing its model and effort.
     pub fn overdue(&mut self) {
-        if !self.done && self.opened.is_some_and(|at| clock::elapsed(at) >= CONFIRMS) {
-            let why = self.mismatch.take();
-            let why = why.unwrap_or_else(|| "vibe didn't confirm the session's model and effort".into());
+        let Some((at, confirming)) = self.confirming.as_ref().filter(|_| !self.done) else { return };
+        if clock::elapsed(*at) >= CONFIRMS {
+            let why = confirming.mismatch().unwrap_or("vibe didn't confirm the session's model and effort");
             self.refuse(format!("{why}, so the task wasn't sent"));
         }
     }

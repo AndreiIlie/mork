@@ -8,7 +8,7 @@ use mork_types::seen::{DetailKind, StepStatus};
 use serde_json::Value;
 
 use super::vibe::{INIT_ID, OPEN_ID, TURN_ID};
-use super::vibe_confirm::{self, Expected};
+use super::vibe_confirm::{self, Confirming, Expected, Step};
 use super::{ContextReport, StreamState, claude, codex, command, turn};
 
 /// Per-stream Vibe projection state kept inside `StreamState`.
@@ -16,9 +16,9 @@ use super::{ContextReport, StreamState, claude, codex, command, turn};
 pub struct VibeState {
     pub expected: Option<Expected>,
     init_ok: bool,
-    // The open session, and its model once it has shown that and its effort.
+    // The open session, and what it was asked until it has shown its model and effort.
     opened: Option<String>,
-    confirmed: Option<String>,
+    confirming: Option<Confirming>,
     entries: BTreeMap<String, Value>,
     // Messages that Vibe took in during the turn and its model hasn't read, in their order.
     unread: Vec<String>,
@@ -44,12 +44,16 @@ fn response(st: &mut StreamState, ev: &Value) {
             Ok(()) => st.vibe.init_ok = true,
             Err(words) => failed(st, words),
         },
-        Some(OPEN_ID) => on_open(st, ev),
+        Some(OPEN_ID) if st.vibe.opened.is_none() => on_open(st, ev),
         Some(TURN_ID) if vibe_confirm::rpc_error(ev).is_some() => {
             error_flags(st, ev.get("error"));
             failed(st, vibe_confirm::rpc_error(ev).unwrap_or_else(|| "vibe turn/start failed".into()));
         }
-        _ => {}
+        _ => {
+            let Some(expected) = st.vibe.expected.clone() else { return };
+            let step = st.vibe.confirming.as_mut().map_or(Step::Wait, |c| c.reply(&expected, ev));
+            confirming(st, step);
+        }
     }
 }
 
@@ -64,8 +68,8 @@ fn on_open(st: &mut StreamState, ev: &Value) {
     };
     match vibe_confirm::opened(&expected, ev) {
         Ok(sid) => {
+            st.vibe.confirming = Some(Confirming::start(&sid).0);
             st.vibe.opened = Some(sid);
-            begun(st);
         }
         Err(words) => {
             error_flags(st, ev.get("error"));
@@ -74,26 +78,27 @@ fn on_open(st: &mut StreamState, ev: &Value) {
     }
 }
 
-fn on_updated(st: &mut StreamState, params: &Value) {
-    let Some(expected) = st.vibe.expected.clone().filter(|_| st.vibe.confirmed.is_none()) else { return };
-    // Another model or effort isn't the end yet: the driver waits for Vibe to correct it, and gives the reason if it doesn't.
-    if let Some(Ok(model)) = vibe_confirm::confirmed(&expected, params) {
-        st.vibe.confirmed = Some(model);
-        begun(st);
+// The driver's own reading of the same lines, without its requests: it gives the reason when the turn isn't begun.
+fn confirming(st: &mut StreamState, step: Step) {
+    match step {
+        Step::Wait | Step::Ask(_) => {}
+        Step::Refused(_) => st.vibe.confirming = None,
+        Step::Confirmed(model) => {
+            st.vibe.confirming = None;
+            st.session_started = true;
+            turn::started(st);
+            (st.thread, st.model) = (st.vibe.opened.clone(), Some(model));
+        }
     }
-}
-
-fn begun(st: &mut StreamState) {
-    let (Some(sid), Some(model)) = (st.vibe.opened.clone(), st.vibe.confirmed.clone()) else { return };
-    st.session_started = true;
-    turn::started(st);
-    (st.thread, st.model) = (Some(sid), Some(model));
 }
 
 fn notification(st: &mut StreamState, method: &str, params: &Value, end: u64) {
     match method {
         "session/compacted" => return on_compacted(st, params),
-        vibe_confirm::UPDATED => return on_updated(st, params),
+        vibe_confirm::UPDATED => {
+            let step = st.vibe.confirming.as_mut().map_or(Step::Wait, |c| c.updated(params));
+            return confirming(st, step);
+        }
         _ => {}
     }
     if let (Some(root), Some(sid)) = (st.thread.as_deref(), params.get("sessionId").and_then(Value::as_str))

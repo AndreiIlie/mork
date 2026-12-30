@@ -176,11 +176,18 @@ CHOSEN = ("mistral-5-0-flash", "max")
 
 
 def models_named(job):
-    """The models and efforts that the turn's Vibe said its session had, in order."""
+    """The models and efforts that the turn's Vibe answered `runtime/read` with, in order."""
     out = f"{folder(job)}/out.jsonl"
-    lines = [json.loads(l) for l in open(out) if '"runtime/updated"' in l] if os.path.exists(out) else []
-    active = [l["params"]["runtime"]["config"]["activeModel"] for l in lines if l.get("method") == "runtime/updated"]
+    lines = [json.loads(l) for l in open(out) if '"sessionLog"' in l] if os.path.exists(out) else []
+    read = [l["result"] for l in lines if {"runtime", "sessionLog", "ready"} <= set(l.get("result") or ())]
+    active = [r["runtime"]["config"]["activeModel"] for r in read]
     return [(a["name"], a["thinking"]) for a in active]
+
+
+def opened(job):
+    """The session that the turn's Vibe opened."""
+    lines = [json.loads(l) for l in open(f"{folder(job)}/out.jsonl")]
+    return next(l["result"]["state"]["session"]["id"] for l in lines if l.get("id") == 2 and l.get("result"))
 
 
 def as_recorded(seat, since, what, account=anna):
@@ -293,6 +300,21 @@ def choosing():
     check("a message during a turn is that turn's own", same and ended_well(FOREMAN, count)
           and times(FOREMAN, "said") == times(FOREMAN, "busy") == 1, turns(FOREMAN)[count]["settled"])
     bare(FOREMAN, "after it")
+
+    common.quiet()
+    check("the seat's Vibe has a cached model list",
+          inside(FOREMAN, "test", "-s", f"{STATE}/model_catalog_cache.json")[0] == 0)
+    count, before = len(turns(FOREMAN)), opened(turns(FOREMAN)[-1])
+    ok, said = ctl("fresh", FOREMAN)
+    if not ok:
+        raise RuntimeError(f"fresh of {FOREMAN}: {said}")
+    since = time.time()
+    does(FOREMAN, "anew")
+    first = turns(FOREMAN)[count]
+    check("a new session that finds it answers with its model and effort, and does its task once",
+          opened(first) != before and models_named(first)[-1:] == [CHOSEN] and ended_well(FOREMAN, count)
+          and times(FOREMAN, "anew") == 1, (before, opened(first), models_named(first)))
+    as_recorded(FOREMAN, since, "a new session on a cached model list")
 
 
 def renewing():
@@ -432,8 +454,8 @@ def refusals():
     since = time.time()
     does(FOREMAN, "on-beth")
     as_recorded(FOREMAN, since, "after a change of account", beth)
-    named = [o for o in map(models_named, turns(FOREMAN) + turns(RESEARCHER)) if o and o[0] != CHOSEN]
-    check("a session that lost its model or effort is given them again before its task", named
+    named = [o for o in map(models_named, turns(FOREMAN) + turns(RESEARCHER)) if o]
+    check("every session that was asked for its model and effort had the chosen ones before its task", named
           and all(o[-1] == CHOSEN for o in named), named)
     check("the next turns run on the new one", calls(FOREMAN)[-1]["account"] == calls(RESEARCHER)[-1]["account"] == "beth"
           and times(RESEARCHER, "unchecked") == 1)
