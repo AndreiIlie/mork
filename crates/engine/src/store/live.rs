@@ -195,6 +195,7 @@ impl Store {
         // An owed retry's request is read at its launch, however old (fac-626).
         wanted.extend(s.agents.values().filter_map(|a| match &a.owed {
             Some(Owed::Retry { request, .. }) => request.clone(),
+            Some(Owed::Continue { of, .. }) => Some(of.clone()),
             _ => None,
         }));
         // The jobs a loaded one corrects or retries: what its logical turn is (fac-1); a short retry's request.

@@ -13,7 +13,7 @@ use mork_types::job::{ExitRecord, InContainer, Live};
 use mork_types::mini::{Ask, Recorded, Run};
 use mork_types::reply::Role;
 use mork_types::review::registry::Handed;
-use mork_types::state::Job;
+use mork_types::state::{Agent, Job};
 
 use super::Engine;
 use super::container_files;
@@ -58,13 +58,16 @@ impl Engine {
                 job.io_files.insert(Handed::FILE.to_owned(), list);
             }
         }
-        let codex = matches!(job.spec.live, Some(Live::Codex { .. }));
-        let cli = if codex { Cli::Codex } else { Cli::Claude };
+        let cli = match job.spec.live {
+            Some(Live::Codex { .. }) => Cli::Codex,
+            Some(Live::Agy) => Cli::Agy,
+            _ => Cli::Claude,
+        };
         let mut env = super::sandbox_turns::boxed_env(a, cli, &c.card, &c.project);
-        if codex {
-            env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), RENEWS_AT.into());
-        } else {
-            env.insert(LOGIN_DIR.into(), login);
+        match cli {
+            Cli::Codex => drop(env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), RENEWS_AT.into())),
+            Cli::Agy => env.extend(self.for_agy(a, &c.name)?),
+            Cli::Claude | Cli::Vibe => drop(env.insert(LOGIN_DIR.into(), login)),
         }
         // A closing turn has none, so the copy its last turn left goes.
         if owns {
@@ -84,6 +87,15 @@ impl Engine {
         }
         job.spec.container = Some(InContainer { name: c.name.clone(), env, cwd });
         Ok((job, session))
+    }
+
+    // Hands the container the operator's output style, which agy takes from a file, and returns agy's compaction cap.
+    fn for_agy(&self, a: &Agent, container: &str) -> Result<Option<(String, String)>, String> {
+        let folder = Folder::of(&self.opts.home, container).map_err(|e| e.to_string())?;
+        container_files::style(&folder, self.style(a).as_deref())
+            .map_err(|e| format!("its container couldn't be handed the operator's output style: {e}"))?;
+        let cap = self.ctx.config.mork.context_cap();
+        Ok(cap.map(|cap| ("AGY_CLI_AUTO_COMPACT_OVERRIDE".to_owned(), cap.to_string())))
     }
 
     pub(super) fn in_container(&self, id: &JobId) -> bool {

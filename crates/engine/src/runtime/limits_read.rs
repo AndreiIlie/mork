@@ -16,6 +16,7 @@ use crate::container_login::{Login, Pool};
 use crate::jobs::maintenance::{Cancel, Op, Run};
 use crate::jobs::renewal;
 use crate::login_files::Stamp;
+use crate::paths::Home;
 use crate::vibe_billing::{self, BillingOutcome};
 use crate::{agy_login, cli, clock, codex_login, login_files, random, vibe_login};
 
@@ -77,7 +78,7 @@ impl<T: Send + 'static> Slot<T> {
 // A read's copy of its login, under the login's lock.
 enum Held {
     Codex(login_files::Trusted),
-    Agy(agy_login::Trusted),
+    Agy(agy_login::Trusted, Home),
 }
 
 #[derive(Debug, Default)]
@@ -150,7 +151,10 @@ impl Engine {
         // Each reads on a copy of its own; a sign-in to agy holding the lock has this minute skipped.
         let home = &self.opts.home;
         let (held, op) = match cli {
-            Cli::Agy => (agy_login::Trusted::try_begin(home).map(|run| run.map(Held::Agy)), Op::ReadAgy),
+            Cli::Agy => (
+                agy_login::Trusted::try_begin(home).map(|run| run.map(|run| Held::Agy(run, home.clone()))),
+                Op::ReadAgy,
+            ),
             _ => (codex_login::try_read(home).map(|run| run.map(Held::Codex)), Op::ReadCodex),
         };
         let held = match held {
@@ -297,9 +301,10 @@ impl Held {
                 let of = Ok(Of { stamp: copy.stamp(), account });
                 Read { answer: run.read(&LINES, CUT, cancel), of }
             }
-            Self::Agy(copy) => {
+            Self::Agy(copy, home) => {
                 let answer = run.read(&[], CUT, cancel);
-                let settled = copy.settle(answer.as_ref().is_ok_and(|text| cli::limits::agy_read(text).is_ok()));
+                let settled =
+                    copy.renewed(&home, answer.as_ref().is_ok_and(|text| cli::limits::agy_read(text).is_ok()));
                 let replaced = || io::Error::other("its login changed during the read");
                 let of = settled.and_then(|s| s.stamp.ok_or_else(replaced));
                 Read { answer, of: of.map(|stamp| Of { stamp: Some(stamp), account: None }) }

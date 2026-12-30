@@ -1,5 +1,5 @@
-// In a seat's container: its CLI signs in with nothing but the login the turn was handed. Claude is given the task only
-// once it shows that login's account; Codex is asked for it by whoever speaks its input.
+// In a seat's container: its CLI signs in with nothing but the login the turn was handed. Claude gets the task once it
+// shows that login's account; whoever speaks Codex's input asks it; agy shows none, and is left no other to find.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::record::STEP;
 use crate::container_login::{self, Handed, Turn};
-use crate::{clock, files, login_files};
+use crate::{agy_login, clock, files, login_files, seat_homes};
 
 /// How often it is started before the turn is refused: it asks its provider for the account once, at its start.
 pub(super) const STARTS: u32 = 3;
@@ -20,12 +20,17 @@ const SHOWS: Duration = Duration::from_secs(20);
 // What the image may set to send a CLI to another provider or login: all that begins as these do.
 const CLAUDE: [&str; 4] = ["ANTHROPIC_", "CLAUDE_", "USE_LOCAL_OAUTH", "USE_STAGING_OAUTH"];
 const CODEX: [&str; 2] = ["OPENAI_", "CODEX_"];
+const AGY: [&str; 4] = ["AGY_", "ANTIGRAVITY_", "GEMINI_", "GOOGLE_"];
 // Codex's own home here, kept with its sessions: the image's `~/.codex` stays as it is.
 const CODEX_HOME: &str = ".mork/codex";
 
 /// Takes the image's own settings of the CLI from its environment, but for those `named`, which Mork set.
 pub(super) fn clean(cmd: &mut Command, cli: Cli, named: &str) {
-    let its_own: &[&str] = if cli == Cli::Codex { &CODEX } else { &CLAUDE };
+    let its_own: &[&str] = match cli {
+        Cli::Codex => &CODEX,
+        Cli::Agy => &AGY,
+        Cli::Claude | Cli::Vibe => &CLAUDE,
+    };
     for (name, _) in std::env::vars_os() {
         let Some(n) = name.to_str() else { continue };
         let its = its_own.iter().any(|p| n.starts_with(p));
@@ -53,6 +58,35 @@ pub(super) fn codex_home(job: &str) -> Result<PathBuf, String> {
         format!("`{}` in the container can't be brought in order, so the task wasn't sent: {e}", dir.display())
     })?;
     Ok(dir)
+}
+
+/// Brings the home in order for agy: signed in with the turn's login alone, with the operator's style, and with none of
+/// the settings there, which can name an API key's provider.
+pub(super) fn agy_home(job: &str) -> Result<(), String> {
+    handed(job, Cli::Agy)?;
+    let home = home()?;
+    let (state, plugin) = (home.join(agy_login::STATE), home.join(seat_homes::STYLE_PLUGIN));
+    let ready = || {
+        std::fs::create_dir_all(&state)?;
+        files::write_whole(&state.join("settings.json"), b"{}")?;
+        files::link_whole(
+            &home.join(crate::cli::agy::TOKEN),
+            &container_login::handed(&super::handed_login(), Cli::Agy),
+        )?;
+        let style = super::handed_style();
+        if style.exists() {
+            std::fs::create_dir_all(plugin.parent().unwrap_or(&home))?;
+            return files::link_whole(&plugin, &style);
+        }
+        // A turn before may have had one.
+        if std::fs::read_link(&plugin).is_ok_and(|to| to == style) {
+            std::fs::remove_file(&plugin)?;
+        }
+        Ok(())
+    };
+    ready().map_err(|e: std::io::Error| {
+        format!("`{}` in the container can't be brought in order, so the task wasn't sent: {e}", state.display())
+    })
 }
 
 fn handed(job: &str, cli: Cli) -> Result<Turn, String> {

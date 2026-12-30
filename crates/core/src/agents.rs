@@ -9,6 +9,7 @@ pub mod closing;
 pub mod costs;
 pub(crate) mod credits;
 pub mod ends;
+pub mod expiry;
 pub(crate) mod foremen;
 pub mod fresh;
 pub mod held;

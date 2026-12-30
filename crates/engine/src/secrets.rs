@@ -205,6 +205,7 @@ impl Secrets {
             for (kind, file, pointer) in [
                 ("the Claude login", login_files::CLAUDE_CREDENTIALS, "/claudeAiOauth/accessToken"),
                 ("the Codex login", login_files::CODEX_HANDED, "/tokens/access_token"),
+                ("the agy login", login_files::AGY_HANDED, "/token/access_token"),
             ] {
                 let file = login_files::regular(&dir, &Path::new("agent/login").join(file));
                 for v in json_values(file, &[pointer]) {

@@ -94,6 +94,7 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         corrects: None,
         retry_of: None,
         entity_not_found_retried: false,
+        after_expiry: false,
         continues: None,
         opening: false,
         io_copies: BTreeMap::new(),
@@ -113,6 +114,10 @@ pub fn job_of(spec: JobSpec, stdin: String, io_files: BTreeMap<String, String>) 
         read: None,
         staged: BTreeMap::new(),
     }
+}
+
+pub(super) fn agy_argv(plan: &TurnPlan, seat: &Seat, schema: &str) -> Vec<String> {
+    cli::agy::argv(seat, plan.session.as_deref().filter(|_| plan.resume), schema)
 }
 
 impl Engine {
@@ -230,7 +235,7 @@ impl Engine {
                 let (argv, live) = self.codex_turn(plan, &seat, &job_io, &place.cwd, &io.home, &shown);
                 (argv, live, None)
             }
-            Cli::Agy => (cli::agy::argv(&seat, plan.session.as_deref().filter(|_| plan.resume), &job_io), None, None),
+            Cli::Agy => (agy_argv(plan, &seat, &format!("{job_io}/schema.json")), None, None),
             Cli::Vibe => {
                 let (argv, live) = self.vibe_turn(plan, &seat, &shown)?;
                 (argv, Some(live), None)

@@ -5,9 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 93 has no mocks (`MOCKS_GONE`), which an earlier build would open again for a visual card: nothing in the
-/// database is rewritten, so it is there to keep such a build from opening this state.
-pub const NEWEST: u32 = 93;
+/// Version 94 can hold agy's turns in containers, and the turn owed to one whose access ended, which an earlier build
+/// can't read: nothing in the database is rewritten, so it is there to keep such a build from opening this state.
+pub const NEWEST: u32 = 94;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

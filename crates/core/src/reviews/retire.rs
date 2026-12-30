@@ -135,8 +135,8 @@ fn drop_queued(state: &State, a: &mut Agent, n: u32, running: Option<&Job>, only
     let other = unread.iter().any(|m| m.round != Some(n));
     let woken = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
     // A cut seat's `resume` would replay its turn, as an owed retry does.
-    let replayed =
-        matches!(a.owed, Some(Owed::Retry { .. } | Owed::Correction { .. })) || matches!(a.status, AgentStatus::Cut);
+    let replayed = matches!(a.owed, Some(Owed::Retry { .. } | Owed::Continue { .. } | Owed::Correction { .. }))
+        || matches!(a.status, AgentStatus::Cut);
     let replays = only && replayed;
     if replays {
         a.owed = None;

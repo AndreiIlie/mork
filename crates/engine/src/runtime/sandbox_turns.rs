@@ -38,11 +38,19 @@ pub(super) struct BoxedTurn<'a> {
     pub env: BTreeMap<String, String>,
 }
 
+// With a session bus agy looks for its login in the keyring there, and not in its file.
+const AGY_ENV: [(&str, &str); 2] =
+    [("AGY_CLI_DISABLE_AUTO_UPDATE", "true"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")];
+
 /// All that a CLI is told by its environment there: no setting of this host's, and no job a script could outlive.
 pub(super) fn boxed_env(a: &Agent, cli: Cli, card: &str, project: &str) -> BTreeMap<String, String> {
     let identity = [("MORK_AGENT", a.key.as_str()), ("MORK_CARD", card), ("MORK_PROJECT", project)];
-    let own = crate::jobs::context::CLAUDE_ENV.into_iter().filter(|_| cli == Cli::Claude);
-    identity.into_iter().chain(own).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
+    let own: &[(&str, &str)] = match cli {
+        Cli::Claude => &crate::jobs::context::CLAUDE_ENV,
+        Cli::Agy => &AGY_ENV,
+        Cli::Codex | Cli::Vibe => &[],
+    };
+    identity.into_iter().chain(own.iter().copied()).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
 }
 
 impl Engine {
@@ -62,8 +70,8 @@ impl Engine {
         Ok((job, session))
     }
 
-    // Its command line, how its input is spoken and the session it is given: Codex, which only a container runs, names
-    // its own.
+    // Its command line, how its input is spoken and the session it is given: Codex and agy, which only a container
+    // runs, name their own.
     fn boxed_cli(&self, plan: &TurnPlan, turn: &BoxedTurn<'_>, schema: &Value) -> Result<Boxed, String> {
         let a = &plan.agent;
         let seat = &self.seat_of(&a.key)?;
@@ -73,6 +81,9 @@ impl Engine {
             let (model, effort) = (Some(seat.model.clone()), Some(seat.effort));
             let live = Live::Codex { thread, images: Vec::new(), model, effort };
             return Ok((cli::codex::app_server_argv(seat, &[], style.as_deref(), cap), live, None));
+        }
+        if seat.cli == Cli::Agy && turn.login.is_some() {
+            return Ok((super::pump::agy_argv(plan, seat, &schema.to_string()), Live::Agy, None));
         }
         if seat.cli != Cli::Claude {
             return Err(format!("{} is given {}, which runs in no {}", a.key, seat.cli.as_str(), turn.place));

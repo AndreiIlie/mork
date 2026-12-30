@@ -160,6 +160,9 @@ fn failed_or_waits(
     session: &SessionSeen,
     ctx: Ctx<'_>,
 ) -> Settlement {
+    if let Some(expired) = &session.expired {
+        return super::expiry::ended(p, a, job, expired);
+    }
     // Run again, it would go on under the account that replaced its own.
     if crate::container_login::final_error(job, session) {
         return failed(p, a, words);
@@ -272,7 +275,7 @@ pub(super) fn note_session(a: &mut Agent, s: &SessionSeen, job: &Job) {
 fn wake_after(a: &mut Agent, woken: bool) {
     match (&a.owed, &a.status) {
         (Some(Owed::Wake), _) => a.wake_after = false,
-        (Some(Owed::Survey | Owed::Lesson | Owed::Retry { .. } | Owed::Correction { .. }), _) => a.wake_after = woken,
+        (Some(_), _) => a.wake_after = woken,
         (None, AgentStatus::Idle | AgentStatus::Error { .. }) if woken => {
             // As a request arriving now would (`Poster::wake`): the error is answered by it.
             a.status = AgentStatus::Idle;

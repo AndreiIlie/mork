@@ -119,7 +119,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
             a.owed = Some(retry(state, a, super::turns::cut_noted(&last), previous));
         }
         // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10).
-        AgentStatus::Error { .. } if a.owed.is_some() => {}
+        AgentStatus::Error { .. } if a.owed.is_some() => super::expiry::released(a),
         // As a message would: a fresh turn reads today's news once, the failed one's given back (fac-509).
         AgentStatus::Error { .. } => super::fresh::reread(a),
         // A stop still settling: its turn reruns with the cut note once it has (M1.9), never a closing turn.

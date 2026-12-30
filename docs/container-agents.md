@@ -3,7 +3,7 @@
 In a project with `[projects.<name>.container]`, each seat of a report card or look-back, of a full card and its review, or of a standalone branch or PR review, runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs it on a host you can throw away, in one of eight ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers.
+One script runs it on a host you can throw away, in one of nine ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers: Claude and Codex, or agy alone.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
 [The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
 
@@ -38,7 +38,8 @@ One script runs it on a host you can throw away, in one of eight ways: a report 
 The script checks these first, apart from the host loopback setting, the stand-ins' internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
 
-For real work the image and the host both need `claude` and `codex`, each where seats run it, with every Claude pool and Codex signed in on the host: Mork renews the logins there.
+For real work the image and the host both need `claude`, `codex` or `agy`, each where seats run it, with every Claude pool, Codex and agy signed in on the host: Mork renews the logins there.
+One of the three is enough.
 The script puts either stand-ins or the real programs it is given in the image and on the host's side, and with the real ones also the certificate they trust, so its base image needs none of them.
 
 ## The run with stand-ins
@@ -56,7 +57,8 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 |---|---|---|
 | `MORK_BIN` | `mork` | The build to try |
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
-| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis) |
+| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis), or the one with agy |
+| `DEMO_AGY` | unset | `1` chooses [the run with the real agy](#the-run-with-the-real-agy), whose folder `REAL_CLIS` names |
 | `DEMO_BUILDER` | unset | `1` chooses [the builder's run](#the-builders-run) |
 | `DEMO_PREVIEW` | unset | `1` chooses [the preview's run](#the-previews-run) |
 | `DEMO_REVIEW` | unset | `1` chooses [the branch review's run](#the-branch-reviews-run) |
@@ -216,7 +218,7 @@ Mork records those as no seat's, so a job of theirs has no `container` and its `
 
 Mork fixes its GitHub and Bitbucket addresses in the code, so that no setting can ever send a real token elsewhere.
 This run therefore uses three binaries built from a temporary patched copy of the source.
-The copy reads `DEMO_GITHUB_API`, `DEMO_GITHUB_GIT_DIR`, `DEMO_BITBUCKET_API` and `DEMO_BITBUCKET_GIT_DIR`, and the third build has `PROTOCOL = 7` in `crates/types/src/mini.rs` as the incompatible one.
+The copy reads `DEMO_GITHUB_API`, `DEMO_GITHUB_GIT_DIR`, `DEMO_BITBUCKET_API` and `DEMO_BITBUCKET_GIT_DIR`, and the third build has `PROTOCOL = 8` in `crates/types/src/mini.rs` as the incompatible one.
 [The hosted full cards' run](#the-hosted-full-cards-run) needs the first of them alone.
 
 ```sh
@@ -277,7 +279,7 @@ cp target/demo-pr-target/release/mork target/demo/mork-pr-other
 python3 - "$src/crates/types/src/mini.rs" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
-p.write_text(p.read_text().replace("pub const PROTOCOL: u32 = 6;", "pub const PROTOCOL: u32 = 7;", 1))
+p.write_text(p.read_text().replace("pub const PROTOCOL: u32 = 7;", "pub const PROTOCOL: u32 = 8;", 1))
 PY
 MORK_BUILD_COMMIT=f5b21f97ef7f4e43a080ba4deed5d9aad1af48e8 CARGO_TARGET_DIR="$PWD/target/demo-pr-target" \
   cargo build --release --manifest-path "$src/Cargo.toml" -p mork-app
@@ -300,7 +302,7 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 - Colleague thread replies, retry and selective restart: a new commit reads colleague replies on the host before round 2, a tracked-file mutation holds the verification run behind a red ask and `resume` runs in a new container, the foreman and `reviewer-1` restart in their same container IDs while `reviewer-2` stays stopped, `reviewer-1` runs its kept script and resolves thread #1, `reviewer-2` restarts and drops #2, and a clean round posts `No findings.` and stops all three containers again.
 - Compatible reload, `rereview` and external removal: reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs; `rereview` reopens an ended host PR review of a hosted full card in containers while the full card stays on the host, imports the open host finding, its proof script and its sibling fixture under `#1` so it can be re-raised and copied into the host builder's clone under `.git/mork/findings/existing/1/`, then resolves `#1` on a follow-up `rereview`; deleting `reviewer-1`'s stopped container with `docker rm -f` recreates it cleanly with a fresh session, its original task and finding #3 on the next commit without a red ask.
 - Plain manual `review`, `reword` and `answer`: an untagged non-base PR starts on `review`, a finding hitting `[internals] words` is returned once, refused on post and posted cleanly after `mork ctl reword`, and a second manual `review` restarts its stopped container, reads a colleague reply and answers it with `mork ctl answer`.
-- Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-7 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
+- Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-8 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
 - Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with nothing run on the host for container reviews: Git makes their candidates in containers of their own.
 
 ## The hosted full cards' run
@@ -374,7 +376,7 @@ The landings, the failed tools and the quota stances that the look-backs read ar
   Its foreman edits the project's memory and deletes lessons at once, in its turns, between them and after `report-ready`, and a script it left running is refused while its container stays live past manual `done` or automatic completion.
   Its researcher and its foreman's direct-message seat are refused both.
 - A look-back of the project on the host has its clone, its port and its inputs there, as before.
-- An auto Dream starts by the spare quota of the pools its own foreman can run on: agy's lowers the bar on the host alone, Claude's starts the one in containers, and the project with `copy` files neither starts nor holds the others back.
+- An auto Dream starts by the spare quota of the pools its own foreman can run on: agy's lowers the bar on the host and in containers, and starts the host's, Claude's starts the one in containers, and the project with `copy` files neither starts nor holds the others back.
 - After the daily clean-up no clone, inputs or container folder of a look-back is left.
 
 ## The self-build's run
@@ -444,6 +446,37 @@ It is as strict as a provider could be: a refresh token works once, and a renewa
 [real.py](container-agents-demo/real.py) signs the made-up accounts in and out, has renewals fail or take long, has access refused, reloads and stops Mork, and compares what the provider saw with what Mork saved.
 
 After a failure `provider.json` in the folder that stays holds all requests.
+
+## The run with the real agy
+
+```sh
+REAL_CLIS=$HOME/real-agy DEMO_AGY=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
+```
+
+It needs the host of the run above, taken offline, `openssl`, and a folder with the Linux program `agy` itself; it needs no second build.
+agy is the only CLI on the host and in the image, and the only priced pool is `agy gemini`.
+It takes about 15 minutes, most of them spent waiting: Mork starts no agy turn on less than 6 minutes of access and agy stops with 5 left, so each turn that its access cuts short takes a minute and a half, and the one that is cut twice takes over 7.
+
+[google.py](container-agents-demo/google.py) answers for Google as [provider.py](container-agents-demo/provider.py) does for the others, and forwards nothing.
+Its model has no memory: it does the first command that the conversation doesn't show as done.
+A command that ran twice would therefore show a conversation that was lost.
+The image names an API key in its environment and an API key's provider in agy's settings.
+
+[agy.py](container-agents-demo/agy.py) has one report card with a foreman and two researchers, and a second card for the end:
+
+- The engine chooses Gemini for all three, each turn runs on the recorded model and effort, and its usage is recorded under them, for a Gemini model and for a third-party one.
+  The conversation goes on through changes of the model, a message waits for the next turn, and the operator's style and Mork's skills reach agy.
+- The handed login has access and nothing to renew it with, and the container can't change it.
+- Access with 20 minutes left is renewed on the host, with the refresh token kept and with it replaced.
+  A refused renewal lets the turn start on what is left; with 3 minutes left the seat is held until `resume`.
+- Access ends during a turn, after either kind of renewal: one new turn goes on in the same conversation, isn't sent the request again, and doesn't repeat the finished command.
+- A reply that was there before a late command woke agy again counts, though the access had ended by then.
+- A turn that went on and was cut again with nothing done holds the seat, and `resume` finishes it.
+- Without the record of the refresh tokens' line, or after another sign-in without an email, the seat is held with its turn still owed; a message changes nothing and `resume` goes on.
+- After a sign-in under another email the seat is held and never gets that access; signed in under the first one again, a message is enough.
+- Without a login, with one whose tokens are at the top level, and without `agy` in the container, no task is sent and the ask says why.
+- No token is left in the containers between turns, none is in Mork's home outside its logins, no request had an API key, and every renewal came from the host.
+- `done`, and `close` during a turn, leave nothing in Docker.
 
 ## What has been shown, and where
 
@@ -762,6 +795,23 @@ Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on
   In a container that token is Mork's own, so Codex's account is proven by the provider there, and its user isn't.
   A login that the provider doesn't know under that account ends in an ask that says Codex didn't show its account.
 
+agy 1.6.6 behaves in these ways, tried at the stand-in alone:
+
+- **agy renews by itself once 5 minutes of its access are left, and without a refresh token it stops there.**
+  It says `oauth2: token expired and refresh token is not set` when it next asks its model, and keeps the conversation with all that was done.
+  Mork goes on in that conversation, in a new turn.
+- **agy reads its login once.**
+  A file put in its place during a turn changes nothing for that turn.
+- **`agy usage --json` renews an ended login and asks no model.**
+  It can end with an error after it has stored the new tokens, so Mork goes by the file.
+- **A failed result of a resumed conversation can repeat the reply of the turn before.**
+  Mork takes a reply beside that error only when the turn itself had just finished with one.
+- **agy waits for a command it left running, and asks its model once more when that ends**, after its reply too.
+- **A settings file in its home that names an API key's provider can't be undone from the command line.**
+  Mork writes an empty one before each turn.
+- **agy reads a user's plugins and skills only when Google turns that on for the account.**
+  Without it a container's agy works without the operator's output style and Mork's skills, as on the host.
+
 ## Before a real account
 
 **Any process in a container can take the turn's access token.**
@@ -817,6 +867,7 @@ WORKDIR /home/node
 ```
 
 The three programs are the Linux ones themselves, as [for the run with the real CLIs](#the-run-with-the-real-clis).
+Put `agy` beside them for its seats, or alone: an image with agy as its only CLI is enough.
 
 Check the image before you use it:
 
@@ -844,7 +895,7 @@ Never turn certificate checks off instead: whoever sits between then reads the a
 1. Stop the card: `mork ctl done <card>` removes its containers.
 2. End the account's sessions at its provider, in the account's own settings.
    Signing in again on the host isn't enough: it doesn't end what was copied.
-3. Sign in again with `mork login claude <pool>` or `mork login codex`.
+3. Sign in again with `mork login claude <pool>`, `mork login codex` or `mork login agy`.
 4. Look at the account's use at its provider since the turn began, and discard the image and the repository's clone if you can't tell what took the token.
 
 ## A live trial
@@ -1005,7 +1056,7 @@ mork init ~/pilot --name pilot --prefix pilot --test 'node --test' --image pilot
 ```
 
 `mork init` registers the project, writes its `[projects.pilot.container]` section with `pilot-agents:1`, sets `install = "npm ci"` and `domains = ["registry.npmjs.org"]`, and makes its board.
-It never pulls or checks Docker; container seats need rootless Docker, `agents.slice`, and `claude` or `codex` signed in on the host and present in the image.
+It never pulls or checks Docker; container seats need rootless Docker, `agents.slice`, and `claude`, `codex` or `agy` signed in on the host and present in the image.
 Then add `checks` and `forge = { kind = "local", backup = "backup" }` to its section in `mork.toml`, keeping the container section `init` wrote, with your user's name in the paths:
 
 ```toml
@@ -1118,6 +1169,8 @@ To remove the project, delete its section from `mork.toml` once no container is 
 
 - Whether a renewal ends the access from before at once, or lets it run out.
 - Whether the providers limit or refuse this use.
+- For agy, all of it: no container has run it with a live account.
+  How long Google's access lasts, whether the access from before survives a renewal, whether a real sign-in stores an email, what its real usage answer and its account's switches look like, and how a real quota stop reads there.
 
 ## What no run shows
 

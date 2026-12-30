@@ -45,6 +45,7 @@ pub enum Driver {
     Claude { session: String, done: bool },
     Codex(Box<Codex>),
     Vibe(Box<vibe::Vibe>),
+    Agy,
 }
 
 /// Opens the thread and turn before sending the messages waiting for it.
@@ -108,6 +109,8 @@ impl Driver {
                 let lines = codex.start();
                 (Self::Codex(Box::new(codex)), lines)
             }
+            // The job's input is its one line already.
+            Live::Agy => (Self::Agy, vec![prompt.trim_end().to_owned()]),
             Live::Vibe { session, new_session, cwd, images, model, effort, web, style } => {
                 let params = vibe::StartParams {
                     session: session.as_deref(),
@@ -138,13 +141,14 @@ impl Driver {
             }
             Self::Codex(c) => c.output(&ev),
             Self::Vibe(v) => v.output(&ev),
+            Self::Agy => Vec::new(),
         }
     }
 
     /// A message delivered: Claude's input line, or queued for Codex when its turn can take it.
     pub fn deliver(&mut self, d: Delivery) -> Vec<String> {
         match self {
-            Self::Claude { done: true, .. } => Vec::new(),
+            Self::Claude { done: true, .. } | Self::Agy => Vec::new(),
             Self::Claude { session, .. } => {
                 // Staged for the model's next call, as a person's words: no turn of its own (fac-389).
                 let line = json!({"type": "user", "uuid": d.uuid, "session_id": session, "parent_tool_use_id": null,
@@ -187,7 +191,7 @@ impl Driver {
     /// Whether a queued steer can begin writing to the turn now.
     pub fn can_steer(&self) -> bool {
         match self {
-            Self::Claude { .. } => false,
+            Self::Claude { .. } | Self::Agy => false,
             Self::Codex(c) => c.thread.is_some() && c.turn.is_some() && !c.done && !c.retrying,
             Self::Vibe(v) => v.can_steer(),
         }
@@ -199,7 +203,7 @@ impl Driver {
             return None;
         }
         match self {
-            Self::Claude { .. } => None,
+            Self::Claude { .. } | Self::Agy => None,
             Self::Codex(c) => c.steer(),
             Self::Vibe(v) => v.steer(),
         }
@@ -209,7 +213,7 @@ impl Driver {
     pub fn interrupt(&mut self) -> Option<String> {
         match self {
             Self::Vibe(v) => v.interrupt(),
-            Self::Claude { .. } | Self::Codex(_) => None,
+            Self::Claude { .. } | Self::Codex(_) | Self::Agy => None,
         }
     }
 
@@ -219,7 +223,13 @@ impl Driver {
             Self::Claude { done, .. } => *done,
             Self::Codex(c) => c.done,
             Self::Vibe(v) => v.done(),
+            Self::Agy => false,
         }
+    }
+
+    /// Whether its input ends as soon as its opening lines are written.
+    pub fn ends_at_once(&self) -> bool {
+        matches!(self, Self::Agy)
     }
 }
 

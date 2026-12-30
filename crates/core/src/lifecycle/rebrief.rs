@@ -78,7 +78,7 @@ fn drop_old_work(p: &mut Poster<'_>, key: &mork_types::AgentKey, asked: u64) {
     let Some(mut a) = p.agent(key).filter(|a| a.retiring.is_none()) else { return };
     let retry_seen = match &a.owed {
         Some(Owed::Retry { seen, .. }) => Some(*seen),
-        Some(Owed::Correction { of, .. }) => p.state.jobs.get(of).map(|j| j.seen),
+        Some(Owed::Correction { of, .. } | Owed::Continue { of, .. }) => p.state.jobs.get(of).map(|j| j.seen),
         _ if matches!(a.status, AgentStatus::Stopped | AgentStatus::Error { .. } | AgentStatus::Cut) => {
             crate::agents::seats::last_job(p.state, key).map(|j| j.seen)
         }

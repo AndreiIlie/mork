@@ -26,6 +26,8 @@ pub struct SessionSeen {
     pub policy_refused: bool,
     /// agy's first terminal `result` matched the exact requested-entity 404 error.
     pub entity_not_found: bool,
+    /// Its access ended as the time it was handed for did (fac-1046).
+    pub expired: Option<super::expiry::Expired>,
     /// That limit's reset, in epoch seconds, when the stream gave one.
     pub limit_reset: Option<i64>,
     pub rejected_pool: Option<String>,
@@ -213,6 +215,12 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
         Owed::Retry { prompt, retries, entity_not_found_retried, .. } => {
             (Vec::new(), carried(state, key, prompt, request), retries.clone(), *entity_not_found_retried)
         }
+        Owed::Continue { of, .. } => (
+            Vec::new(),
+            None,
+            Some(of.clone()),
+            super::expiry::of(state, a).is_some_and(|j| j.entity_not_found_retried),
+        ),
         Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (Vec::new(), None, None, false),
     };
     // A session resumes only once it has started (1.4.6.4).
@@ -258,6 +266,10 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
         Owed::Retry { prompt, resume, corrects, .. } => {
             let asked = Retry(request.map(|r| &r.id));
             (rerun(state, a, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
+        }
+        Owed::Continue { of, corrects, .. } => {
+            let go_on = rerun(state, a, (Retry(Some(of)), true, codex_exec), super::expiry::GO_ON);
+            (go_on, true, corrects.clone())
         }
         Owed::Correction { of, reason, .. } if a.retiring.is_some() => {
             let with_mork = ctx.config.mork.project.is_some();
@@ -355,6 +367,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     job.checkout_writer = super::checkout::writes(state, agent);
     job.outcomes = super::reply::outcomes(state, agent);
     job.seen = news_reached(state, agent, &a);
+    job.after_expiry = super::expiry::goes_on(agent).is_some();
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
     let mut p = crate::post::Poster::for_ctx(state, ctx);
@@ -388,7 +401,7 @@ fn asked_head(state: &State, owed: &Agent, a: &Agent) -> Option<mork_types::Sha>
     match owed.owed.as_ref()? {
         Owed::Wake => review_head(state, a),
         Owed::Retry { head, .. } => head.clone(),
-        Owed::Correction { of, .. } => state.jobs.get(of).and_then(|j| j.head.clone()),
+        Owed::Correction { of, .. } | Owed::Continue { of, .. } => state.jobs.get(of).and_then(|j| j.head.clone()),
         Owed::Survey | Owed::Lesson => None,
     }
 }
@@ -399,7 +412,7 @@ fn news_reached(state: &State, owed: &Agent, a: &Agent) -> Option<u64> {
     match owed.owed.as_ref()? {
         Owed::Wake => Some(a.seen),
         Owed::Retry { seen, .. } => *seen,
-        Owed::Correction { of, .. } => state.jobs.get(of).and_then(|j| j.seen),
+        Owed::Correction { of, .. } | Owed::Continue { of, .. } => state.jobs.get(of).and_then(|j| j.seen),
         Owed::Survey | Owed::Lesson => None,
     }
 }

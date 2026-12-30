@@ -15,9 +15,10 @@ use crate::clock;
 /// Whether the login file has the result.
 pub type Kept<'a> = &'a (dyn Fn() -> bool + Sync);
 
-/// The longest a renewal by Claude and by Codex takes.
+/// The longest a renewal by Claude, by Codex and by agy takes.
 pub const CLAUDE_CUT: Duration = Duration::from_secs(45);
 pub const CODEX_CUT: Duration = Duration::from_secs(60);
+pub const AGY_CUT: Duration = Duration::from_secs(45);
 
 // Claude gives up a renewal under way seconds after its input closes. Its own wait for the provider is about 30 s.
 const CLAUDE_WAITS: Duration = Duration::from_secs(40);
@@ -54,6 +55,11 @@ pub fn codex(run: &Run, greeting: &[&str], kept: Kept<'_>) -> io::Result<()> {
         }
         Ok(())
     })
+}
+
+/// Has agy renew the login in its home, whose access has ended, by asking for its usage.
+pub fn agy(run: &Run) -> io::Result<()> {
+    run.read(&[], AGY_CUT, &Cancel::default()).map(drop)
 }
 
 fn say(stdin: &mut Option<ChildStdin>, line: &str) {

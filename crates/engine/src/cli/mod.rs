@@ -46,6 +46,12 @@ pub struct StreamState {
     pub policy_refused: bool,
     /// agy's first terminal `result` matched the exact requested-entity 404 error.
     pub entity_not_found: bool,
+    /// agy said that its access had ended, before the turn had a reply (fac-1046).
+    pub expired: bool,
+    /// agy's turn completed an answer or a tool call.
+    pub progressed: bool,
+    /// The last that agy's model did was to finish.
+    pub finished: bool,
     /// The steps, in words, once each (1.4.8, Claude 8; Codex 4).
     pub steps: Vec<Step>,
     /// What the seat says it is doing until its next step (Codex's commentary).

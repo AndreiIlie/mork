@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 
 NAMES = ["anthropic.com", "claude.com", "claude.ai", "openai.com", "chatgpt.com"]
 CLAIMS = "https://api.openai.com/auth"
@@ -34,13 +35,13 @@ def openssl(*words):
     subprocess.run(["openssl", *words], check=True, capture_output=True)
 
 
-def certificates(folder):
-    """Makes an authority for this run in `folder`, and a certificate of its for the providers' names."""
+def certificates(folder, hosts=NAMES):
+    """Makes an authority for this run in `folder`, and a certificate of its for the names of the providers' hosts."""
     os.makedirs(f"{folder}/trust")
     ca, own = f"{folder}/trust/ca.pem", f"{folder}/own"
     openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=container demo",
             "-addext", "keyUsage=critical,keyCertSign", "-keyout", f"{folder}/ca.key", "-out", ca)
-    names = ",".join(f"DNS:{n},DNS:*.{n}" for n in NAMES)
+    names = ",".join(f"DNS:{n},DNS:*.{n}" for n in hosts)
     openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=provider", "-keyout", f"{own}.key",
             "-out", f"{own}.csr")
     with open(f"{own}.ext", "w") as f:
@@ -161,6 +162,8 @@ def words_of(content):
 
 
 class Provider:
+    hosts = NAMES
+
     def __init__(self, folder, inside=0):
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(f"{folder}/own.pem", f"{folder}/own.key")
@@ -230,7 +233,7 @@ class Provider:
                 if not asked:
                     return
                 host = asked[1].rsplit(":", 1)[0]
-                if asked[0] != "CONNECT" or not any(host == n or host.endswith(f".{n}") for n in NAMES):
+                if asked[0] != "CONNECT" or not any(host == n or host.endswith(f".{n}") for n in self.hosts):
                     self.note("elsewhere", side=side, host=host)
                     c.sendall(b"HTTP/1.1 502 No\r\ncontent-length: 0\r\n\r\n")
                     return
@@ -248,9 +251,9 @@ class Provider:
             return False
         path = asked[1].split("?")[0]
         token = fields.get("authorization", "").removeprefix("Bearer ")
-        # Whatever it asks for: Claude sends an API key in a field of its own, Codex as it sends its access.
-        for how in [h for h, v in (("x-api-key", "x-api-key" in fields), ("bearer", token and token not in self.access))
-                    if v]:
+        # Whatever it asks for: Claude and agy send an API key in a field of its own, Codex as it sends its access.
+        for how in [h for h, v in (("x-api-key", "x-api-key" in fields), ("x-goog-api-key", "x-goog-api-key" in fields),
+                                   ("bearer", token and token not in self.access)) if v]:
             self.note("key", side=side, host=host, path=path, how=how)
         if fields.get("upgrade", "").lower() == "websocket":
             return self.websocket(s, f, side, token, fields)
@@ -282,7 +285,7 @@ class Provider:
         try:
             return json.loads(body) if body else {}
         except ValueError:
-            return {}
+            return dict(urllib.parse.parse_qsl(body.decode("latin1")))
 
     def answer(self, side, host, path, token, body):
         told = lambda code, value: (code, "application/json", json.dumps(value).encode())

@@ -381,7 +381,7 @@ pub fn init(home: &Home, rest: &[String]) -> i32 {
 fn init_usage() -> i32 {
     eprintln!("mork init [<repo>] --image <image> [--name <project>] [--prefix <letters>] [--test <command>]");
     eprintln!("New registrations require --image (never pulled or checked against Docker); reruns omit or ignore it.");
-    eprintln!("Container seats run only Claude or Codex today, signed in on the host and present in the image.");
+    eprintln!("Container seats run Claude, Codex or agy, signed in on the host and present in the image.");
     2
 }
 

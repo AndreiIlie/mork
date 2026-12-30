@@ -706,8 +706,9 @@ def alone():
               c["agent"].startswith(f"{SOLO}/") for c in entities("container")), len(mine))
     for seat in PLACES:
         some, refused = offers(seat)
-        check(f"{seat} is offered Claude and Codex, its wall on the host being `none`, and a pick of another says why",
-              some == {"claude", "codex"} and all("works in a container" in why for why in refused.values()), refused)
+        check(f"{seat} is offered the models of Claude, Codex and agy, its wall on the host being `none`, and a pick of "
+              "another says why", some == {"claude", "codex", "agy"}
+              and all("works in a container" in why for why in refused.values()), refused)
     for seat in (SOLO_FOREMAN, SOLO_RESEARCHER):
         offers(seat)
 

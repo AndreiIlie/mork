@@ -178,6 +178,8 @@ pub enum Live {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<crate::config::Effort>,
     },
+    /// agy in a container, whose input is the prompt's one line and then ends: it takes no message while it works.
+    Agy,
     /// Vibe's app-server: `session` resumed, else a new session under `new_session`.
     Vibe {
         session: Option<String>,

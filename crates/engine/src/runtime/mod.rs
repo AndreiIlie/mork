@@ -6,6 +6,7 @@ mod act_forge;
 mod act_found;
 mod act_run;
 mod actions;
+mod agy_renewal;
 mod attachments;
 mod bundles;
 mod burn;

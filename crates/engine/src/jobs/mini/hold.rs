@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use mork_types::config::Cli;
 
-use super::login::{Expected, STARTS, Unproved, clean, codex_home};
+use super::login::{Expected, STARTS, Unproved, agy_home, clean, codex_home};
 use super::record::{Ended, Recorder, STEP, TurnDir};
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::procs::libc_sig;
@@ -62,13 +62,13 @@ struct Start<'a> {
     // The account Claude must show before it is given anything.
     login: Option<Expected>,
     codex_home: Option<PathBuf>,
-    // Mork's own work: it signs in to nothing, and is asked to end with all it started.
-    work: bool,
+    // None for Mork's own work: it signs in to nothing, and is asked to end with all it started.
+    cli: Option<Cli>,
 }
 
 fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<Ended> {
     if argv[0] == BINARY {
-        return Ok(ran(dir, &Start { argv, named, login: None, codex_home: None, work: true })?.0);
+        return Ok(ran(dir, &Start { argv, named, login: None, codex_home: None, cli: None })?.0);
     }
     // From here on the clone's files are its seat's: no install of Mork's puts them back any more.
     if let Err(e) = std::fs::remove_file(crate::jobs::container_work::UNUSED)
@@ -79,11 +79,14 @@ fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Resu
     if let Err(e) = super::findings::put_in(job) {
         return Ok(refused(format!("the findings of its card's review couldn't be put in its clone: {e}")));
     }
-    if argv[0] != Cli::Codex.as_str() {
-        return claude(dir, job, named, argv);
-    }
-    match super::skills::linked().and_then(|()| codex_home(job)) {
-        Ok(home) => Ok(ran(dir, &Start { argv, named, login: None, codex_home: Some(home), work: false })?.0),
+    let cli = Cli::parse(&argv[0]).unwrap_or(Cli::Claude);
+    let ready = match cli {
+        Cli::Codex => super::skills::linked().and_then(|()| codex_home(job)).map(Some),
+        Cli::Agy => super::skills::linked().and_then(|()| agy_home(job)).map(|()| None),
+        Cli::Claude | Cli::Vibe => return claude(dir, job, named, argv),
+    };
+    match ready {
+        Ok(codex_home) => Ok(ran(dir, &Start { argv, named, login: None, codex_home, cli: Some(cli) })?.0),
         Err(why) => Ok(refused(why)),
     }
 }
@@ -97,7 +100,7 @@ fn claude(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<
             Ok(login) => login,
             Err(why) => return Ok(refused(why)),
         };
-        let start = Start { argv, named, login: Some(login), codex_home: None, work: false };
+        let start = Start { argv, named, login: Some(login), codex_home: None, cli: Some(Cli::Claude) };
         let (ended, unproved) = ran(dir, &start)?;
         let (Some(why), Some(login)) = (unproved, &start.login) else { return Ok(ended) };
         let untouched = (ended.out, ended.err) == (0, 0) && ended.error.is_none() && !dir.end().exists();
@@ -141,11 +144,10 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
     let argv = start.argv;
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    if start.work {
+    match start.cli {
         // The image may point Git at another repository or configuration than the clone's.
-        crate::jobs::launch::without_git_env(&mut cmd);
-    } else {
-        clean(&mut cmd, if start.codex_home.is_some() { Cli::Codex } else { Cli::Claude }, start.named);
+        None => crate::jobs::launch::without_git_env(&mut cmd),
+        Some(cli) => clean(&mut cmd, cli, start.named),
     }
     if let Some(home) = &start.codex_home {
         cmd.env("CODEX_HOME", home);
@@ -184,7 +186,7 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
             }
             None
         });
-        let status = watched(dir, &mut child, &broken, start.work);
+        let status = watched(dir, &mut child, &broken, start.cli.is_none());
         exited.store(true, Ordering::SeqCst);
         let join = |t: std::thread::ScopedJoinHandle<'_, io::Result<u64>>| {
             t.join().unwrap_or_else(|_| Err(io::Error::other("its recorder ended")))

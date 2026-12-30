@@ -38,7 +38,7 @@ pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
 
 /// Whether a CLI of a container's image can be signed in there by this host's Mork.
 pub(crate) fn runs(cli: Cli) -> bool {
-    matches!(cli, Cli::Claude | Cli::Codex)
+    !matches!(cli, Cli::Vibe)
 }
 
 /// Whether the place the seat's turns run in takes the CLI, in a decision that may be starting its card.

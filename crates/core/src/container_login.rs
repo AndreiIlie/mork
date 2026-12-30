@@ -23,7 +23,12 @@ pub(crate) fn held(state: &State, key: &AgentKey, reason: &str, ctx: Ctx<'_>) ->
     if a.retiring.is_some() {
         crate::agents::closing::settled(&mut p, a, &Settlement::Failed { words: reason.to_owned() });
     } else {
-        let text = format!("{key}'s turn wasn't started: {reason}. `resume --agent {key}` tries again.");
+        let text = if crate::agents::expiry::goes_on(&a).is_some() {
+            let then = crate::agents::expiry::resume_words(&a);
+            format!("{key}'s turn stopped when its access ended, and it wasn't gone on with: {reason}. {then}")
+        } else {
+            format!("{key}'s turn wasn't started: {reason}. `resume --agent {key}` tries again.")
+        };
         crate::container::held(&mut p, a, reason, text);
     }
     p.finish(&mut d);
@@ -36,8 +41,14 @@ pub(crate) fn final_error(job: &Job, session: &SessionSeen) -> bool {
     job.login_replaced && (session.refused() || matches!(job.spec.live, Some(Live::Codex { .. })))
 }
 
-/// Marks the running turns, whose readings and refusals are no longer their pool's, and tells each card once.
-pub(crate) fn replaced(state: &State, cli: Cli, account: Option<&str>, jobs: &[JobId], ctx: Ctx<'_>) -> Decision {
+/// Marks the running turns, whose readings and refusals may no longer be their pool's, and tells each card once.
+/// `confirmed` when the pool is known to be another account's.
+pub(crate) fn replaced(
+    state: &State,
+    (cli, account, confirmed): (Cli, Option<&str>, bool),
+    jobs: &[JobId],
+    ctx: Ctx<'_>,
+) -> Decision {
     let mut d = Decision::default();
     let mut p = Poster::for_ctx(state, ctx);
     let mut cards: BTreeMap<String, Vec<&str>> = BTreeMap::new();
@@ -49,14 +60,22 @@ pub(crate) fn replaced(state: &State, cli: Cli, account: Option<&str>, jobs: &[J
         let card = state.agents.get(&job.owner).and_then(|a| card_of(state, &a.place));
         cards.entry(card.map(|c| c.to_string()).unwrap_or_default()).or_default().push(job.owner.as_str());
     }
-    let login =
-        account.map_or_else(|| "Codex".to_owned(), |name| format!("Claude pool `{}`", ctx.config.pool_label(name)));
+    let named = |name: &str| format!("Claude pool `{}`", ctx.config.pool_label(name));
+    let login = account.map_or_else(|| crate::agents::models::cli_name(cli).to_owned(), named);
+    let (what, next) = if confirmed {
+        (format!("{login} was signed in to another account"), "the new account")
+    } else {
+        (format!("The login of {login} changed, and Mork can't tell whether to another account,"), "the login of then")
+    };
     for (card, seats) in cards.iter().filter(|(card, _)| !card.is_empty()) {
-        p.journal("login.replaced", Some(card), json!({"cli": cli.as_str(), "account": account, "agents": seats}));
+        p.journal(
+            "login.replaced",
+            Some(card),
+            json!({"cli": cli.as_str(), "account": account, "agents": seats, "confirmed": confirmed}),
+        );
         let text = format!(
-            "{login} was signed in to another account during a turn of {}. A running turn \
-             finishes on the account it started with, its later usage readings are left out, and the next turn uses the \
-             new account.",
+            "{what} during a turn of {}. A running turn finishes on the account it started with, \
+             its later usage readings are left out, and the next turn uses {next}.",
             seats.join(" and ")
         );
         p.post(card, Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);

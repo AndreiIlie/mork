@@ -4,7 +4,8 @@
 # DEMO_BUILDER=1 a full card to its landing, with DEMO_PREVIEW=1 one with a preview, with DEMO_REVIEW=1 a branch's
 # reviews, with DEMO_PR=1 pull request reviews and the upgrade exception against a simulated GitHub forge, with DEMO_HOSTED=1 full cards through their PRs on
 # a simulated Bitbucket and GitHub, with DEMO_LOOKBACK=1 the look-backs or, with DEMO_SELF_BUILD=1, Mork's builds of
-# itself; on a host taken offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider.
+# itself; on a host taken offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider: Claude
+# and Codex or, with DEMO_AGY=1, agy alone.
 # See docs/container-agents.md.
 set -euo pipefail
 
@@ -17,10 +18,12 @@ DEMO_PR="${DEMO_PR:-}"
 DEMO_HOSTED="${DEMO_HOSTED:-}"
 DEMO_LOOKBACK="${DEMO_LOOKBACK:-}"
 DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
+DEMO_AGY="${DEMO_AGY:-}"
 BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
 # Builder, preview, review, PR, hosted and self-build runs seed ignored node_modules/kept; only report, preview and PR runs reload to OTHER_MORK_BIN.
 clones="$DEMO_BUILDER$DEMO_PREVIEW$DEMO_REVIEW$DEMO_PR$DEMO_HOSTED$DEMO_SELF_BUILD"
-chosen="$clones$DEMO_LOOKBACK"
+standins="$clones$DEMO_LOOKBACK"
+chosen="$standins$DEMO_AGY"
 # Every container card now gets a clone in its container, so all runs need an image with Git.
 BASE_IMAGE="${BASE_IMAGE:-node:24-trixie}"
 # The commits that the scenario's repository gives the other builds: the same in every run.
@@ -38,10 +41,20 @@ missing() {
 }
 
 modes=0
-for m in "$DEMO_BUILDER" "$DEMO_PREVIEW" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_HOSTED" "$DEMO_LOOKBACK" "$DEMO_SELF_BUILD"; do [ -z "$m" ] || modes=$((modes + 1)); done
+for m in "$DEMO_BUILDER" "$DEMO_PREVIEW" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_HOSTED" "$DEMO_LOOKBACK" "$DEMO_SELF_BUILD" "$DEMO_AGY"; do [ -z "$m" ] || modes=$((modes + 1)); done
 [ "$modes" -le 1 ] || missing "one run is made at a time" \
-    "set at most one of DEMO_BUILDER, DEMO_PREVIEW, DEMO_REVIEW, DEMO_PR, DEMO_HOSTED, DEMO_LOOKBACK and DEMO_SELF_BUILD"
-[ -z "$REAL_CLIS" ] || [ -z "$chosen" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
+    "set at most one of DEMO_BUILDER, DEMO_PREVIEW, DEMO_REVIEW, DEMO_PR, DEMO_HOSTED, DEMO_LOOKBACK, DEMO_SELF_BUILD and DEMO_AGY"
+[ -z "$REAL_CLIS" ] || [ -z "$standins" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
+[ -z "$DEMO_AGY" ] || [ -n "$REAL_CLIS" ] || missing "this run has the real agy only" "set REAL_CLIS to a folder with it"
+clis=(claude codex)
+providers=(api.anthropic.com platform.claude.com chatgpt.com auth.openai.com)
+stand_in=provider.py
+if [ -n "$DEMO_AGY" ]; then
+    clis=(agy)
+    providers=(oauth2.googleapis.com www.googleapis.com cloudcode-pa.googleapis.com daily-cloudcode-pa.googleapis.com
+        antigravity.google)
+    stand_in=google.py
+fi
 if [ -n "$DEMO_SELF_BUILD" ]; then
     [ -n "$BASE_IMAGE_GIVEN" ] || missing "no image to build Mork in" \
         "set BASE_IMAGE to one with Mork's toolchain, made as docs/container-agents.md says"
@@ -56,10 +69,10 @@ done
 MORK_BIN="$(command -v "$MORK_BIN")"
 if [ -n "$REAL_CLIS" ]; then
     command -v openssl >/dev/null 2>&1 || missing "openssl not found" "install it: it makes this run's certificates"
-    for cli in claude codex; do
+    for cli in "${clis[@]}"; do
         # A link would lead Mork's walls to a folder that they don't show.
         { [ -x "$REAL_CLIS/$cli" ] && [ ! -L "$REAL_CLIS/$cli" ]; } \
-            || missing "REAL_CLIS has no program $cli" "copy both CLIs' Linux programs there, not links to them"
+            || missing "REAL_CLIS has no program $cli" "copy the Linux programs of ${clis[*]} there, not links to them"
     done
     REAL_CLIS="$(realpath "$REAL_CLIS")"
     export REAL_CLIS
@@ -183,7 +196,6 @@ for host in sys.argv[1:]:
         print(host)
     except OSError:
         pass'
-providers=(api.anthropic.com platform.claude.com chatgpt.com auth.openai.com)
 offline() {
     local reached
     reached="$(python3 -Ic "$reaches_python" "${providers[@]}")"
@@ -197,6 +209,8 @@ offline() {
 # Every container card needs /work/demo owned by its user; builder and review runs also seed an ignored dependency.
 folder="mkdir -p /work/demo && chown -R node /work && command -v node"
 [ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
+# Settings of an image's own that would have agy use an API key's provider.
+[ -z "$DEMO_AGY" ] || folder="at=/home/node/.gemini/antigravity-cli && mkdir -p \$at && echo '{\"modelProvider\": \"gemini\"}' >\$at/settings.json && chown -R node /home/node/.gemini && $folder"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
 if [ -n "$DEMO_BUILDER$DEMO_PR$DEMO_HOSTED$DEMO_LOOKBACK" ]; then
@@ -207,10 +221,12 @@ fi
 # Settings of an image's own, which must not reach its CLIs.
 own=(--change 'USER node' --change 'WORKDIR /home/node' --change 'ENV OPENAI_API_KEY=image-key CODEX_HOME=/nowhere')
 if [ -n "$REAL_CLIS" ]; then
-    python3 -I "$here/container-agents-demo/provider.py" "$scratch/provider"
+    python3 -I "$here/container-agents-demo/$stand_in" "$scratch/provider"
     DEMO_PROVIDER_PORT="$(python3 -Ic 'import socket; print(socket.create_server(("127.0.0.1", 0)).getsockname()[1])')"
     export DEMO_PROVIDER_PORT
-    for file in "$REAL_CLIS"/*; do
+    programs=("$REAL_CLIS"/*)
+    [ -z "$DEMO_AGY" ] || programs=("$REAL_CLIS/agy")
+    for file in "${programs[@]}"; do
         docker cp -L "$file" "$draft:/usr/local/bin/" >/dev/null
     done
     # In place of the providers' real authorities, in the image's own bundle, which Codex reads as in a live image.
@@ -222,6 +238,10 @@ if [ -n "$REAL_CLIS" ]; then
         --change "ENV HTTPS_PROXY=http://127.0.0.1:$DEMO_PROVIDER_PORT"
         --change "ENV NODE_EXTRA_CA_CERTS=$authority")
     scenario=real.py
+    if [ -n "$DEMO_AGY" ]; then
+        own+=(--change 'ENV GEMINI_API_KEY=image-key GOOGLE_API_KEY=image-key GOOGLE_GENAI_USE_VERTEXAI=true')
+        scenario=agy.py
+    fi
 else
     for file in bin/claude bin/codex lib/steps.js; do
         docker cp "$here/container-agents-demo/${file#*/}" "$draft:/usr/local/$file" >/dev/null
@@ -250,7 +270,7 @@ echo "Kernel $(uname -r), $(. /etc/os-release && echo "$PRETTY_NAME")"
 echo "Image $image from $BASE_IMAGE"
 if [ -n "$REAL_CLIS" ]; then
     offline
-    for cli in claude codex; do
+    for cli in "${clis[@]}"; do
         echo "$cli in the image: $(docker run --rm --network none "$image" "$cli" --version)"
     done
 fi

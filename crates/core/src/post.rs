@@ -298,7 +298,7 @@ impl<'a> Poster<'a> {
             _ if matches!(a.status, AgentStatus::Cut) => a.wake_after = true,
             None => a.owed = Some(Owed::Wake),
             Some(Owed::Wake | Owed::Survey | Owed::Lesson) => {}
-            Some(Owed::Retry { .. } | Owed::Correction { .. }) => a.wake_after = true,
+            Some(Owed::Retry { .. } | Owed::Continue { .. } | Owed::Correction { .. }) => a.wake_after = true,
         }
         let owed = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
         a.report_round = report.filter(|n| owed && (!pending || a.report_round == Some(*n)));

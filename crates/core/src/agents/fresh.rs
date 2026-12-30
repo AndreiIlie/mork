@@ -148,7 +148,7 @@ pub(crate) fn replace(state: &State, a: &mut Agent, f: Fresh) {
     a.context = None;
     a.last_turn_ms = None;
     a.ran = Default::default();
-    if matches!(a.owed, Some(Owed::Retry { .. } | Owed::Correction { .. })) {
+    if matches!(a.owed, Some(Owed::Retry { .. } | Owed::Continue { .. } | Owed::Correction { .. })) {
         reread(a);
     }
     a.fresh = Some(Fresh { pending: false, ..f });

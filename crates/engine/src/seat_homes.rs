@@ -10,7 +10,8 @@ use serde_json::Value;
 use crate::jobs::wall::WallPlaces;
 use crate::{agy_login, login_files, paths::Home, vibe_login};
 
-const STYLE_PLUGIN: &str = ".gemini/config/plugins/operator-style";
+/// The plugin of a home that gives agy the operator's output style.
+pub const STYLE_PLUGIN: &str = ".gemini/config/plugins/operator-style";
 
 pub(crate) fn mkdir(root: &Path, rel: &Path) -> io::Result<()> {
     let mut path = PathBuf::new();
@@ -161,14 +162,19 @@ pub(crate) fn prepare(
 // agy enables a plugin folder by its manifest alone, so removing both files leaves no plugin.
 fn style_plugin(dir: &Path, style: Option<&str>) -> io::Result<()> {
     let plugin = Path::new(STYLE_PLUGIN);
-    let (manifest, rule) = (plugin.join("plugin.json"), plugin.join("rules/AGENTS.md"));
     let Some(text) = style else {
-        mork_sys::remove_beneath(dir, &rule)?;
-        return mork_sys::remove_beneath(dir, &manifest);
+        return style_files("")
+            .iter()
+            .rev()
+            .try_for_each(|(name, _)| mork_sys::remove_beneath(dir, &plugin.join(name)));
     };
     mkdir(dir, &plugin.join("rules"))?;
-    mork_sys::write_beneath(dir, &manifest, br#"{"name":"operator-style"}"#)?;
-    mork_sys::write_beneath(dir, &rule, text.as_bytes())
+    style_files(text).iter().try_for_each(|(name, bytes)| mork_sys::write_beneath(dir, &plugin.join(name), bytes))
+}
+
+/// The files of that plugin, by their paths in it.
+pub fn style_files(text: &str) -> [(&'static str, &[u8]); 2] {
+    [("plugin.json", br#"{"name":"operator-style"}"#), ("rules/AGENTS.md", text.as_bytes())]
 }
 
 fn account_json(dir: &Path, rel: &Path) -> io::Result<Value> {

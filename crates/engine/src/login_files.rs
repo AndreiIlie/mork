@@ -19,6 +19,8 @@ pub(crate) const CODEX_WRITERS: [&str; 2] = ["codex/auth.lock", "codex/auth.json
 /// Codex's login in the folder that a container's turn is handed.
 pub const CODEX_HANDED: &str = "auth.json";
 pub const AGY: &str = "agy/antigravity-oauth-token";
+/// agy's login in the folder that a container's turn is handed.
+pub const AGY_HANDED: &str = "antigravity-oauth-token";
 pub const VIBE: &str = "vibe/oidc_tokens.json";
 
 /// A token copy's inode, size and modification time.

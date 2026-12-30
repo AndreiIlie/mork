@@ -344,7 +344,7 @@ impl Registration {
                 .into(),
         );
         lines.push(
-            "Container seats run only Claude or Codex today: sign in on the host and include that CLI in the image; \
+            "Container seats run Claude, Codex or agy: sign in on the host and include that CLI in the image; \
              registering an image checks neither."
                 .into(),
         );

@@ -387,7 +387,9 @@ impl Engine {
             let stderr = std::fs::read_to_string(dir.err()).unwrap_or_default();
             cli::agy::settle(&job.spec.argv, &mut stream, &stderr);
         }
+        let expired = self.expired(job, dir, &stream);
         let session = SessionSeen {
+            expired,
             started: stream.session_started,
             thread: stream.thread.clone(),
             limit_reached: stream.limit_rejected.is_some(),

@@ -66,6 +66,12 @@ pub(crate) fn give_back(state: &State, a: &mut Agent, of: &JobId) -> bool {
 }
 
 pub(crate) fn owed_correction(a: &Agent) -> Option<JobId> {
-    let Some(Owed::Correction { of, .. } | Owed::Retry { corrects: Some(of), .. }) = &a.owed else { return None };
-    Some(of.clone())
+    match &a.owed {
+        Some(
+            Owed::Correction { of, .. }
+            | Owed::Retry { corrects: Some(of), .. }
+            | Owed::Continue { corrects: Some(of), .. },
+        ) => Some(of.clone()),
+        _ => None,
+    }
 }

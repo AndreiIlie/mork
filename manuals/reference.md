@@ -256,7 +256,7 @@ Fork PRs stay excluded.
 No seat of a container card runs on the host instead, and nothing of a container card does but Git and forge calls, even if the section is removed while the card lives.
 In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
 A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
-Its seats run Claude or Codex, by the engine's choice or a `pick`: `pick` of an agy or Vibe model is refused.
+Its seats run Claude, Codex or agy, by the engine's choice or a `pick`: `pick` of a Vibe model is refused.
 
 **What it needs.**
 Mork checks these before each use and changes none of them:
@@ -274,7 +274,8 @@ Mork checks these before each use and changes none of them:
   Older compatible images still work, but combining that warning with stdout can make JSON output invalid.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
-The image also needs `claude` and `codex` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
+The image also needs `claude`, `codex` or `agy` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
+The engine gives seats any of the three whose pool has a price and is open, so an image needs each CLI that you price a pool for.
 That user can't be root, since Claude refuses to run there without permission prompts as root.
 To reach a real provider it needs a working bundle of system certificates, which Codex trusts and Debian's slim images lack: install `ca-certificates` there, and see that `docker run --rm <image> test -s /etc/ssl/certs/ca-certificates.crt` succeeds.
 Another valid trust store is as good.
@@ -286,11 +287,13 @@ FROM node:24-trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
-COPY claude codex codex-code-mode-host /usr/local/bin/
+COPY claude codex codex-code-mode-host agy /usr/local/bin/
 RUN install -d -o node /work/<project>
 USER node
 WORKDIR /home/node
 ```
+
+Leave out the programs of a CLI that you don't use: one CLI is enough, agy alone too.
 
 `docker run --rm <image> codex doctor --network-only` then checks, without a login, whether Codex reaches its provider from there over HTTPS.
 Its exit code 0 doesn't show that a signed-in account's WebSocket works: without a login that check ends in a warning.
@@ -300,7 +303,7 @@ Every container card (report cards, full cards and branch or PR reviews) needs `
 The project's dependencies may already be in that folder, as long as the repository ignores them.
 A Git repository of the image's own there, or a file that the repository neither tracks nor ignores, fails the clone with a red ask that names it.
 
-The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, and Codex signed in to ChatGPT with `mork login codex`: Mork renews the logins there.
+The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, Codex signed in to ChatGPT with `mork login codex`, and agy to a Google subscription with `mork login agy`: Mork renews the logins there.
 A Codex on the host with only an API key isn't used: the seat is held behind a red ask that names `mork login codex`.
 A Docker that doesn't answer is given 30 seconds first.
 
@@ -312,6 +315,7 @@ Mork doesn't check these, and they are the operator's to see to before running a
   With it changed (`DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false`), containers reach every service on the host's loopback, the web bridge's port included.
 - A private network that doesn't use 198.18.0.0/15, where the containers' networks get their addresses.
 - An image without Claude settings of its own in `/etc/claude-code`, or Codex ones in `/etc/codex`: Mork doesn't clear them, and they could send the CLI to another provider or login.
+  agy's settings in the seat's home are Mork's to write, and it empties them before each turn.
 
 **What a seat gets.**
 Its container is made when its first turn is due, and kept through idle time, reloads and restarts of Mork.
@@ -383,7 +387,7 @@ At the plan's approval the builder's checkout must be where Mork left it, with a
 If it isn't, the builder is asked to save its work as patches in `.git/mork/handoff/` and put the checkout back, and the request to build follows once Mork has read it so.
 
 Before each turn every container card's seat (a report card, a full card, its review, or a standalone branch or PR review) is handed two read-only folders beside its login, a reviewer the first alone.
-`/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex finds through links in `~/.agents/skills`.
+`/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex and agy find through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Every seat with attachments on its card, a reviewer too, also has `/run/mork/attachments`, as `card.attach` says; none of those is ever left out, and one that can't be copied holds the turn.
 Links and special files aren't copied into `inputs`, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
@@ -499,10 +503,11 @@ Connections already open to it stay until either side closes them.
 A port added to `host_ports` appears only in containers made after that.
 
 **How a CLI signs in.**
-For each turn Mork writes one file into `/run/mork/login`, that the container can read and not change: `.credentials.json` for Claude, `auth.json` for Codex.
+For each turn Mork writes one file into `/run/mork/login`, that the container can read and not change: `.credentials.json` for Claude, `auth.json` for Codex, `antigravity-oauth-token` for agy.
 Claude's holds the access token of the turn's pool, when that ends, its scopes and plan, and which job, pool and account it is for.
 Codex's holds the access token, the account ID, when it was last renewed, and which job and account it is for.
 Its refresh token is empty, and its identity token is one Mork makes, unsigned, with the user ID, the account ID and the plan alone: the real one can be traded for an API key.
+agy's holds the access token, its type and when it ends, how it signed in, and which job and account it is for, the account as digests alone.
 The refresh token, other pools, other sign-ins and the host's login folder never enter a container, and nothing a container writes comes back into a login.
 The file goes when the turn ends; one left by a Mork that was killed goes once Mork runs again and its turn has ended.
 Any process in the container can read the token while the turn runs, copy it and send it out, and removing the file doesn't revoke a copy: it works until it ends or the provider revokes it.
@@ -513,6 +518,7 @@ It starts in `login-home/`, with an environment of its own and no settings of a 
 Claude's is due with less than 5 minutes left.
 Codex's is due with less than 30 minutes left, which Mork also sees after each of its minutely usage reads, and a turn waits for it only with less than 5 left or after the login was refused.
 Mork renews Codex's only while no turn runs Codex on the host itself, outside containers: such a turn's own Codex renews the login at its next request once it was refused or has less than 5 minutes left, and two renewals at once would spend the same refresh token.
+agy's is due before a turn alone, as the next part says.
 A container's seat that needs the login meanwhile goes on once that turn has renewed it, or once it has ended and Mork has.
 After 10 minutes it is held behind a red ask that names the seat on the host; `resume` starts the wait again, as a restart of Mork does.
 A turn that would start Codex on the host waits in turn until a renewal by Mork has ended.
@@ -522,7 +528,7 @@ Claude renews in its pool's own folder, where its lock also covers host turns.
 While `mork login claude <pool>` runs, however long it is left open, Mork leaves that pool's login alone and counts no failed try, and a seat that needs the login waits for the sign-in to end.
 Mork doesn't start Claude while the pool's folder holds a symbolic link; `logs/app.log` names the link.
 A turn about to start also waits for a renewal of its login that is already running.
-Running turns get the new access within a moment.
+Running turns get the new access within a moment, but for agy's.
 A try is cut after 45 seconds, Codex's after 60, and the next follows 30 seconds later, or 5 minutes later while the access still lasts longer than that.
 Mork's own read of Codex's usage never renews the login, so a reload or a stop ends it without waiting and loses nothing, and it never runs beside a renewal by Mork.
 After Mork starts, a container's Codex turn waits for the first such read, 20 seconds at most, which tells whether the login was refused.
@@ -538,6 +544,33 @@ Mork says so once on the card and leaves the turn's later usage readings out.
 If that turn is then refused, or reaches a limit, it ends in a red ask and isn't run again by itself; a Codex turn does so on any error.
 The next turn uses the new account.
 
+**agy's login.**
+An agy without a refresh token reads its access once, and asks its model nothing more when 5 minutes of it are left.
+So nothing is renewed for a running agy turn, and none gets new access.
+With less than 30 minutes left, or a login that doesn't say when it ends, a turn waits for a renewal on the host first.
+When that has just failed, the turn starts all the same on 6 minutes or more; with less, the seat is held behind a red ask after four failed tries.
+Mork renews by running `agy usage --json` on a private copy of the login, and publishes what it left only when its tokens changed and the shared login is still the one the renewal started from.
+It holds the lock of `mork login agy` meanwhile: an open sign-in or a usage read has the renewal wait.
+A login that isn't there, or whose tokens aren't under `token` as agy keeps them, holds the seat before its turn starts, with an ask that names `mork login agy`.
+
+When a turn's access ends before its reply, agy says so and stops, with what it did kept in its conversation.
+Mork then has the seat go on in the same conversation, in a new turn that is told to look at what is done and to finish the rest: the first request is never sent again.
+That takes all three: agy's own words for it, access that had at most 5 minutes and 10 seconds left when the turn ended, and a conversation that had begun.
+Any other error of agy's, a refused login in the middle of a turn among them, is an ordinary failed turn.
+The turn that goes on starts on 10 minutes of access or more.
+If it stops for the same reason without having completed one answer or one tool call of its own, the seat is held behind a red ask, and nothing repeats by itself.
+A closing turn that stops this way is given up.
+A reply that agy had finished before a late command woke it again counts as the turn's.
+
+A turn goes on only on the account it began on, which Mork checks on the host just before.
+When both logins name an email, a digest of it decides.
+Otherwise Mork goes by the refresh tokens that followed each other through its own renewals, which it keeps as digests in `logins/agy/line.json`; a sign-in begins anew.
+Another account, or one that Mork can't tell, holds the seat behind a red ask with the unfinished turn still owed.
+Signing in to the first account and `resume` go on; `resume --agent` for the seat goes on with whatever account is signed in then, and a message only has Mork check again.
+`fresh`, or a `pick` of another CLI, begins a new session in place of the unfinished turn.
+
+Messages sent during an agy turn wait for its next turn, as on the host.
+
 Claude in the container signs in with that file alone.
 Mork takes the image's own `ANTHROPIC_*` and `CLAUDE_*` variables from its environment, and its settings for the turn outrank keys, providers and logins named in the home.
 Before the task is sent, Claude must show the account the login is of.
@@ -550,6 +583,11 @@ Before each turn Mork empties `config.toml` and `environments.toml` in it.
 It takes the image's own `OPENAI_*` and `CODEX_*` variables from Codex's environment, and points Codex's own renewal at an address where nothing answers.
 Codex is given its thread and its task only after it shows the user and account the login is of.
 It is asked up to three times, 5 seconds apart; another account ends the turn at once.
+
+agy in the container signs in with its file alone too, and shows no account before its task.
+Before each turn Mork links `~/.gemini/antigravity-cli/antigravity-oauth-token` to the handed file, and writes an empty `settings.json` beside it, which could name another provider.
+It takes the image's own `AGY_*`, `ANTIGRAVITY_*`, `GEMINI_*` and `GOOGLE_*` variables from agy's environment, so no API key is used, and gives it no session bus, where agy would look for a keyring.
+An image without `agy` ends the turn in a red ask that says so.
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
@@ -1349,7 +1387,7 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps (for a project with a `container` section, only the Claude and Codex pools its containers take), computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps (for a project with a `container` section, only the Claude, Codex and agy pools its containers take), computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
 In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations (or, on `vibe`, by the monthly headroom after live reservations: `100` minus current monthly use and reserved monthly points, rounded down within 0 through 100).
 Subtract the current five-hour use and reserved points from 88, express what remains as a percentage of 88, and round down within 0 through 100.
@@ -1838,7 +1876,7 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 The operator may send it on any seat (`mork ctl pick` or his window's picker), and a project's orchestrator may send it on its own project's seats (`mork ctl --as orchestrator:<project> pick`) without `--account`.
 Every agent, legacy PA and engine sender is refused, and every orchestrator (Mork's own included) is refused cross-project, `main`, unowned and unknown targets.
 `agent` is named as `fresh` names it.
-The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of Claude and Codex, for a builder in a Docker Sandbox Claude's alone, and on the host those that the seat's wall allows.
+The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of Claude, Codex and agy, for a builder in a Docker Sandbox Claude's alone, and on the host those that the seat's wall allows.
 The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5), and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
@@ -2823,7 +2861,7 @@ Missing or invalid `--image` exits with code 1 and guidance before init creates 
 Repeated `--image`, a missing value, a value starting with `--` or `--image=value` prints usage and exits with code 2, as the other flags do.
 An already registered checkout prints its project name and exits 0 with or without `--image`, ignoring any passed image and never switching an existing project.
 Init stays offline and non-interactive: it never pulls, builds, starts Docker, selects an image automatically or checks that the image exists.
-Build a local image with `mork image build <recipe>` (its recipe also accepts `agy`, which container seats cannot run today).
+Build a local image with `mork image build <recipe>`.
 
 Init takes the checked-out branch as the base.
 The branch needs a commit.
@@ -2840,7 +2878,7 @@ A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
 It needs both and at least one of `claude`, `codex` and `agy` on PATH.
-Container seats run only Claude or Codex today, so registering an image on an `agy`-only host succeeds while its cards still need Claude or Codex installed, configured in `mork.toml`, signed in on the host and present in the image.
+Container seats run Claude, Codex or agy: one of them, signed in on the host and present in the image, is enough, and `init` checks neither.
 Init writes no `[seats.*]` model defaults and no `[pools.*]`.
 Each detected CLI adds its model and login domains.
 
@@ -2863,7 +2901,7 @@ It locks the Mork home and config directories, checks the resulting TOML and rep
 A concurrent init holding either lock causes a refusal.
 Restart a running Mork to load the added project.
 
-Init prints the config, project, image and board details, the Docker seat prerequisites (rootless Docker on cgroup 2 with the systemd driver, `agents.slice`, a local image never pulled or checked by init, and Claude or Codex signed in on the host and present in the image), and, on first setup, the detected tools and sign-in commands.
+Init prints the config, project, image and board details, the Docker seat prerequisites (rootless Docker on cgroup 2 with the systemd driver, `agents.slice`, a local image never pulled or checked by init, and Claude, Codex or agy signed in on the host and present in the image), and, on first setup, the detected tools and sign-in commands.
 Add a `[pools.<name>]` entry with `cli = "claude"` for each Claude subscription, then run `mork login <cli>` for each listed CLI (`mork login claude <pool>` for each Claude pool), price each pool in `[pools.<name>]` in `mork.toml` before starting a card, then run `mork`.
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.
@@ -2986,18 +3024,19 @@ A sign-in to the account another configured Claude pool already holds exits with
 The Claude sign-in holds the lock `logins/claude.<pool>.lock` for its whole run, after waiting for a renewal of that login by Mork, 45 seconds at most; other pools go on meanwhile.
 Left open, it puts off Mork's renewal of that pool's login until it ends, and the container seats that need the login wait: end one that you don't finish.
 Mork's own renewals and usage reads use the login home too, on the host and in no wall, whether or not Bubblewrap, Landlock or Docker is there.
-They too are fixed commands: the renewals of Claude's and Codex's logins, and the usage reads of Codex, agy and Vibe.
+They too are fixed commands: the renewals of Claude's, Codex's and agy's logins, and the usage reads of Codex, agy and Vibe.
 Each gets the walls' `PATH` and `[mork] env`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus, where the operator's keyring is.
 A usage reading is left out when the login was replaced during the read; one saved before stays until the next.
 For seat turns, logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
 A Claude turn's `CLAUDE_SECURESTORAGE_CONFIG_DIR` is then its pool's folder, a Claude sign-in's two folders are set as above, and the `CODEX_HOME` of Mork's own Codex runs is `login-runs/codex/`.
 For a personal Google subscription, run `mork login agy`, open the printed sign-in link and paste the code or landing URL into the terminal.
 The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home, which no wall shows.
-`mork login agy` and the agy usage read each hold the lock `logins/agy/token.lock` for their whole run; the sign-in waits for it, and a usage read that finds it taken skips that minute.
+`mork login agy`, the agy usage read and Mork's renewal for a container's turn each hold the lock `logins/agy/token.lock` for their whole run; the sign-in waits for it, a usage read that finds it taken skips that minute, and a renewal tries again.
 Each starts by replacing whatever `login-home/` holds at `.gemini/antigravity-cli/antigravity-oauth-token` with a copy of the shared token, or by removing it when there is none, so a token left there by an earlier run or an older build is discarded, never published.
-When agy ends, the copy replaces the shared token only if the run succeeded (the sign-in exited with code 0, or the usage answer parsed), the copy changed, the shared token is still what the run started from, and the copy is a JSON object with non-empty `access_token` and `refresh_token` strings, both at the top level or both under `token`; the copy is then removed.
+When agy ends, the copy replaces the shared token only if the run succeeded (the sign-in exited with code 0, or the usage answer parsed; after a renewal, however it exited, new tokens in the copy decide), the copy changed, the shared token is still what the run started from, and the copy is a JSON object with non-empty `access_token` and `refresh_token` strings, both at the top level or both under `token`; the copy is then removed.
 A sign-in that exits with code 0 without leaving such a credential exits with code 1 and leaves the shared token unchanged.
-Each agy turn starts with a fresh copy of the shared token in its seat's home, whether agy left a link or a file there; a seat's own renewal stays in its home until its next turn and is never published.
+When a usage read or a renewal brings another refresh token, `logins/agy/line.json` first notes, in digests, that it follows the one before.
+Each agy turn on the host starts with a fresh copy of the shared token in its seat's home, whether agy left a link or a file there; a seat's own renewal stays in its home until its next turn and is never published.
 A walled job of another CLI sees `.gemini/antigravity-cli` in its home empty and read-only.
 For a Mistral Vibe Pro subscription, run `mork login vibe`, which runs `vibe --setup` with file-mode OIDC (`VIBE_TOKEN_STORE=file`, `VIBE_CLI_OIDC_ENABLED=1`, `VIBE_CLI_OIDC_FLOW=device`), stripped `MISTRAL_API_KEY` and `VIBE_*` overrides, no display, and lock `logins/vibe/token.lock`.
 Its shared OIDC bundle lives at `logins/vibe/oidc_tokens.json`, which no wall shows.

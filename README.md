@@ -95,7 +95,7 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 - Linux with user namespaces, `bwrap` (Bubblewrap) and Landlock ABI 6+
 - Git, and a checkout with a committed branch and a Git `user.name` and `user.email`
 - At least one of `claude`, `codex` or `agy` on your PATH
-- For Docker container seats (every project `mork init` registers): rootless Docker (cgroup 2, systemd driver), `agents.slice`, a local image with the project's tools and `claude` or `codex` (`mork image build <recipe>` builds one; `init` never pulls or checks Docker), and that CLI signed in on the host — container seats run only Claude or Codex today, though `init` still accepts `agy` on PATH
+- For Docker container seats (every project `mork init` registers): rootless Docker (cgroup 2, systemd driver), `agents.slice`, a local image with the project's tools and `claude`, `codex` or `agy` (`mork image build <recipe>` builds one; `init` never pulls or checks Docker), and that CLI signed in on the host
 
 ### Install a prebuilt release (x86_64 Linux)
 
@@ -113,7 +113,7 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists; Claude takes the pool: ./mork login claude <name>
 ```
 
-Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run only Claude or Codex today, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `mork manual reference`.
+Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run Claude, Codex or agy, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `mork manual reference`.
 
 Run `./mork` to start the engine and open the dashboard. On your first visit, run `./mork web` in a second terminal and open the link it prints. `./mork --no-browser` starts the engine alone.
 

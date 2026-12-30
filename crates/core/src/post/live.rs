@@ -1,6 +1,7 @@
 // Smooth delivery (fac-389): a message handed to its recipient's running turn, read between its tool calls;
 // the turn's end says whether it was, and one missed wakes its agent then.
 
+use mork_types::job::Live;
 use mork_types::state::{Job, JobStatus, Sender};
 use mork_types::{AgentKey, JobId};
 
@@ -75,6 +76,7 @@ impl Poster<'_> {
         })?;
         let job = changed(&job.id).map_or_else(|| job.clone(), |j| (**j).clone());
         let running = matches!(job.status, JobStatus::Launching | JobStatus::Running);
-        (running && !job.stop_requested && job.settled.is_none() && job.spec.live.is_some()).then_some(job)
+        let takes = job.spec.live.as_ref().is_some_and(|l| *l != Live::Agy);
+        (running && !job.stop_requested && job.settled.is_none() && takes).then_some(job)
     }
 }

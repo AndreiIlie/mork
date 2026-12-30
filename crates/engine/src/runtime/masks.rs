@@ -79,8 +79,7 @@ impl Engine {
         let cli = super::watch::cli_of(&self.state, id)?;
         if let Some(c) = &job.spec.container {
             let dir = Folder::of(&self.opts.home, &c.name).ok()?.login();
-            let file = if cli == Cli::Codex { login_files::CODEX_HANDED } else { login_files::CLAUDE_CREDENTIALS };
-            return login_files::stamp(&dir, Path::new(file));
+            return login_files::stamp(&dir, Path::new(crate::container_login::handed_name(cli)));
         }
         let logins = self.opts.home.logins();
         match cli {

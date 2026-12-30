@@ -100,10 +100,12 @@ pub enum Event {
         agent: AgentKey,
         reason: String,
     },
-    /// A CLI was signed in to another account, a Claude one in its pool `account`, while these container turns ran on it.
+    /// A CLI was signed in to another account, a Claude one in its pool `account`, while these container turns ran on it;
+    /// or, not `confirmed`, to one that nothing shows to be the same.
     LoginReplaced {
         cli: Cli,
         account: Option<String>,
+        confirmed: bool,
         jobs: Vec<JobId>,
     },
     /// A build job ended: its build is in place, or it failed and left none (1.8.3).
@@ -355,8 +357,8 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         }
         Event::MasterSeen { tip, current, pinned } => updates::seen(state, tip, current, pinned.as_ref(), ctx),
         Event::LoginHeld { agent, reason } => crate::container_login::held(state, agent, reason, ctx),
-        Event::LoginReplaced { cli, account, jobs } => {
-            crate::container_login::replaced(state, *cli, account.as_deref(), jobs, ctx)
+        Event::LoginReplaced { cli, account, confirmed, jobs } => {
+            crate::container_login::replaced(state, (*cli, account.as_deref(), *confirmed), jobs, ctx)
         }
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
         Event::SandboxNamed { card, vm } => crate::sandbox::named(state, card, vm),

@@ -192,7 +192,7 @@ copy = ["README.md"]
 board = {{ kind = "markdown", path = "{ROOT}/copied-board" }}
 container = {{ image = "{IMAGE}" }}
 """
-    lay_out("", "", f"{AGY}{SOLO_PROJECT}{copied}{SEATS}", ["Done.", "Done before.", "Still open."], own="")
+    lay_out("", "", f"{SOLO_PROJECT}{copied}{SEATS}", ["Done.", "Done before.", "Still open."], own="")
     laid = open(f"{ROOT}/mork.toml").read()
     host_project(["Not started."])
     for d in ("tasks", "completed", "archive/tasks"):
@@ -527,17 +527,15 @@ def bars():
 
 def sparing():
     scene("10. An auto pass starts by the spare quota of the pools its foreman can run on")
-    # With a wall the host's foreman may run agy, which no container has.
-    configured(laid.replace(SEATS, ""), "dream", 'mode = "auto"', ["copied", "demo", "solo"])
+    # Without a wall the host's foreman wouldn't take agy, which is no matter in a container.
+    configured(laid.replace(SEATS, AGY), "dream", 'mode = "auto"', ["copied", "demo", "solo"])
     did_ctl("stance", "agy gemini", "burn")
     did_ctl("stance", "claude main", "save")
     for n in range(8):
         lesson(f"Copied lesson {n}.", "copied")
-    for n in range(6):
-        lesson(f"Demo lesson {n}.")
     shown, bar = screen(), bars()
-    check("agy's spare lowers the bar of the host's project, and not that of the one in containers",
-          (shown["solo"]["target"], bar["solo"]) == (5, 5) and shown["demo"]["target"] == bar["demo"] == 100
+    check("agy's spare lowers the bar of the host's project, and that of the one in containers",
+          (shown["solo"]["target"], bar["solo"]) == (5, 5) and (shown["demo"]["target"], bar["demo"]) == (5, 5)
           and shown["demo"]["waiting"] == "below target", (shown, bar))
     check("the project with copied files says why its pass waits", "copy" in shown["copied"]["waiting"],
           shown["copied"])
@@ -549,6 +547,8 @@ def sparing():
     check("one lesson starts the host's, on agy", (host, began["pool"]) == (["lookback-solo-2"], "agy gemini"), began)
     did_ctl("close", host[0], "only its start was wanted")
     did_ctl("stance", "agy gemini", "save")
+    for n in range(6):
+        lesson(f"Demo lesson {n}.")
     did_ctl("stance", "claude main", "burn")
     ours = wait("the Dream in containers", started, losing=True)
     began = journal("card.start", ours[0])[0]

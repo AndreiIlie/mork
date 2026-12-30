@@ -71,6 +71,22 @@ pub(super) fn renew(
     Ok(c.left)
 }
 
+/// Puts the operator's output style where the container's agy finds it as a plugin, or takes away what a turn before had.
+pub(super) fn style(folder: &Folder, text: Option<&str>) -> io::Result<()> {
+    let at = folder.style();
+    tree::remove(&at)?;
+    let Some(text) = text else { return Ok(()) };
+    std::fs::create_dir_all(at.join("rules"))?;
+    for (name, bytes) in crate::seat_homes::style_files(text) {
+        std::fs::write(at.join(name), bytes)?;
+        std::fs::set_permissions(at.join(name), Permissions::from_mode(0o644))?;
+    }
+    for dir in [at.join("rules"), at] {
+        std::fs::set_permissions(dir, Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
 // A build's skills are named by their content, so a copy that is there is the same. The link moves at once.
 fn renew_skills(folder: &Folder, from: &Path) -> io::Result<()> {
     let version = from.file_name().unwrap_or_default().to_string_lossy();

@@ -15,8 +15,8 @@ use super::{StreamState, limits, turn};
 pub const TOKEN: &str = ".gemini/antigravity-cli/antigravity-oauth-token";
 
 /// `agy …` for a turn: its model named with the seat's effort (`gemini-4-neon-high`, `claude-opus-5-5-high`), the
-/// prompt read as stream-json from stdin and the reply in `<io>/schema.json`'s shape. `conversation` resumes it.
-pub fn argv(seat: &Seat, conversation: Option<&str>, io: &str) -> Vec<String> {
+/// prompt read from stdin, the reply shaped by `schema`, a file's path or its text. `conversation` resumes it.
+pub fn argv(seat: &Seat, conversation: Option<&str>, schema: &str) -> Vec<String> {
     let mut a: Vec<String> = vec![
         Cli::Agy.as_str().into(),
         "--model".into(),
@@ -26,7 +26,7 @@ pub fn argv(seat: &Seat, conversation: Option<&str>, io: &str) -> Vec<String> {
         "--output-format".into(),
         "stream-json".into(),
         "--json-schema".into(),
-        format!("{io}/schema.json"),
+        schema.to_owned(),
         "--dangerously-skip-permissions".into(),
     ];
     if let Some(c) = conversation {
@@ -92,6 +92,7 @@ pub fn settle(argv: &[String], st: &mut StreamState, stderr: &str) {
 fn lost(st: &mut StreamState, words: String) {
     st.limit_rejected = None;
     st.entity_not_found = false;
+    st.expired = false;
     st.answered = false;
     st.compacted = false;
     st.context = None;
@@ -225,10 +226,13 @@ fn main_step(st: &mut StreamState, u: &Value, kind: Option<&str>, state: Option<
         Some("checkpoint") if state == Some("DONE") => st.compacted = true,
         Some("agent_response") => {
             st.answered = true;
+            (st.finished, st.progressed) = (false, st.progressed || state == Some("DONE"));
             context_of(st, u);
         }
+        Some("finish") => st.finished = state == Some("DONE"),
         Some("tool") => {
             st.answered = true;
+            (st.finished, st.progressed) = (false, st.progressed || state == Some("DONE"));
             if state == Some("DONE") {
                 plan(st, u, tool);
             }
@@ -326,6 +330,9 @@ fn usage(st: &mut StreamState, r: &Value, conversation: Option<String>) {
     }
 }
 
+// How agy's error ends when its access has ended and it holds nothing to renew it with, as in a container alone.
+const EXPIRED: &str = "oauth2: token expired and refresh token is not set";
+
 const ENTITY_NOT_FOUND_ERROR: &str = "NOT_FOUND (code 404): Requested entity was not found.";
 
 fn is_entity_not_found(r: &Value) -> bool {
@@ -352,12 +359,21 @@ fn result(st: &mut StreamState, ev: &Value, r: &Value) {
         // Unverified against a real refusal: agy's binary holds these words for its content filter (fac-827).
         st.policy_refused |= field("error").is_some_and(|e| e.contains("blocked by content safety filters"));
     }
-    st.result = Some(match r.get("structured_output") {
+    let output = r.get("structured_output").filter(|v| !v.is_null());
+    let expired = status != "SUCCESS" && field("error").is_some_and(|e| e.trim_end().ends_with(EXPIRED));
+    // A command that ended after the reply woke agy once more. Only this turn's own `finish` shows that the reply is its:
+    // a resumed conversation's failed result can repeat an earlier turn's.
+    if let Some(reply) = output.filter(|_| expired && st.finished) {
+        st.result = Some(Ok(reply.clone()));
+        return;
+    }
+    st.expired = expired;
+    st.result = Some(match output {
         _ if field("finished_reason") == Some("print_timeout") => Err("agy's turn timed out (print_timeout)".into()),
         _ if status != "SUCCESS" => {
             Err(field("error").map_or_else(|| format!("agy's turn ended {status}"), str::to_owned))
         }
-        Some(v) if !v.is_null() => Ok(v.clone()),
-        _ => Ok(Value::String(format!("agy returned no structured output: {}", field("response").unwrap_or("")))),
+        Some(v) => Ok(v.clone()),
+        None => Ok(Value::String(format!("agy returned no structured output: {}", field("response").unwrap_or("")))),
     });
 }

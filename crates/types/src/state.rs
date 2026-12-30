@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{AgentKey, JobId};
 use crate::job::{JobKind, JobSpec};
 
+mod owed;
+pub use owed::{LoginAccount, Owed, SameAccount};
+
 /// Who wrote a message, or sent a command.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -138,43 +141,6 @@ pub enum AgentStatus {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pool: Option<PoolWait>,
     },
-}
-
-/// The turn an agent owes, durable until it launches (2.2.2).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "why", rename_all = "kebab-case")]
-pub enum Owed {
-    /// News woke it.
-    Wake,
-    /// A cut turn's one retry: the cut note, then the cut prompt (1.4.6.4).
-    Retry {
-        prompt: String,
-        resume: bool,
-        /// The job it retries corrects this one: still the same correction (1.4.9.3).
-        corrects: Option<JobId>,
-        /// The head the retried turn was asked about, kept: a retry never reviews a newer one (M4.2).
-        #[serde(skip_serializing_if = "Option::is_none")]
-        head: Option<crate::Sha>,
-        /// The seq the retried turn's news reached, kept: the retry is given what it was (fac-51).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        seen: Option<u64>,
-        /// The job whose prompt carries the request it runs again (fac-626): a session holding that prompt word
-        /// for word is asked to continue it instead.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        request: Option<JobId>,
-        /// The cut job it runs again: the same logical turn to the door. None for any other retry.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        retries: Option<JobId>,
-        /// Whether this turn's single automatic retry on agy's exact entity-404 error is already spent.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        entity_not_found_retried: bool,
-    },
-    /// A correction of a refused reply (1.4.9).
-    Correction { of: JobId, reason: String },
-    /// The sampled survey's turn, before the closing turn replaced it (fac-287): asked as `Lesson` is.
-    Survey,
-    /// Its seat ends: its closing turn, in its own session first (fac-176, fac-287).
-    Lesson,
 }
 
 /// A seat ending with its closing turn owed or under way (fac-287): it goes, or stays as its card's
@@ -442,6 +408,9 @@ pub struct Job {
     /// Whether this turn's single automatic retry on agy's exact entity-404 error is already spent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub entity_not_found_retried: bool,
+    /// It goes on with an agy turn whose access had ended (fac-1046).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_expiry: bool,
     /// A retry of its session's opening request (fac-626): the job that first ran it, whose prompt this one sent
     /// again whole or asked its session to go on with.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -43,6 +43,7 @@ const WORK: &str = "work";
 const SKILLS: &str = "skills";
 const INPUTS: &str = "inputs";
 const FINDINGS: &str = "findings";
+const STYLE: &str = "style";
 const ATTACHMENTS: &str = "attachments";
 
 /// Whether this process runs in a seat's container.
@@ -68,6 +69,11 @@ pub fn handed_findings(job: &str) -> PathBuf {
 /// Where a full card's seat finds its skills.
 pub fn handed_skills() -> PathBuf {
     Path::new(SOCKET_DIR).join(SKILLS)
+}
+
+/// Where a turn's holder finds the operator's output style, as agy's plugin.
+pub fn handed_style() -> PathBuf {
+    Path::new(SOCKET_DIR).join(STYLE)
 }
 
 /// Where a seat finds the copy of its card's `work/` folder.
@@ -129,6 +135,10 @@ impl Folder {
     /// The link to the skills its seat has now.
     pub fn skills(&self) -> PathBuf {
         self.agent().join(SKILLS)
+    }
+    /// The operator's output style for its running turn's agy: `/run/mork/style` in the container.
+    pub fn style(&self) -> PathBuf {
+        self.agent().join(STYLE)
     }
     /// The copy of its card's `work/` folder.
     pub fn inputs(&self) -> PathBuf {

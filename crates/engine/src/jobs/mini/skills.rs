@@ -1,5 +1,5 @@
-// A full card's seat finds its skills under `/run/mork/skills`. Claude is told that folder; Codex looks for each skill in
-// its user's own `~/.agents/skills`, where a link to it is enough.
+// A full card's seat finds its skills under `/run/mork/skills`. Claude is told that folder; Codex and agy look for each
+// skill in their user's own `~/.agents/skills`, where a link to it is enough.
 
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::symlink;

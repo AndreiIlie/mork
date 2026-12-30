@@ -152,7 +152,8 @@ impl<W: Write> Feed<W> {
             self.pending.end();
             self.steer.end();
         }
-        if self.write(&mut pipe).is_ok() && !(self.driver.done() && self.pending.is_empty() && self.steer.is_empty()) {
+        let last = self.driver.done() || self.driver.ends_at_once();
+        if self.write(&mut pipe).is_ok() && !(last && self.pending.is_empty() && self.steer.is_empty()) {
             self.pipe = Some(pipe);
         }
     }

@@ -43,6 +43,7 @@ LOGINS = f"{HOME}/logins"
 LOGIN = f"{LOGINS}/claude/main"
 FAR = 4102444800000  # A time in 2100, in milliseconds.
 counts = {"passed": 0, "failed": 0, "skipped": 0}
+held_on_purpose = set()
 main = None
 
 
@@ -65,8 +66,9 @@ class Stuck(Exception):
 
 
 def stuck():
-    """The open red asks, in Mork's words."""
-    held = [a for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut", "checks")]
+    """The open red asks, in Mork's words, but those of seats that the scenario holds on purpose."""
+    held = [a for a in entities("ask") if a["open"] and a["kind"] in ("error", "cut", "checks")
+            and a["agent"] not in held_on_purpose]
     return [f"{a['id']}: {a['text']}" for a in held]
 
 
@@ -104,7 +106,8 @@ def inspect(container):
 
 
 def environment():
-    dropped = ("MORK_", "DBUS_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_")
+    dropped = ("MORK_", "DBUS_", "ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "AGY_", "ANTIGRAVITY_", "GEMINI_",
+               "GOOGLE_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(dropped)}
     closed = "http://127.0.0.1:9"
     return env | {
@@ -430,7 +433,13 @@ A disposable card.
 """)
 
 
-def lay_out(mork, project, other, cards, own='project = "demo"', test="true"):
+CLAUDE_POOL = """[pools.main]
+cli = "claude"
+monthly = 200
+"""
+
+
+def lay_out(mork, project, other, cards, own='project = "demo"', test="true", pools=CLAUDE_POOL):
     """Mork's home, its configuration with the settings given, a board with the cards and a repository."""
     for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
               "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
@@ -445,10 +454,7 @@ update_check_url = ""
 {mork}
 [git]
 author = "Demo <demo@example.invalid>"
-[pools.main]
-cli = "claude"
-monthly = 200
-[projects.demo]
+{pools}[projects.demo]
 repo = "{ROOT}/repo"
 test = "{test}"
 board = {{ kind = "markdown", path = "{ROOT}/board" }}
@@ -523,6 +529,8 @@ def traces(after, secrets, printed=(), beside=()):
             path = f"{at}/{name}"
             # A host read or renewal can be using or replacing its private login while we look.
             if at == f"{HOME}/login-runs/codex" and re.fullmatch(r"auth\.(json(\.new)?|[0-9a-f-]{36})", name):
+                continue
+            if at == f"{HOME}/login-home/.gemini/antigravity-cli" and "oauth-token" in name:
                 continue
             # A running turn's own copy is where its access belongs, and a link leads to the logins.
             if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:

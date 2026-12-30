@@ -107,7 +107,7 @@ Every wall masks every project's configured forge and tickets token files wherev
 Each seat has a writable home of its own for its lifetime.
 A walled seat sees only its own home.
 A Codex or Claude seat's wall holds only its own CLI's login read-write, a Claude seat only its pool's, so renewals reach the seats on that login.
-An agy or Vibe seat starts each turn with a private copy of its shared login in its home: its renewals stay its own, it never reaches the shared login, and no wall shows `logins/agy/` or `logins/vibe/`.
+On the host an agy or Vibe seat starts each turn with a private copy of its shared login in its home: its renewals stay its own, it never reaches the shared login, and no wall shows `logins/agy/` or `logins/vibe/`.
 Another CLI's job in a home that holds agy's `.gemini/antigravity-cli` or Vibe's `.vibe` sees that folder empty and read-only.
 The folders in `[mork] caches` and files in `[mork] cache_files` appear read-write at the same relative paths in every seat's wall.
 A cached source may have been changed by another seat.

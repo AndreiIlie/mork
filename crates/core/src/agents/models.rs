@@ -44,7 +44,7 @@ pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice
 }
 
 fn container_refuses(key: &AgentKey) -> String {
-    format!("{key} works in a container, where only Claude and Codex run: pick a model of theirs")
+    format!("{key} works in a container, where Claude, Codex and agy run: pick a model of theirs")
 }
 
 // Why the seat's sandbox or container can't run the CLI.
@@ -242,7 +242,7 @@ pub fn needs_sign_in(config: &Config, account: &str) -> String {
 }
 
 /// A CLI's name in prose.
-pub(super) fn cli_name(cli: Cli) -> &'static str {
+pub(crate) fn cli_name(cli: Cli) -> &'static str {
     match cli {
         Cli::Claude => "Claude",
         Cli::Codex => "Codex",
