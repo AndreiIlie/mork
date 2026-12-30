@@ -527,6 +527,7 @@ The image names an API key in its environment and in `~/.vibe/.env`, and another
 - A quota refused during a turn ends it, and nothing else is asked instead.
   So does refused access when the host can't renew the login; once the host has handed a newer one, the turn goes on with that.
   Another account's sign-in never reaches a running turn, and no turn begins on an account before its billing was read.
+  A conversation that goes on with another account is on the chosen model and effort before it gets its task.
 - The holder of a turn is killed, its container is killed by Docker, and with `DEMO_RESTART_DOCKER=1` Docker is restarted: each time the copy of the login is gone before any other turn runs there.
 - When the copy can't be removed, no turn starts in that container, of Vibe or of Claude, and the ask says why.
   `resume` goes on once the folder is right, or in a new container after `docker rm`.
@@ -842,6 +843,30 @@ The full card's builder, its preview, a branch's reviews, the hosted full cards 
 
 Five earlier runs of it ended early or with a failure, each by a fault of the script's own.
 The look-backs' first run had one failure, "Resource temporarily unavailable", while other runs were busy on the host, and it didn't come back when they ran alone.
+
+### With the real Vibe, at a stand-in for Mistral
+
+**On the same disposable host**, offline and with made-up accounts, [its run](#the-run-with-the-real-vibe) passed all 91 checks on 2026-12-30 with Vibe 3.2.9 and `DEMO_RESTART_DOCKER=1`, on the image of its own Dockerfile, with no failures or skips.
+Mork was built at `9fba2d61`, with the patched billing address, and the script was that of `4735f342`.
+Everything in the run's list was shown, and all 8 renewals came from the host.
+
+The other runs passed there too, with no failures or skips, on earlier builds of the same change:
+
+| Run | Mork built at | Checks passed |
+|---|---|---|
+| With stand-ins and `DEMO_RESTART_DOCKER=1` | `003a778c` | 154 |
+| With agy 1.6.6 | `003a778c` | 79 |
+| With Claude Code 2.1.358 and Codex 0.177.3 | `003a778c` | 106 |
+| The PR reviews, with stand-ins and the script of `70b26a39` | `003a778c` | 60 |
+
+What changed in Mork after `003a778c` concerns Vibe's turns and the removal of its login's copy, and ran in the run with Vibe alone.
+The look-backs, the full card's builder, its preview, a branch's reviews, the hosted full cards and Mork's builds of itself weren't run again.
+
+Five earlier runs with Vibe had failures.
+They showed three faults of Mork's, since put right: a message during a turn was given twice, a copy of the login that was left behind couldn't be confirmed as removed, and a conversation resumed on another account lost its model.
+The other failures were the script's own.
+
+No real account was used: how long Mistral's identity tokens last, how it words a real refusal for quota, and turns on a real subscription are still to be seen.
 
 ## What the real CLIs do
 
