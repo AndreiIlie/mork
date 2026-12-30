@@ -1639,7 +1639,7 @@ A rating is a number from 1.0 to 5.9 with at most one decimal: its whole number 
 Whoever spawns a child rates it; the instance's guideline, a skill in the operator's configured skills folder, says how.
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
 The engine leaves out every pair the seat's wall doesn't keep: `agy` and `vibe` require a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
-A seat in a container runs `claude` or `codex` whatever its `wall` is.
+A seat in a container runs `claude`, `codex` or `agy` whatever its `wall` is.
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 A researcher on an auto look-back is an exception when its triggering pool has a priced, scored and otherwise eligible pair closed only by the five-hour window.
 The engine creates the child and keeps its first task owed until a pair on that pool opens.
@@ -1884,7 +1884,7 @@ Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and
 On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
 The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
-A seat in a container runs `claude` or `codex` whatever its `wall` is.
+A seat in a container runs `claude`, `codex` or `agy` whatever its `wall` is.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` is operator-only (orchestrators are refused it); it names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool, and is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.
@@ -1947,7 +1947,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, an agy or Vibe model for a seat in a container, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, a Vibe model for a seat in a container, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 

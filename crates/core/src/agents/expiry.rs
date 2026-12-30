@@ -65,7 +65,7 @@ pub fn goes_on(a: &Agent) -> Option<(&JobId, Option<&LoginAccount>)> {
     Some((of, account.as_ref()))
 }
 
-/// `resume` has it go on under whatever account the login is of then.
+/// `resume --agent` has it go on under whatever account the login is of then.
 pub(super) fn released(a: &mut Agent) {
     if let Some(Owed::Continue { account, .. }) = &mut a.owed {
         *account = None;

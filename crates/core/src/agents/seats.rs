@@ -84,6 +84,9 @@ pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(key) else { return Decision::refused(format!("no agent `{key}`")) };
     let mut a = agent.clone();
     resumed(state, &mut a);
+    if matches!(agent.status, AgentStatus::Error { .. }) {
+        super::expiry::released(&mut a);
+    }
     let mut d = Decision::ok(json!({"resume": {"agent": key.as_str()}}));
     d.journal("resume", None, json!({"agent": key.as_str()}));
     // A stop can cancel the wake before the foreman has read its children's reports (fac-528).
@@ -118,8 +121,9 @@ pub fn resumed(state: &State, a: &mut Agent) {
         AgentStatus::Stopped | AgentStatus::Cut if stopped_last || matches!(a.status, AgentStatus::Cut) => {
             a.owed = Some(retry(state, a, super::turns::cut_noted(&last), previous));
         }
-        // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10).
-        AgentStatus::Error { .. } if a.owed.is_some() => super::expiry::released(a),
+        // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10); only `resume --agent` waives
+        // a continuation's account check.
+        AgentStatus::Error { .. } if a.owed.is_some() => {}
         // As a message would: a fresh turn reads today's news once, the failed one's given back (fac-509).
         AgentStatus::Error { .. } => super::fresh::reread(a),
         // A stop still settling: its turn reruns with the cut note once it has (M1.9), never a closing turn.

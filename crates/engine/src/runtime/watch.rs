@@ -296,7 +296,8 @@ impl Engine {
             self.apply(&Event::SessionSeen { id: id.clone(), session: session.clone() });
         }
         // Every other seat skips the bucket an agy or Vibe quota stop closed before the turn's end chooses again (fac-835).
-        if let Some(w) = cli::agy::limit_window(&job.spec.argv, &stream) {
+        // A replaced login's quota stop belongs to the account before, not the pool's present one.
+        if let Some(w) = cli::agy::limit_window(&job.spec.argv, &stream).filter(|_| !job.login_replaced) {
             let limits = super::limits_of(Cli::Agy, &[w], clock::now_ms());
             self.apply(&Event::LimitsSeen { limits, at: None, whole: None });
         }
