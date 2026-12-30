@@ -95,7 +95,7 @@ pub(super) fn begin(
     if let Start::Auto(quota, _) = &start {
         window.pool = Some(quota.pool.clone());
     }
-    // Nothing in a container serves a preview, so its card takes none of the host's ports.
+    // A look-back's containers serve no preview, so its card takes none of the host's ports.
     c.port = if c.contained { None } else { super::start::port(p, ctx) };
     c.description = description(&window, ctx.now);
     c.lookback = Some(window);

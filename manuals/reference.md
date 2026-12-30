@@ -251,7 +251,7 @@ A full card's `start` is refused with nothing made in a project that lists `copy
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
-`preview`, `demo` and `visual` are refused for one that runs.
+A full card runs `preview` and `demo` in its builder's container, as `### preview` says; `visual` is refused for one that runs.
 A look-back runs as a report card does and is refused with nothing made for the same `copy` files: scheduled and automatic look-backs pass such a project over.
 Fork PRs stay excluded.
 No seat of a container card runs on the host instead, and nothing of a container card does but Git and forge calls, even if the section is removed while the card lives.
@@ -467,7 +467,7 @@ Every process in the container, a script between turns included, reaches the int
 There is no list of allowed sites and no approval: whatever a process there can read, it can send to any of them.
 It resolves names with Docker's default DNS, which also answers for names only the host's own network knows.
 It gets IPv4 only.
-No port is published, and each container is alone on its Docker bridge network, so one agent can't connect to another's container.
+No port is published, and each container is alone on its Docker bridge network, so one agent can't connect to another's container, but for its own card's preview in the builder's container while it runs.
 The Docker socket and the operator's socket aren't in it.
 The network has the container's name and a /29 range from 198.18.0.0/15.
 It is made before the container and removed after it.

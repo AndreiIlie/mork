@@ -431,10 +431,12 @@ def building():
     ends("plan", "brief-ready")
     wait("the request to build", lambda: asked("Build it"))
     idle(BUILDER)
+    before = get()
     ok, said = ctl("demo", CARD)
     told = within("the builder to be asked", lambda: asked("Prepare a demo"))
     check("`demo` restarts it and asks the builder for the link and a reminder of the change",
-          ok and told and served("first") and f"http://{CARD}.localhost:{port()}/" in asked("Prepare a demo")[0]["text"], said)
+          ok and told and before and served("first", before["pid"])
+          and f"http://{CARD}.localhost:{port()}/" in asked("Prepare a demo")[0]["text"], said)
     idle(BUILDER)
     ends("built", "built", ["echo third > page.txt", "git commit -qam 'Change the text'", f"mork ctl preview {CARD} restart"],
          review=2.0)
