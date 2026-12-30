@@ -227,7 +227,7 @@ def choosing():
     scene("2. A resumed conversation, other models, and a message during a turn")
     before = calls(FOREMAN)[-1]["conversation"]
     for model, effort in (("gemini-4-carbon", "low"), ("claude-opus-5-5", "high"), ("gemini-4-neon", "high")):
-        pick(FOREMAN, model, effort)
+        pick(FOREMAN, model, effort, "--cli", "agy")
         since = time.time()
         does(FOREMAN, f"on-{model}")
         as_recorded(FOREMAN, since, f"a turn on {model}")

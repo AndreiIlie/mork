@@ -317,8 +317,9 @@ def no_login(seat):
     return within("the login to go", lambda: "mork.sock" in left() and "login" not in left())
 
 
-def pick(seat, model, effort):
-    ok, said = ctl("pick", seat, "--model", model, "--effort", effort)
+def pick(seat, model, effort, *cli):
+    """Picks the seat's model, on the CLI that `--cli` names when several CLIs offer that model."""
+    ok, said = ctl("pick", seat, *cli, "--model", model, "--effort", effort)
     if not ok:
         raise RuntimeError(f"pick for {seat}: {said}")
 
@@ -344,7 +345,10 @@ def view(seat):
 def offers(seat):
     """Compares the CLIs whose models the picker offers the seat with those that a pick takes, and leaves its model."""
     a = agent(seat)
-    shown, had = {m["cli"] for m in view(seat)[1]["choices"]}, a.get("pending") or a["choice"]
+    offer, had = view(seat)[1], a.get("pending") or a["choice"]
+    # As the window does, which leaves out a Claude model that no account allows.
+    shown = {m["cli"] for m in offer["choices"] if m["cli"] != "claude"
+             or any(m["model"] not in c["exclude_models"] for c in offer.get("accounts", ()))}
     said = {cli: ctl("pick", seat, "--cli", cli, "--model", model, "--effort", effort)
             for cli, (model, effort) in MODELS.items()}
     ok, back = ctl("pick", seat, "--cli", had["cli"], "--model", had["model"], "--effort", had["effort"])
