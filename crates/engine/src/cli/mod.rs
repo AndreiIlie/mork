@@ -14,6 +14,7 @@ pub mod live;
 pub mod turn;
 mod usage;
 pub mod vibe;
+mod vibe_confirm;
 mod vibe_stream;
 
 use serde_json::Value;
@@ -155,7 +156,8 @@ impl StreamState {
 
     /// Sets the expected session identity, model, and effort verified on Vibe `session/start` and `session/resume`.
     pub fn set_vibe_expected(&mut self, session: &str, model: &str, effort: mork_types::config::Effort) {
-        self.vibe.expected = Some(vibe::Expected { session: session.to_owned(), model: model.to_owned(), effort });
+        self.vibe.expected =
+            Some(vibe_confirm::Expected { session: session.to_owned(), model: model.to_owned(), effort });
     }
 }
 

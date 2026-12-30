@@ -1,16 +1,18 @@
-//! Vibe's app-server (`vibe-app-server` stdio JSON-RPC): argv, wall guard, seat config, tool restrictions,
-//! pre-turn session verification, and live stdin driver (`Live::Vibe`).
+//! Vibe's app-server (`vibe-app-server` stdio JSON-RPC): argv, wall guard, seat config, tool restrictions, and live
+//! stdin driver (`Live::Vibe`).
 
 use std::collections::VecDeque;
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use mork_types::config::{Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH, Seat};
+use mork_types::config::{Cli, Effort, MISTRAL_5_FLASH, Seat};
 use mork_types::job::WallMode;
 use serde_json::{Value, json};
 
 use super::live::Delivery;
+use super::vibe_confirm::{self, Expected, rpc_error, verify_init};
+use crate::clock;
 
 pub(crate) const INIT_ID: u64 = 1;
 pub(crate) const OPEN_ID: u64 = 2;
@@ -18,6 +20,8 @@ pub(crate) const TURN_ID: u64 = 3;
 const INTERRUPT_ID: u64 = 4;
 // Steers are numbered apart from the handshake and interrupt requests.
 const FIRST_STEER: u64 = 100;
+// How long an open session may take to say which model and effort it has.
+const CONFIRMS: Duration = Duration::from_secs(30);
 // Vibe 3.2.7 requires an explicit empty params object on initialized.
 const INITIALIZED_NOTIFICATION: &str = r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#;
 
@@ -28,14 +32,6 @@ const ALWAYS_DISABLED_TOOLS: &str = "task ask_user_question start_session send_t
     set_pr_auto_merge attach_pull_request detach_pull_request";
 
 const WEB_DISABLED_TOOLS: [&str; 4] = ["web_search", "web_fetch", "open_url", "connector_web_search_web_search"];
-
-/// Expected session identity and pins verified before any `turn/start`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Expected {
-    pub session: String,
-    pub model: String,
-    pub effort: Effort,
-}
 
 /// Parameters constructing a `Vibe` live stdin driver from `Live::Vibe`.
 pub struct StartParams<'a> {
@@ -83,68 +79,6 @@ pub fn disabled_tools(web: bool) -> Vec<&'static str> {
     out
 }
 
-/// Whether `actual` confirms `expected`, accepting Vibe's resolved `mistral-5-0-flash` id for `mistral-5-flash`.
-pub fn model_matches(expected: &str, actual: &str) -> bool {
-    actual == expected || (expected == MISTRAL_5_FLASH && actual == MISTRAL_5_0_FLASH)
-}
-
-/// Verifies `initialize` returned no RPC error and bound OIDC credentials.
-pub fn verify_init(ev: &Value) -> Result<(), String> {
-    if let Some(err) = rpc_error(ev) {
-        return Err(format!("vibe initialize failed: {err}"));
-    }
-    match ev.pointer("/result/cliAuthMechanism").and_then(Value::as_str) {
-        Some("oidc") => Ok(()),
-        Some(other) => Err(format!("vibe-app-server did not bind OIDC auth (got `{other}`)")),
-        None => Err("vibe-app-server initialize omitted cliAuthMechanism".into()),
-    }
-}
-
-/// Positively confirms session ID, effective model, and explicit reasoning effort before any `turn/start`.
-pub fn verify_session(expected: &Expected, ev: &Value) -> Result<(String, String), String> {
-    if let Some(err) = rpc_error(ev) {
-        return Err(format!("vibe session open failed: {err}"));
-    }
-    let session = ev.pointer("/result/state/session").ok_or("vibe session response omitted state.session")?;
-    let id = session
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .ok_or("vibe session response omitted session id")?;
-    if !expected.session.is_empty() && !id.eq_ignore_ascii_case(&expected.session) {
-        return Err(format!("vibe session id mismatch: expected `{}`, got `{id}`", expected.session));
-    }
-    let model = session
-        .get("model")
-        .and_then(Value::as_str)
-        .filter(|m| !m.is_empty())
-        .ok_or("vibe session response omitted effective model")?;
-    if !model_matches(&expected.model, model) {
-        return Err(format!("vibe model mismatch: expected `{}`, got `{model}`", expected.model));
-    }
-    let effort = session
-        .get("reasoningEffort")
-        .and_then(Value::as_str)
-        .filter(|e| !e.is_empty())
-        .ok_or("vibe session response omitted explicit reasoningEffort")?;
-    if effort != expected.effort.as_str() {
-        return Err(format!("vibe reasoningEffort mismatch: expected `{}`, got `{effort}`", expected.effort.as_str()));
-    }
-    if session.pointer("/status/type").and_then(Value::as_str) == Some("archived") {
-        return Err("vibe session is archived".into());
-    }
-    if session.get("readOnlyReason").is_some_and(|v| !v.is_null()) {
-        return Err("vibe session is read-only".into());
-    }
-    Ok((id.to_owned(), model.to_owned()))
-}
-
-pub(crate) fn rpc_error(ev: &Value) -> Option<String> {
-    let err = ev.get("error").filter(|e| !e.is_null())?;
-    let msg = err.get("message").and_then(Value::as_str).unwrap_or("vibe RPC error");
-    Some(msg.to_owned())
-}
-
 /// Strictly sequential `vibe-app-server` stdio JSON-RPC driver for one Mork turn.
 #[derive(Debug)]
 pub struct Vibe {
@@ -163,6 +97,10 @@ pub struct Vibe {
     done: bool,
     retrying: bool,
     interrupted: bool,
+    // Its session is open since then, and hasn't said yet which model and effort it has.
+    opened: Option<Instant>,
+    confirmed: bool,
+    refused: Option<String>,
 }
 
 impl Vibe {
@@ -186,6 +124,9 @@ impl Vibe {
             done: false,
             retrying: false,
             interrupted: false,
+            opened: None,
+            confirmed: false,
+            refused: None,
         };
         (vibe, vec![init_request("mork").to_string()])
     }
@@ -202,7 +143,11 @@ impl Vibe {
                 let no = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "not supported"}});
                 return vec![no.to_string()];
             }
-            self.notification(method, ev.get("params").unwrap_or(&Value::Null));
+            let params = ev.get("params").unwrap_or(&Value::Null);
+            if method == vibe_confirm::UPDATED && !self.confirmed {
+                return self.on_updated(params);
+            }
+            self.notification(method, params);
             return Vec::new();
         }
         match id.and_then(Value::as_u64) {
@@ -221,20 +166,60 @@ impl Vibe {
     }
 
     fn on_init(&mut self, ev: &Value) -> Vec<String> {
-        if verify_init(ev).is_err() {
-            self.done = true;
-            return Vec::new();
+        if let Err(why) = verify_init(ev) {
+            return self.refuse(why);
         }
         vec![INITIALIZED_NOTIFICATION.to_owned(), self.open_session()]
     }
 
     fn on_open(&mut self, ev: &Value) -> Vec<String> {
-        let Ok((sid, _model)) = verify_session(&self.expected, ev) else {
-            self.done = true;
-            return Vec::new();
-        };
-        self.session = Some(sid.clone());
+        match vibe_confirm::opened(&self.expected, ev) {
+            Err(why) => self.refuse(why),
+            Ok(sid) => {
+                (self.session, self.opened) = (Some(sid), Some(clock::instant()));
+                self.begin()
+            }
+        }
+    }
+
+    fn on_updated(&mut self, params: &Value) -> Vec<String> {
+        match vibe_confirm::confirmed(&self.expected, params) {
+            None => Vec::new(),
+            Some(Err(why)) => self.refuse(why),
+            Some(Ok(_)) => {
+                self.confirmed = true;
+                self.begin()
+            }
+        }
+    }
+
+    // The task goes out once the session is open and has shown its model and effort, whichever is told first.
+    fn begin(&mut self) -> Vec<String> {
+        let Some(sid) = self.session.clone().filter(|_| self.confirmed) else { return Vec::new() };
+        self.opened = None;
         vec![self.turn_start(&sid)]
+    }
+
+    fn refuse(&mut self, why: String) -> Vec<String> {
+        (self.done, self.refused) = (true, Some(why));
+        Vec::new()
+    }
+
+    /// Gives the turn up once its session has been open too long without showing its model and effort.
+    pub fn overdue(&mut self) {
+        if !self.done && self.opened.is_some_and(|at| clock::elapsed(at) >= CONFIRMS) {
+            self.refuse("vibe didn't confirm the session's model and effort, so the task wasn't sent".into());
+        }
+    }
+
+    /// Why Vibe wasn't given its task.
+    pub fn refused(&self) -> Option<&str> {
+        self.refused.as_deref()
+    }
+
+    /// Numbers the next steer after one that an earlier driver of the turn sent.
+    pub fn steered(&mut self, id: u64) {
+        self.next_id = self.next_id.max(id + 1);
     }
 
     fn open_session(&self) -> String {

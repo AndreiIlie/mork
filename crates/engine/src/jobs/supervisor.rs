@@ -91,7 +91,7 @@ fn own(job: &JobDir) -> io::Result<()> {
         ended_ms: clock::now_ms(),
         stopped,
         left,
-        error: None,
+        error: feed.as_ref().and_then(Feed::refused).map(str::to_owned),
         lost: None,
     };
     drop(_proxy);

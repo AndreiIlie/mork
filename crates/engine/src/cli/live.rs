@@ -168,24 +168,36 @@ impl Driver {
         }
     }
 
-    /// What time alone brings: the next ask for the account.
+    /// What time alone brings: the next ask for Codex's account, or the end of a Vibe turn that confirms nothing.
     pub fn due(&mut self) -> Option<String> {
-        let Self::Codex(c) = self else { return None };
+        let c = match self {
+            Self::Codex(c) => c,
+            Self::Vibe(v) => {
+                v.overdue();
+                return None;
+            }
+            Self::Claude { .. } | Self::Agy => return None,
+        };
         let (_, id) = c.again.take_if(|(at, _)| clock::elapsed(*at) >= ASKED_AGAIN)?;
         Some(asks_account(id))
     }
 
     /// Numbers the next steer after one that an earlier driver of the turn sent.
     pub fn steered(&mut self, id: u64) {
-        if let Self::Codex(c) = self {
-            c.next_id = c.next_id.max(id + 1);
+        match self {
+            Self::Codex(c) => c.next_id = c.next_id.max(id + 1),
+            Self::Vibe(v) => v.steered(id),
+            Self::Claude { .. } | Self::Agy => {}
         }
     }
 
     /// Why the turn's CLI wasn't given its task.
     pub fn refused(&self) -> Option<&str> {
-        let Self::Codex(c) = self else { return None };
-        c.refused.as_deref()
+        match self {
+            Self::Codex(c) => c.refused.as_deref(),
+            Self::Vibe(v) => v.refused(),
+            Self::Claude { .. } | Self::Agy => None,
+        }
     }
 
     /// Whether a queued steer can begin writing to the turn now.

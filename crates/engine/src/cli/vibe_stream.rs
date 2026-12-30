@@ -7,7 +7,8 @@ use mork_types::cost::Tokens;
 use mork_types::seen::{DetailKind, StepStatus};
 use serde_json::Value;
 
-use super::vibe::{self, Expected, INIT_ID, OPEN_ID, TURN_ID};
+use super::vibe::{INIT_ID, OPEN_ID, TURN_ID};
+use super::vibe_confirm::{self, Expected};
 use super::{ContextReport, StreamState, claude, codex, command, turn};
 
 /// Per-stream Vibe projection state kept inside `StreamState`.
@@ -15,6 +16,9 @@ use super::{ContextReport, StreamState, claude, codex, command, turn};
 pub struct VibeState {
     pub expected: Option<Expected>,
     init_ok: bool,
+    // The open session, and its model once it has shown that and its effort.
+    opened: Option<String>,
+    confirmed: Option<String>,
     entries: BTreeMap<String, Value>,
     model_outputs: BTreeSet<String>,
     last_assistant: Option<String>,
@@ -34,14 +38,14 @@ pub fn read_line(st: &mut StreamState, line: &str, end: u64) {
 
 fn response(st: &mut StreamState, ev: &Value) {
     match ev.get("id").and_then(Value::as_u64) {
-        Some(INIT_ID) => match vibe::verify_init(ev) {
+        Some(INIT_ID) => match vibe_confirm::verify_init(ev) {
             Ok(()) => st.vibe.init_ok = true,
             Err(words) => failed(st, words),
         },
         Some(OPEN_ID) => on_open(st, ev),
-        Some(TURN_ID) if vibe::rpc_error(ev).is_some() => {
+        Some(TURN_ID) if vibe_confirm::rpc_error(ev).is_some() => {
             error_flags(st, ev.get("error"));
-            failed(st, vibe::rpc_error(ev).unwrap_or_else(|| "vibe turn/start failed".into()));
+            failed(st, vibe_confirm::rpc_error(ev).unwrap_or_else(|| "vibe turn/start failed".into()));
         }
         _ => {}
     }
@@ -56,12 +60,10 @@ fn on_open(st: &mut StreamState, ev: &Value) {
         failed(st, "vibe stream has no expected session specification".into());
         return;
     };
-    match vibe::verify_session(&expected, ev) {
-        Ok((sid, model)) => {
-            st.session_started = true;
-            turn::started(st);
-            st.thread = Some(sid);
-            st.model = Some(model);
+    match vibe_confirm::opened(&expected, ev) {
+        Ok(sid) => {
+            st.vibe.opened = Some(sid);
+            begun(st);
         }
         Err(words) => {
             error_flags(st, ev.get("error"));
@@ -70,10 +72,30 @@ fn on_open(st: &mut StreamState, ev: &Value) {
     }
 }
 
+fn on_updated(st: &mut StreamState, params: &Value) {
+    let Some(expected) = st.vibe.expected.clone().filter(|_| st.vibe.confirmed.is_none()) else { return };
+    match vibe_confirm::confirmed(&expected, params) {
+        None => {}
+        Some(Ok(model)) => {
+            st.vibe.confirmed = Some(model);
+            begun(st);
+        }
+        Some(Err(words)) => failed(st, words),
+    }
+}
+
+fn begun(st: &mut StreamState) {
+    let (Some(sid), Some(model)) = (st.vibe.opened.clone(), st.vibe.confirmed.clone()) else { return };
+    st.session_started = true;
+    turn::started(st);
+    (st.thread, st.model) = (Some(sid), Some(model));
+}
+
 fn notification(st: &mut StreamState, method: &str, params: &Value, end: u64) {
-    if method == "session/compacted" {
-        on_compacted(st, params);
-        return;
+    match method {
+        "session/compacted" => return on_compacted(st, params),
+        vibe_confirm::UPDATED => return on_updated(st, params),
+        _ => {}
     }
     if let (Some(root), Some(sid)) = (st.thread.as_deref(), params.get("sessionId").and_then(Value::as_str))
         && root != sid
