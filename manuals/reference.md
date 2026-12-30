@@ -246,11 +246,11 @@ Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
 On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, candidates, landings and pushes, plus the forge calls that open, update, read and merge a full card's PR, and forge reads, thread reads and posting for a PR review.
 A report card's `start` is refused with nothing made in a project that lists `copy` files, and creates no host working clone, host `install` or host preview port.
-A full card's `start` is refused with nothing made in a project that lists `copy` files, and for a visual card or one whose last run was visual.
+A full card's `start` is refused with nothing made in a project that lists `copy` files.
 It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
 `review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
-A full card runs `preview` and `demo` in its builder's container, as `### preview` says; `visual` is refused for one that runs.
+A full card runs `preview` and `demo` in its builder's container, as `### preview` says.
 A look-back runs as a report card does and is refused with nothing made for the same `copy` files: scheduled and automatic look-backs pass such a project over.
 Fork PRs stay excluded.
 No seat of a container card runs on the host instead, and nothing of a container card does but Git and forge calls, even if the section is removed while the card lives.

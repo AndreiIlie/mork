@@ -113,13 +113,6 @@ fn start_in(
     }
     let visual = !sandboxed && super::visual::of_run(&c, options.visual, prior.as_ref())?;
     let owns = crate::container::clones::owns(&c);
-    if visual && owns {
-        return Err(format!(
-            "{id}'s builder runs in a container, which visual mode doesn't cover: a visual card, or one whose last run was \
-             visual, can't start in {}",
-            bc.project
-        ));
-    }
     super::stops::stop_owed(p, id, ctx);
     c.acceptance = bc.acceptance.clone();
     // A report's containers serve no preview, so its card takes none of the host's ports.

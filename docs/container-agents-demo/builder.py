@@ -177,7 +177,8 @@ def asked(headline):
 def prepare():
     checks = f"checks = '{CHECKS}'"
     alone = f'{SEATS}[seats.builder]\nwall = "none"\n[seats.review-foreman]\nwall = "none"\n{SOLO_PROJECT}{BACKED_UP}\n'
-    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{BACKED_UP}', alone, ["A full card.", "Another full card."],
+    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{BACKED_UP}', alone,
+            ["A full card.", "Another full card.", "A visual full card."],
             own="", test="sh tools/test.sh")
     host_project(["A full card on the host."])
     git("init", "-q", "--bare", SOLO_SPARE)
@@ -203,15 +204,8 @@ def prepare():
     os.symlink(f"{ROOT}/mork.toml", f"{HOME}/work/{CARD}/settings")
 
 
-def refusals():
-    scene("1. What a full card can't have yet in such a project is refused, and nothing is made")
-    made = lambda: rows("select kind, id from entities where kind in ('card', 'agent', 'container')")
-    ok, said = ctl("start", "demo-2", "--mode", "full", "--visual", "--difficulty", "2.0")
-    check("a visual card", not ok and "container" in said and not made(), said)
-
-
 def cloning():
-    scene("2. The builder's container has the card's one clone")
+    scene("1. The builder's container has the card's one clone")
     ok, said = ctl("start", CARD, "--mode", "full", "--difficulty", "2.0")
     if not ok:
         raise RuntimeError(f"start: {said}")
@@ -240,7 +234,7 @@ def cloning():
 
 
 def briefing():
-    scene("3. The checkout is opened for the build only as Mork left it")
+    scene("2. The checkout is opened for the build only as Mork left it")
     ends("outline", "brief-ready", [f"mork ctl deliverables {CARD} {' '.join(OUTLINE)}"], handoff="Begin with one.txt.")
     wait("the outline's approval to be asked", lambda: any(a["open"] and a["kind"] == "approve-brief" for a in entities("ask")))
     ok, said = ctl("approve", CARD)
@@ -264,7 +258,7 @@ def briefing():
 
 
 def building():
-    scene("4. A clean commit is taken into Mork's own repository, and nothing else")
+    scene("3. A clean commit is taken into Mork's own repository, and nothing else")
     refused = "Commit your changes"
     seen = len(asked(refused))
     ends("one", "built", [*PLANTING, "echo one > one.txt", "git add one.txt", "git commit -qm One",
@@ -289,7 +283,7 @@ def building():
 
 
 def helping(head):
-    scene("5. A researcher has a clone of its own, and nothing it writes there is the card's")
+    scene("4. A researcher has a clone of its own, and nothing it writes there is the card's")
     ends("ask", "working", [f"mork ctl spawn {CARD} researcher 'Look around.' --difficulty code=2.0"])
     begun(RESEARCHER)
     check("it is made at the last commit taken, on no branch",
@@ -314,7 +308,7 @@ def move_base(name):
 
 
 def basing():
-    scene("6. A newer base comes in as a commit, and no file moves")
+    scene("5. A newer base comes in as a commit, and no file moves")
     tip = move_base("base.txt")
     before = there("rev-parse", "HEAD")
     # Mork fetches the base when another card starts.
@@ -336,7 +330,7 @@ def basing():
 
 
 def losing(head, tip):
-    scene("7. A container that Docker lost is replaced on `resume`, from the last commit taken")
+    scene("6. A container that Docker lost is replaced on `resume`, from the last commit taken")
     quiet()
     old = container(BUILDER)
     docker("rm", "-f", old["id"])
@@ -353,7 +347,7 @@ def losing(head, tip):
 
 
 def voiding(tip):
-    scene("8. The last commit is checked and tested in its builder's clone, and a file that a run leaves there voids it")
+    scene("7. The last commit is checked and tested in its builder's clone, and a file that a run leaves there voids it")
     ends("plan-2", "brief-ready")
     wait("the request to build", lambda: len(asked("Build it")) == 2)
     idle(BUILDER)
@@ -376,7 +370,7 @@ def voiding(tip):
 
 
 def joining():
-    scene("9. The checks outlive their Mini-Mork, and a base that moves meanwhile comes back to the builder")
+    scene("8. The checks outlive their Mini-Mork, and a base that moves meanwhile comes back to the builder")
     ends("ignored", "built", ['touch "$HOME/hold-checks"', "echo report.txt >> .gitignore", "git add .gitignore",
                               "git commit -qm 'Ignore the report'"], review=2.0)
     head = there("rev-parse", "HEAD")
@@ -402,7 +396,7 @@ def ours(text):
 
 
 def passing(tip):
-    scene("10. The next round begins beside the suite, which ends while Mork is away, and what passes is tied to one"
+    scene("9. The next round begins beside the suite, which ends while Mork is away, and what passes is tied to one"
           " commit, image and command")
     ends("joined", "built", ['touch "$HOME/hold-test"', "git merge -q --no-edit origin/master"], review=2.0)
     head = there("rev-parse", "HEAD")
@@ -442,7 +436,7 @@ def passing(tip):
 
 
 def failing(head):
-    scene("11. A round fails: each finding is a folder that its author alone changes, and nothing else leaves a clone")
+    scene("10. A round fails: each finding is a folder that its author alone changes, and nothing else leaves a clone")
     proof = f"Run `sh {FOUND}/existing/<n>/index.sh` from the root: it exits 1."
     looks = {
         REVIEWER: [*finding("text", "one.txt", "one.txt has the wrong word", proof, index_sh=SCRIPT, wanted="fixed\n"),
@@ -515,7 +509,7 @@ def failing(head):
 
 
 def correcting(head, theirs, first, own, completed):
-    scene("12. The correction is reviewed in the same clones, made again for it, by the proof that its builder ran")
+    scene("11. The correction is reviewed in the same clones, made again for it, by the proof that its builder ran")
     boxes = [container(s)["id"] for s in (FOREMAN, REVIEWER)]
     proof = f"sh {FOUND}/existing/{first}/index.sh"
     ends("fix", "built", [f"! {proof}", "echo fixed > one.txt", proof, "echo too >> two.txt", *bringing(lambda hook: PLANTED),
@@ -558,7 +552,7 @@ def follows(repo, does):
 
 
 def landing(fixed, own):
-    scene("13. What passed lands and is backed up at the second try, and what the builder's clone still held is kept")
+    scene("12. What passed lands and is backed up at the second try, and what the builder's clone still held is kept")
     wait("the suite on the fix", lambda: results("suite.result")[-1]["head"] == fixed)
     quiet()
     # Mork's look at the clone after the last turn has Git lock the files that this commit needs.
@@ -615,7 +609,7 @@ def landing(fixed, own):
 
 
 def solo():
-    scene("14. In a project without the section a card lands from the host, and the hooks that it brings run")
+    scene("13. In a project without the section a card lands from the host, and the hooks that it brings run")
     builder, clone = f"{SOLO}/builder", f"{HOME}/clones/{SOLO}"
     this = lambda: next(c for c in entities("card") if c["id"] == SOLO)
     asked_there = lambda headline: [m for m in asked(headline) if m["place"] == SOLO]
@@ -657,12 +651,127 @@ def solo():
     check("the hooks of the project with containers still have set nothing off", not os.path.exists(MARK))
 
 
+def visual():
+    scene("14. A visual full card runs in containers with attachments, operator approvals, brief, toggles and rerun")
+    cid, seat, rev = "demo-3", "demo-3/builder", "branch-demo-demo-3"
+    foreman = f"{rev}/foreman"
+    ref1, ref2 = f"{ROOT}/reference.txt", f"{ROOT}/reference-2.txt"
+    write(ref1, "reference-v1\n")
+    write(ref2, "reference-v2\n")
+    this = lambda: next(c for c in entities("card") if c["id"] == cid)
+    msgs = lambda headline: [m for m in messages("") if m["place"] == cid and m["headline"] == headline
+                             and m["from"] == "engine"]
+    open_brief = lambda: [a for a in entities("ask") if a["open"] and a["place"] == cid
+                          and a["kind"] == "approve-brief"]
+
+    def take(name, outcome, run=(), **reply):
+        idle(seat)
+        tell(seat, name, run=in_clone(run), outcome=outcome, hand=HAND, reply=reply)
+        did(seat, name)
+        wrong = [r for r in log(seat, "ran", name) if r["code"] != 0]
+        if wrong:
+            raise RuntimeError(f"{seat}'s step {name}: {wrong}")
+
+    def check_ref(target, name, want, label):
+        at = f"/run/mork/attachments/{cid}"
+        code, text = inside(target, "cat", f"{at}/files/{name}")
+        lst = inside(target, "cat", f"{at}/list.txt")
+        ro = inside(target, "touch", f"{at}/files/nope")[0]
+        check(label, code == 0 and text == want and lst[0] == 0 and name in lst[1] and ro != 0, (code, text, lst, ro))
+
+    def require_operator(label):
+        asks = wait(f"{cid}'s {label} approval", open_brief)
+        check(f"{label}: approval stays unrouted for the operator", not asks[0].get("given"), asks[0])
+        ok, said = ctl("--as", "orchestrator:demo", "approve", cid)
+        check(f"{label}: orchestrator approve is refused", not ok, said)
+        ok, said = ctl("approve", cid)
+        check(f"{label}: operator approve succeeds", ok, said)
+
+    ok, said = ctl("card.attach", cid, ref1)
+    check("attaching a reference before start succeeds", ok, said)
+    ok, said = ctl("start", cid, "--mode", "full", "--visual", "--difficulty", "2.0")
+    check("a visual full card starts in containers", ok and this()["visual"] is True, said)
+    begun(seat)
+    check_ref(seat, "reference.txt", "reference-v1", "the builder container reads the attachment read-only")
+    take("outline", "brief-ready", [f"mork ctl deliverables {cid} 'Part | Add visual.txt | backend=2.0'"],
+         handoff="Read reference.txt.")
+    require_operator("outline")
+    ok, said = ctl("card.attach", cid, ref2)
+    check("attachments are frozen after outline approval", not ok and "frozen" in said, said)
+    wait("demo-3's planning turn", lambda: len(msgs("Plan the next deliverable")) == 1)
+    idle(seat)
+    check_ref(seat, "reference.txt", "reference-v1", "the planning session still reads the attachment read-only")
+    take("plan", "brief-ready")
+    asks = wait("demo-3's plan approval", open_brief)
+    check("visual plan waits at brief with no Build it message",
+          this()["stage"] == "brief" and not asks[0].get("given") and not msgs("Build it"), asks[0])
+    ok, said = ctl("--as", "orchestrator:demo", "approve", cid)
+    check("plan: orchestrator approve is refused", not ok, said)
+    ok, said = ctl("approve", cid)
+    check("plan: operator approve succeeds", ok, said)
+    wait("demo-3's Build it", lambda: len(msgs("Build it")) == 1)
+    idle(seat)
+    check("demo-3 enters build", this()["stage"] == "build", this()["stage"])
+
+    ok, said = ctl("brief", cid, "Check updated reference.")
+    check("brief withdraws the visual card's approval", ok, said)
+    wait("demo-3's replacement brief request", lambda: len(msgs("Agree the new plan")) == 1)
+    idle(seat)
+    ok, said = ctl("card.attach", cid, ref2)
+    check("brief reopens attachments for updates", ok, said)
+    wait("demo-3's attachment update", lambda: len(msgs("Attachments changed")) == 1)
+    idle(seat)
+    ok, said = ctl("visual", cid, "--off")
+    check("visual --off works on a live container full card", ok and this()["visual"] is False, said)
+    ok, said = ctl("visual", cid)
+    check("visual turns back on on a live container full card", ok and this()["visual"] is True, said)
+    wait("demo-3's visual approval request", lambda: len(msgs("Visual approval is on")) == 1)
+    idle(seat)
+    take("outline-2", "brief-ready", [f"mork ctl deliverables {cid} 'Part | Add visual.txt | backend=2.0'"],
+         handoff="Read reference-2.txt.")
+    require_operator("replacement outline")
+    wait("demo-3's second planning turn", lambda: len(msgs("Plan the next deliverable")) == 2)
+    idle(seat)
+    take("plan-2", "brief-ready")
+    asks = wait("demo-3's replacement plan approval", open_brief)
+    check("replacement visual plan waits with no Continue the build message",
+          this()["stage"] == "brief" and not asks[0].get("given") and not msgs("Continue the build"), asks[0])
+    ok, said = ctl("--as", "orchestrator:demo", "approve", cid)
+    check("replacement plan: orchestrator approve is refused", not ok, said)
+    ok, said = ctl("approve", cid)
+    check("replacement plan: operator approve succeeds", ok, said)
+    wait("demo-3's Continue the build", lambda: len(msgs("Continue the build")) == 1)
+    idle(seat)
+    take("ship", "built", ["echo report.txt >> .gitignore", "git add .gitignore",
+                           "echo visual > visual.txt", "git add visual.txt", "git commit -qm Visual"], review=2.0)
+    rev_rounds = lambda: [c["review"]["rounds"] for c in entities("card") if c["id"] == rev]
+    wait("demo-3's review round 1", lambda: (r := rev_rounds()) and r[0] and r[0][-1].get("asked"))
+    begun(foreman)
+    check_ref(foreman, "reference-2.txt", "reference-v2",
+              "the linked review foreman's container reads the updated attachment read-only")
+
+    left = lambda: [c for c in entities("container") if c["card"] in (cid, rev)]
+    ok, said = ctl("close", cid, "visual exercise done")
+    check("closing the visual card removes its containers",
+          ok and within("demo-3's containers to go", lambda: not left()), said)
+    before_turns = len(turns(seat))
+    ok, said = ctl("start", cid, "--mode", "full", "--difficulty", "2.0")
+    check("rerunning without --visual inherits visual mode",
+          ok and this()["visual"] is True and this()["run"] == 2, said)
+    wait("demo-3's rerun turn", lambda: len(turns(seat)) > before_turns)
+    idle(seat)
+    check_ref(seat, "reference-2.txt", "reference-v2",
+              "the rerun builder container still reads the attached reference read-only")
+    ok, said = ctl("close", cid, "rerun check done")
+    check("closing the rerun removes its containers",
+          ok and within("demo-3's rerun containers to go", lambda: not left()), said)
+
+
 def run():
     prepare()
     start()
     common.PLACES.clear()
     common.PLACES[BUILDER] = CARD
-    refusals()
     cloning()
     briefing()
     head = building()
@@ -673,6 +782,7 @@ def run():
     head = passing(joining())
     landing(*correcting(head, *failing(head)))
     solo()
+    visual()
 
 
 if __name__ == "__main__":

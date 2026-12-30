@@ -137,8 +137,8 @@ class Forge:
 class Full:
     """A full card, in containers or on the host, with its builder's clone and the review of its branch."""
 
-    def __init__(self, cid, forge, contained=True):
-        self.id, self.forge, self.contained = cid, forge, contained
+    def __init__(self, cid, forge, contained=True, visual=False):
+        self.id, self.forge, self.contained, self.visual = cid, forge, contained, visual
         self.builder, self.verify = f"{cid}/builder", f"{cid}/verify"
         self.clone = f"/work/{forge.project}" if contained else f"{HOME}/clones/{cid}"
         self.mork = "mork" if contained else BIN
@@ -212,18 +212,35 @@ class Full:
 
     def starts(self):
         """From its start to the request to build."""
-        ok, said = ctl("start", self.id, "--mode", "full", "--difficulty", "2.0")
+        flags = ["--visual"] if self.visual else []
+        ok, said = ctl("start", self.id, "--mode", "full", *flags, "--difficulty", "2.0")
         if not ok:
             raise RuntimeError(f"start {self.id}: {said}")
+        if self.visual:
+            check(f"{self.id} starts in visual mode", self.card()["visual"] is True)
         wait(f"{self.builder}'s first turn", lambda: turns(self.builder))
         self.seat_takes(self.builder, "outline", "brief-ready",
                         [f"{self.mork} ctl deliverables {self.id} {OUTLINE}"], handoff="Begin.")
-        wait("the outline's approval to be asked", lambda: self.asks("approve-brief"))
+        asks = wait("the outline's approval to be asked", lambda: self.asks("approve-brief"))
+        if self.visual:
+            check(f"{self.id}: outline approval stays with the operator", not asks[0].get("given"), asks[0])
+            ok, said = ctl("--as", f"orchestrator:{self.forge.project}", "approve", self.id)
+            check(f"{self.id}: orchestrator cannot approve the visual outline", not ok, said)
         ok, said = ctl("approve", self.id)
         if not ok:
             raise RuntimeError(f"approve {self.id}: {said}")
         wait("the planning turn", lambda: self.asked("Plan the next deliverable"))
         self.seat_takes(self.builder, "plan", "brief-ready")
+        if self.visual:
+            asks = wait("the plan's approval to be asked", lambda: self.asks("approve-brief"))
+            check(f"{self.id}: plan approval stays with the operator",
+                  not asks[0].get("given") and self.card()["stage"] == "brief" and not self.asked("Build it"),
+                  asks[0])
+            ok, said = ctl("--as", f"orchestrator:{self.forge.project}", "approve", self.id)
+            check(f"{self.id}: orchestrator cannot approve the visual plan", not ok, said)
+            ok, said = ctl("approve", self.id)
+            if not ok:
+                raise RuntimeError(f"approve plan {self.id}: {said}")
         wait("the request to build", lambda: self.asked("Build it"))
         idle(self.builder)
 
@@ -451,8 +468,7 @@ def on_the_host(forge):
 def refusals():
     scene("2. What a full card can't have in such a project is refused, and nothing is made")
     made = lambda: [c["id"] for c in entities("card") if not c["id"].startswith(("host", "branch-host", "pr-host"))]
-    for what, words, cid, more in (("a visual card", "container", "demo-1", ["--visual"]),
-                                   ("a project with `copy` files", "`copy`", "copied-1", []),
+    for what, words, cid, more in (("a project with `copy` files", "`copy`", "copied-1", []),
                                    ("checks that no container can run", "`checks`", "unfit-1", [])):
         ok, said = ctl("start", cid, "--mode", "full", "--difficulty", "2.0", *more)
         check(what, not ok and "container" in said and words in said and not made(), said)
@@ -746,7 +762,7 @@ def run():
     start()
     on_the_host(host)
     refusals()
-    first = Full("demo-1", demo)
+    first = Full("demo-1", demo, visual=True)
     moved_base(first, *publishing(first, *failing(first)))
     outside_pushes(demo)
     on_github(hub)

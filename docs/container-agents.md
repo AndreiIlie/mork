@@ -108,7 +108,7 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 
 [builder.py](container-agents-demo/builder.py) takes one full card of two deliverables from its start to its landing:
 
-- A visual card is refused, and the full card gets its one clone in its builder's container, where the project's install runs before the first turn.
+- The full card gets its one clone in its builder's container, where the project's install runs before the first turn.
 - A commit and a change made before the plan's approval hold the request to build back until the builder has put its checkout back.
 - `built` with an uncommitted file is sent back, and a clean commit is taken into Mork's own repository, where the script compares it with the container's.
 - A researcher gets a clone of its own, with nothing installed in it, and its commit goes nowhere.
@@ -139,6 +139,7 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 
 - A second project without the section has a card too, whose two seats run on the host with the same stand-in and no wall.
   Its commit brings the same hooks, and its landing and its backup push set them off and the checkout's file-system monitor, as they always did.
+- A third full card, started with `--visual` and an attached reference, verifies read-only attachment delivery to the builder, operator-only outline and plan approvals with orchestrator `approve` refused, attachment freeze after outline approval, `brief` withdrawal and reattachment, live `visual --off` and `visual` switches, the updated attachment in the linked review foreman's container, and inherited visual mode on rerun.
 
 The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks that the landed commit brings.
 None does, at the refused push and its retry either.
@@ -311,7 +312,8 @@ Each repository writes down every update of a branch, so that the script can tel
 - On the host, with Bitbucket: somebody replaces the PR's branch by a commit that conflicts, while the card's head holds the base already.
   Once the alarm is acknowledged the builder is asked to merge the PR's head, which its clone has under a name of its own, and `origin/master` stays.
   The merged commit updates the same PR and merges on approval.
-- A visual card, a project with `copy` files and one with checks that no container can run are refused, and nothing is made.
+- A project with `copy` files and one with checks that no container can run are refused, and nothing is made.
+  The first card runs in visual mode, refusing orchestrator `approve` and waiting for operator `approve` on both its outline and its deliverable plan.
 - With Bitbucket, a first commit fails its suite and gets a reviewer's finding, and the forge has no branch, push or PR.
   The corrected commit passes.
   Mork is killed once the forge took its push and again once it made the PR, and goes on with both: one push and one PR, at the commit that passed the checks, the suite and the review.
@@ -905,7 +907,7 @@ Tokens are masked there, but for [one case](#before-a-real-account): the start o
 
 ## A full card's pilot
 
-This takes one small nonvisual full card through its whole life with real accounts: planning, build, checks and suite, review, one correction, landing and backup.
+This takes one small full card through its whole life with real accounts: planning, build, checks and suite, review, one correction, landing and backup.
 Nobody has run it.
 The builder's run above shows each of these steps with stand-ins, so the pilot would be the first to show real CLIs building and reviewing in a clone of their container's.
 It uses more quota than the live check: at least three seats, and the builder in several sessions.
@@ -919,7 +921,7 @@ It uses more quota than the live check: at least three seats, and the builder in
   In a Mork that already runs other work, a reload to this build is refused while a container of an older build exists, so end those cards first.
   Once this build has opened Mork's state, no older build opens it again.
 
-What such a project can't have: `copy` files or a visual card.
+What such a project can't have: `copy` files.
 If it is Mork's own project, its image must also be able to [build Mork](#the-self-builds-run).
 
 ### The image
