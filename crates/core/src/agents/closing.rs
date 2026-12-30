@@ -100,8 +100,8 @@ pub fn clone_going(state: &State, card: &str) -> bool {
     running || acting || state.owed_work.values().any(bundle)
 }
 
-/// Whether a card's clone removal is held after a failure (fac-591): a new run waits for its retry, which keeps the
-/// clone's mock aside before the clone goes.
+/// Whether a card's clone removal is held after a failure (fac-591): a new run waits for its retry, which saves what
+/// only that clone holds before it goes.
 pub fn removal_held(state: &State, card: &str) -> bool {
     state.actions.values().any(|x| {
         matches!(&x.what, ActionWhat::RemoveClone { card: c, .. } if c.as_str() == card)

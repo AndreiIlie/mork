@@ -165,7 +165,7 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             let current = c.card.as_ref().is_none_or(|k| k.run == *run || !k.stage.is_live());
             // The handoff goes to the records first: a copy that fails keeps the clone, for a retry.
             let handoff = if current { preserve(c, card, *run, &dir)? } else { None };
-            // The mock likewise: a later run carries on from it (fac-591).
+            // An older build's mock likewise: the clone may hold its only copy (fac-591).
             let mock = if current { super::mock_kept::keep(&c.home, card, *run, &dir).map_err(failed)? } else { None };
             if current {
                 let aside = c.home.proofs().join(card.as_str());

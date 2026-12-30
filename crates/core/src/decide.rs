@@ -121,11 +121,6 @@ pub enum Event {
         /// What makes it once only (`reload:<id>`), journaled with it so a repeat is seen.
         key: Option<String>,
     },
-    /// The mock worker reported a bind collision before it began listening.
-    MockPortCollision {
-        card: CardId,
-        port: u16,
-    },
     /// The engine chose what a new sandbox is called and made of, before it asks Docker for it.
     SandboxNamed {
         card: CardId,
@@ -299,8 +294,6 @@ pub enum Intent {
     CopyProofs { review: CardId, card: CardId, round: u32 },
     /// Remove a handoff's copy, `dir` under `project`'s records, its note deleted (fac-287).
     RemoveHandoff { project: mork_types::ProjectId, dir: String },
-    /// Remove a card's mock kept from an earlier clone, put into its new clone (fac-591).
-    DropMock { card: CardId },
     /// Hand message `seq` to running turn `job`, its words and images, for its CLI to read while it works (fac-389):
     /// each image copied from its source to its name in the turn's `$MORK_IO`, as the job's `io_copies` record it.
     Deliver { job: JobId, seq: u64, text: String, images: Vec<(String, String)> },
@@ -366,7 +359,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
             crate::container_login::replaced(state, *cli, account.as_deref(), jobs, ctx)
         }
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
-        Event::MockPortCollision { card, port } => crate::lifecycle::mock::collided(state, card, *port, ctx),
         Event::SandboxNamed { card, vm } => crate::sandbox::named(state, card, vm),
         Event::ContainerNamed { agent, made } => crate::container::named(state, agent, made, ctx),
         Event::ContainerSaid { name, said } => crate::container::said(state, name, said, ctx),

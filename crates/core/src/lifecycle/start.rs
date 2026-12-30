@@ -50,19 +50,19 @@ fn startable(p: &Poster<'_>, id: &CardId, ctx: Ctx<'_>) -> Result<(), String> {
         return Err(format!("{id}'s last head is still being kept; start it again once its clone is removed"));
     }
     if crate::agents::closing::removal_held(p.state, id.as_str()) {
-        return Err(format!("{id}'s clone removal is held: retry it, which keeps its mock aside, before a new run"));
+        return Err(format!("{id}'s clone removal is held: retry it before a new run"));
     }
     super::carried::taken(p.state, id, None).map_or(Ok(()), Err)
 }
 
-/// Preview and mock ports remain assigned to their card for its entire live run, a sandbox's until it is gone.
+/// A preview port remains assigned to its card for its entire live run, a sandbox's until it is gone.
 pub fn live_card_ports(state: &State) -> impl Iterator<Item = (u16, &CardId)> {
     let cards = state.cards.values().filter(|c| c.stage.is_live());
-    let ports = cards.flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten().map(|p| (p, &c.id)));
+    let ports = cards.filter_map(|c| Some((c.port?, &c.id)));
     ports.chain(state.sandboxes.values().map(|s| (s.port, &s.card)))
 }
 
-/// The configured range of concrete preview and mock ports.
+/// The configured range of concrete preview ports.
 pub fn port_range(configured: &str) -> Option<std::ops::RangeInclusive<u16>> {
     let (from, to) = configured.split_once('-')?;
     let (from, to): (u16, u16) = (from.trim().parse().ok()?, to.trim().parse().ok()?);
@@ -102,7 +102,9 @@ fn start_in(
     c.description = bc.description.clone();
     let sandboxed = crate::sandbox::selected(&c.project, mode, ctx);
     if sandboxed && options.visual {
-        return Err(format!("{id}'s builder runs in a sandbox, where no mock can be made: start it without --visual"));
+        return Err(format!(
+            "{id}'s builder runs in a sandbox, which visual mode doesn't cover: start it without --visual"
+        ));
     }
     if sandboxed && !crate::attachments::of_run(p.state, &c).is_empty() {
         return Err(format!(
@@ -113,7 +115,7 @@ fn start_in(
     let owns = crate::container::clones::owns(&c);
     if visual && owns {
         return Err(format!(
-            "{id}'s builder runs in a container, where no mock can be made: a visual card, or one whose last run was \
+            "{id}'s builder runs in a container, which visual mode doesn't cover: a visual card, or one whose last run was \
              visual, can't start in {}",
             bc.project
         ));
@@ -303,11 +305,6 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
         return;
     }
     super::lookback::cloned(&mut card, v);
-    // The kept copy goes only once its put-back is recorded (fac-591).
-    if let Some(m) = v.get("mock") {
-        p.journal("mock.restored", Some(card.id.as_str()), m.clone());
-        p.intent(Intent::DropMock { card: card.id.clone() });
-    }
     if let Some(fork) = v.get("fork").and_then(Value::as_str) {
         card.fork = Some(mork_types::Sha::new(fork));
     }
@@ -337,7 +334,7 @@ pub fn made(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
             return;
         }
     }
-    first_turn(p, card, ctx);
+    first_turn(p, card);
 }
 
 // A dropped write is never done: the run waits, whatever its other writes do.
@@ -346,38 +343,26 @@ fn written(p: &Poster<'_>, ids: &[ActionId]) -> bool {
 }
 
 /// A starting run's board write is done: its first turn, once all the writes it waits for are (4.3.3, M3.23).
-pub fn status_written(p: &mut Poster<'_>, card: Card, id: &ActionId, ctx: Ctx<'_>) {
+pub fn status_written(p: &mut Poster<'_>, card: Card, id: &ActionId) {
     if card.stage != Stage::Starting {
         return;
     }
     if card.awaits.as_ref().is_some_and(|ids| ids.contains(id) && written(p, ids)) {
-        first_turn(p, card, ctx);
+        first_turn(p, card);
     }
 }
 
 /// Headline of the engine's first specification-check request on a full card.
 pub(super) const AGREE_HEADLINE: &str = "Check the specification";
 
-fn first_turn(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
+fn first_turn(p: &mut Poster<'_>, mut card: Card) {
     let id = card.id.clone();
     card.stage = if card.mode == Mode::Report { Stage::Report } else { Stage::Brief };
     card.awaits = Some(Vec::new());
     p.put_card(card.clone());
-    // A visual brief starts with its mock open for the builder (fac-916).
-    let visual = card.visual && card.mode == Mode::Full;
-    if visual {
-        super::visual::open(p, &mut card, ctx);
-        p.put_card(card.clone());
-    }
     let (role, headline, text) = match card.mode {
         Mode::Report => (Role::Foreman, "Write the report", report_request(&id)),
-        Mode::Full => {
-            let mut text = first(&card) + &carrying(&card);
-            if visual {
-                text = format!("{text}\n\n{}", super::visual::mock_words(&card, ctx.config));
-            }
-            (Role::Builder, AGREE_HEADLINE, text)
-        }
+        Mode::Full => (Role::Builder, AGREE_HEADLINE, first(&card) + &carrying(&card)),
         Mode::Light | Mode::Review => return,
     };
     ask_agent(p, &id, role, headline, &text);
@@ -407,15 +392,11 @@ fn report_request(id: &CardId) -> String {
 /// The first specification-check request to the builder.
 pub(super) fn first(card: &Card) -> String {
     let id = &card.id;
-    let writes = if card.visual {
-        "Edit no tracked repository files in the first session. The mock in `.git/mork-mock/` is yours to make, as the visual brief says."
-    } else {
-        "Write, edit and commit nothing in the first session."
-    };
     format!(
         "The specification on {id} was agreed in the project orchestrator conversation. This first session checks it \
          against the code, with no layer-by-layer co-design and no per-deliverable plan yet. Scout first: read the \
-         card and what it names, and spawn researchers for bounded questions the check depends on. {writes} Check \
+         card and what it names, and spawn researchers for bounded questions the check depends on. Write, edit and commit \
+         nothing in the first session. Check \
          assumptions, missed cases, failure paths and conflicts with existing code; propose a simpler alternative or \
          recommend dropping the approach if warranted. Raise each challenge as an ask in your flagged hand (routed to \
          the project's orchestrator; never send a specification question as a direct message to the orchestrator, \

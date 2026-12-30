@@ -130,8 +130,6 @@ pub(crate) fn wanted<'a>(state: &'a State, ctx: Ctx<'a>) -> impl Iterator<Item =
         .filter(move |a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).
         .filter(move |a| a.retiring.is_some() || !crate::queue::holds::held(state, a))
-        // The build waits for a reopened mock's approve; running turns finish (fac-591, decision 1).
-        .filter(move |a| a.retiring.is_some() || !crate::lifecycle::mock::holds(state, a))
 }
 
 // A turn starts once it has a pair to run on and its checkout isn't being captured; a pair switch changes neither.
@@ -221,9 +219,6 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     let resume = resume && a.session_started;
     let mut short = request.filter(|_| resume).map(|r| short(state, a, (r, codex_exec)));
     let mut specification = super::prompt::after_compaction(state, a);
-    if let Some(mock) = crate::lifecycle::mock::turn_line(state, a, ctx.config) {
-        specification.push_str(&mock);
-    }
     let boxed = crate::sandbox::turn_line(state, a, images.len());
     if let Some(place) = boxed.or_else(|| crate::container::turn_line(state, a, images.len())) {
         specification.push_str(&place);
@@ -368,7 +363,6 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     if let Some(s) = switch {
         super::models::switch_line(&mut p, agent, &s);
     }
-    crate::lifecycle::mock::starting(&mut p, agent);
     crate::sandbox::launched(&mut p, agent);
     crate::container::launched(&mut p, agent);
     p.finish(&mut d);

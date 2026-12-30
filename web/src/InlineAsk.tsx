@@ -53,7 +53,7 @@ export function InlineAsk({ hand, triage, live }: { hand: HandView; triage?: Tri
   }
   return (
     <div className="mt-2 max-w-[86ch]">
-      {(hand.kind === "approve-brief" || hand.kind === "mock") && (
+      {hand.kind === "approve-brief" && (
         <ApproveBody words={hand.words} brief={hand.brief} decisions={hand.decisions ?? []} />
       )}
       {options.length > 0 && (
@@ -135,7 +135,7 @@ function Fold({ label, count, text }: { label: string; count?: number; text: str
   );
 }
 
-// The outline's Build gate shows only its ordered deliverables (plus a visual card's mock link).
+// The outline's Build gate shows only its ordered deliverables.
 // A visual plan's approve shows its typed sketch's changes and the card's decisions, folding code shape and full plan; no sketch, plain prose.
 function ApproveBody({ words, brief, decisions }: { words: string; brief?: BriefView; decisions: string[] }) {
   const deliverables = brief?.deliverables ?? [];
@@ -153,7 +153,6 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
             </li>
           ))}
         </ol>
-        {brief?.mock !== undefined && <Markdown text={`mock: ${brief.mock}`} className="text-gray-1000" />}
       </div>
     );
   }
@@ -185,7 +184,6 @@ function ApproveBody({ words, brief, decisions }: { words: string; brief?: Brief
       {code.length > 0 && <Fold label="Code shape" count={code.length} text={bullets(code)} />}
       {brief?.detail && sketched && <Fold label="Full plan" text={brief.detail} />}
       {brief?.detail && !sketched && <Markdown text={brief.detail} className="text-gray-1000" />}
-      {brief?.mock !== undefined && <Markdown text={`mock: ${brief.mock}`} className="text-gray-1000" />}
     </div>
   );
 }

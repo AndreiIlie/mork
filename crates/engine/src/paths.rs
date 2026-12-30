@@ -172,7 +172,7 @@ impl Home {
     pub fn handoffs(&self) -> PathBuf {
         self.root.join("handoffs")
     }
-    /// A card's mock, kept from its removed clone for its next run's (fac-591).
+    /// The mocks older builds' cards made, each kept from its removed clone (fac-591).
     pub fn mocks(&self) -> PathBuf {
         self.root.join("mocks")
     }

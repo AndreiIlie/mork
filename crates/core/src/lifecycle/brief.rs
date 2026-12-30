@@ -1,8 +1,8 @@
 //! A full card's builder recaps its outline in Spec for one Build gate, then plans each deliverable in its recap:
-//! non-visual deliverables proceed under the outline's approval; visual ones wait for the operator's plan and mock approve.
+//! non-visual deliverables proceed under the outline's approval; visual ones wait for the operator's own approve.
 
 use mork_types::ask::{AskKind, Color};
-use mork_types::card::{Approval, ApprovedVia, Card, MockStep, Mode, Stage};
+use mork_types::card::{Approval, ApprovedVia, Card, Mode, Stage};
 use mork_types::reply::{Intent as MessageIntent, Outcome, Reply, Role};
 use mork_types::state::{Job, Message, Sender};
 use serde_json::json;
@@ -13,7 +13,7 @@ use crate::messages::places::{self, Who};
 use crate::post::Poster;
 use crate::state::State;
 
-/// `approve <card>` accepts an offered outline or plan, or an offered mock.
+/// `approve <card>` accepts an offered outline or plan.
 pub(super) fn approve(
     state: &State,
     from: &Sender,
@@ -25,14 +25,9 @@ pub(super) fn approve(
         Ok(c) => c,
         Err(d) => return d,
     };
-    let kind = if super::mock::open(&c) { AskKind::Mock } else { AskKind::ApproveBrief };
-    if ask.is_some_and(|id| {
-        !state.asks.get(id).is_some_and(|a| a.open && a.card.as_ref() == Some(&c.id) && a.kind == kind)
-    }) {
+    let offers = |a: &mork_types::ask::Ask| a.open && a.card.as_ref() == Some(&c.id) && a.kind == AskKind::ApproveBrief;
+    if ask.is_some_and(|id| !state.asks.get(id).is_some_and(offers)) {
         return Decision::refused("this approval offer has been withdrawn");
-    }
-    if super::mock::open(&c) {
-        return super::mock::approve(state, c, ctx);
     }
     if c.draft.is_none() || c.stage != Stage::Brief || !c.recap {
         return Decision::refused(format!("{id} has no brief to approve: it is at {}", c.stage.as_str()));
@@ -107,7 +102,6 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     c.recap = false;
     c.recaps.clear();
     c.stage = Stage::Build;
-    let mocked = end_mock(&mut c);
     hand_over(p, &c, ctx);
     p.put_card(c);
     asks::close(p, cid.as_str(), &[AskKind::ApproveBrief]);
@@ -120,19 +114,6 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     }
     crate::messages::announce::brief_approved(p, &cid, &draft);
     p.journal("brief.approved", Some(cid.as_str()), record);
-    if mocked {
-        p.journal("mock.ended", Some(cid.as_str()), json!({"step": MockStep::Approved}));
-    }
-}
-
-// The plan's approve approves a visual card's brief-time mock with it (fac-636): whether one was open.
-fn end_mock(c: &mut Card) -> bool {
-    let Some(m) = c.mock.as_mut().filter(|m| m.step == MockStep::Open) else {
-        return false;
-    };
-    m.step = MockStep::Approved;
-    m.offered = false;
-    true
 }
 
 // An approve, the outline's or a plan's, releases the researchers its session scouted with and their held reports.
@@ -150,7 +131,7 @@ pub(super) fn hand_over(p: &mut Poster<'_>, c: &Card, ctx: Ctx<'_>) {
 /// Asks the builder for its approved plan's build, or to go on with the one its card left for a new plan.
 pub(crate) fn begin(p: &mut Poster<'_>, c: Card) {
     if let Some(notes) = c.rebrief.filter(|r| r.continued.is_none()).map(|r| r.notes) {
-        super::reopen::continued(p, c, notes, super::reopen::Back::Brief);
+        super::reopen::continued(p, c, notes);
     } else {
         build(p, c);
     }
@@ -286,17 +267,17 @@ pub(super) fn recapped(
         return;
     }
     let seq = card.recaps.last().copied();
-    offer(p, &mut card, ctx, seq);
+    offer(p, &mut card, seq);
     p.put_card(card);
 }
 
 /// Offers the standing plan for approval; mutates `c` in place for its caller to stage.
-pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<u64>) {
-    // A visual card's plan, its mock included, is the operator's alone to approve: an offered one stays as it is (fac-636).
+pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, seq: Option<u64>) {
+    // A visual card's outline or plan is the operator's alone to approve: an offered one stays as it is (fac-636).
     if c.stage != Stage::Brief || c.draft.is_none() || (c.visual && c.recap) {
         return;
     }
-    let words = approve_words(c, ctx.config);
+    let words = approve_words(c);
     c.recap = true;
     let room = c.id.as_str();
     asks::close(p, room, &[AskKind::ApproveBrief]);
@@ -307,18 +288,16 @@ pub(crate) fn offer(p: &mut Poster<'_>, c: &mut Card, ctx: Ctx<'_>, seq: Option<
 }
 
 // The approve ask's words: the ordered deliverable list for the outline gate (fac-974) or a visual deliverable's
-// name and sketch, followed by a visual card's mock link, which the approve approves with it (fac-636).
-pub(super) fn approve_words(c: &Card, config: &mork_types::config::Config) -> String {
-    let link = super::mock::link(c, config).filter(|_| super::mock::briefing(c));
-    let mock = link.map(|l| format!("\n\nmock: {l}")).unwrap_or_default();
+// name and sketch (fac-636).
+fn approve_words(c: &Card) -> String {
     if super::facts::outline_approved(c) {
         let name = c.plan.as_ref().and_then(|p| p.deliverable()).map_or("the deliverable", |d| &d.name);
         let sketch = c.sketch.as_ref().map(|s| format!("\n\n{}", s.words())).unwrap_or_default();
-        return format!("Approve {name}{sketch}{mock}");
+        return format!("Approve {name}{sketch}");
     }
     let list = outline_list(c);
     let body = if list.is_empty() { String::new() } else { format!("\n\n{list}") };
-    format!("Approve the outline{body}{mock}")
+    format!("Approve the outline{body}")
 }
 
 fn outline_list(c: &Card) -> String {

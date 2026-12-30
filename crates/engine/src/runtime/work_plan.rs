@@ -104,7 +104,6 @@ impl Worktree {
         if c.mode == Mode::Review {
             super::review_proofs::fresh_review_dir(&self.home, card, &dir)?;
         } else {
-            super::mock_kept::forget_restore(&self.home, card)?;
             fresh_dir(&dir)?;
         }
         let (bundle, r) = self.bundle_of(&c.project, &format!("{card}-start"), at, exports)?;

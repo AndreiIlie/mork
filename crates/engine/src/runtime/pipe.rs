@@ -82,7 +82,6 @@ impl Engine {
             Intent::SlotFreed => self.pipe.slots.freed = true,
             Intent::CopyProofs { review, card, round } => self.copy_proofs(&review, &card, round),
             Intent::RemoveHandoff { project, dir } => self.remove_handoff(&project, &dir),
-            Intent::DropMock { card } => self.drop_kept_mock(&card),
         }
     }
 

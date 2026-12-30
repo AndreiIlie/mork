@@ -106,7 +106,7 @@ pub(super) fn card(state: &State, card: &str, full: bool) -> Decision {
     Decision::ok(json!({"card.show": if full { show } else { compact(show) }}))
 }
 
-// The approval text ends with the mock link, if any, after the sketch already shown in the brief.
+// The approval text leaves out the sketch, already shown in the brief.
 fn ask_text(ask: &Ask, run: Option<&Card>) -> String {
     if ask.kind == AskKind::ApproveBrief
         && let Some(sketch) = run.and_then(|c| c.sketch.as_ref())

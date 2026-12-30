@@ -30,7 +30,7 @@ pub fn schema_of(state: &State, a: &Agent, cli: Cli, with_mork: bool) -> Value {
 }
 
 /// The outcomes an agent's turn may end with now: its role's, a builder's `built` only in a writing turn, and its
-/// `brief-ready` at brief or while a reopened mock is open (fac-616, fac-688).
+/// `brief-ready` at brief (fac-616, fac-688).
 pub fn outcomes(state: &State, a: &Agent) -> Vec<Outcome> {
     let mut all = a.role.outcomes().to_vec();
     if a.role != Role::Builder {
@@ -40,8 +40,7 @@ pub fn outcomes(state: &State, a: &Agent) -> Vec<Outcome> {
     if !super::checkout::writes(state, a) {
         all.retain(|outcome| *outcome != Outcome::Built);
     }
-    let recaps = |c: &&mork_types::card::Card| c.stage == Stage::Brief || crate::lifecycle::mock::open(c);
-    if room.filter(recaps).is_none() {
+    if room.filter(|c| c.stage == Stage::Brief).is_none() {
         all.retain(|outcome| *outcome != Outcome::BriefReady);
     }
     all

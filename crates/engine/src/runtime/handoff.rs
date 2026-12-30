@@ -91,25 +91,6 @@ fn add_to(aside: &Path, more: &Path, seen: Copied) -> io::Result<()> {
     crate::files::write_whole(&manifest(aside), &serde_json::to_vec(&kept).map_err(io::Error::other)?)
 }
 
-/// Each file of `kept` written beneath the clone's `folder` (one in `.git`) through no link, with the permission
-/// bits it was kept with.
-pub(super) fn put_back(clone: &Path, folder: &str, aside: &Path, kept: &Copied) -> io::Result<()> {
-    mork_sys::mkdir_beneath(clone, Path::new(".git"))?;
-    for f in &kept.files {
-        let file = Path::new(folder).join(&f.path);
-        let mut folders: Vec<&Path> = file.ancestors().skip(1).filter(|a| a.components().count() > 1).collect();
-        folders.reverse();
-        for folder in folders {
-            mork_sys::mkdir_beneath(clone, folder)?;
-        }
-        let from = aside.join(&f.path);
-        mork_sys::write_beneath(clone, &file, &std::fs::read(&from)?)?;
-        let mode = std::fs::metadata(&from)?.permissions().mode() & 0o777;
-        mork_sys::open_beneath(clone, &file)?.set_permissions(Permissions::from_mode(mode))?;
-    }
-    Ok(())
-}
-
 fn absent(e: io::Error) -> io::Result<()> {
     if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }
 }

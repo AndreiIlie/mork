@@ -129,7 +129,6 @@ fn seats(p: &Poster<'_>, c: &Card) -> Vec<Agent> {
         .keys()
         .filter_map(|k| p.agent(k))
         .filter(|a| crate::messages::places::card_of(p.state, &a.place).as_ref() == Some(&c.id))
-        .filter(|a| !crate::lifecycle::mock::holds(p.state, a))
         .collect()
 }
 

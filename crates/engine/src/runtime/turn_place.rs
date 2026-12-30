@@ -58,11 +58,6 @@ impl Engine {
         let (mut read_only, read_write) = if researches {
             crate::seat_homes::mkdir(&self.opts.home.work(), Path::new(a.key.as_str())).map_err(|e| e.to_string())?;
             (vec![clone_s.clone()], Vec::new())
-        } else if a.role == mork_types::reply::Role::Builder
-            && a.place.as_str() == card.id.as_str()
-            && mork_core::lifecycle::mock::writes(card)
-        {
-            (vec![clone_s.clone()], vec![handoff_dir(&clone)?, mock_dir(&clone)?])
         } else if card.mode == mork_types::card::Mode::Report && a.role == mork_types::reply::Role::Foreman {
             (vec![clone_s.clone()], vec![handoff_dir(&clone)?])
         } else if card.mode == mork_types::card::Mode::Full
@@ -202,13 +197,6 @@ fn handoff_dir(clone: &Path) -> Result<String, String> {
         mork_sys::mkdir_beneath(clone, rel).map_err(|e| format!("{}: {e}", clone.join(rel).display()))?;
     }
     Ok(clone.join(handoff).display().to_string())
-}
-
-// The open mock's writable mount must be a real folder, never a link planted by another seat.
-fn mock_dir(clone: &Path) -> Result<String, String> {
-    let rel = Path::new(mork_core::lifecycle::mock::FOLDER);
-    mork_sys::mkdir_beneath(clone, rel).map_err(|e| format!("{}: {e}", clone.join(rel).display()))?;
-    Ok(clone.join(rel).display().to_string())
 }
 
 /// Checks current verified Vibe Pro/PAYG eligibility and re-verifies/seeds the seat home before any Vibe launch,

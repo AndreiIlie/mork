@@ -34,7 +34,7 @@ pub enum AskKind {
     NewPr,
     /// A door call waits for the operator's `once` or `no` (fac-1): his alone.
     Door,
-    /// A visual card's mock step waits for the operator's `approve` of the mock (fac-258): his alone.
+    /// An older build's ask to approve a visual card's mock (fac-258): none opens now, and closed ones still read.
     Mock,
     /// A failed review round's stalemate or loop not converging waits for triage, given to the card's project's
     /// orchestrator (fac-982).

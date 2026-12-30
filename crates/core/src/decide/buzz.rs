@@ -296,10 +296,6 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
         format!(
             "{card}'s visual mode is the operator's: his switch in {card}'s room turns it on or off; an orchestrator sets it only as it starts a card (`start --visual`). A builder suggests it by raising its hand."
         )
-    } else if let (Command::Mock { card }, false) = (cmd, *from == Sender::Operator) {
-        format!(
-            "Reopening {card}'s mock is the operator's alone: his `mock` among {card}'s actions. Suggest it by raising a hand."
-        )
     } else if let (Command::Start { card, visual: Some(true), .. }, Sender::Agent(_)) = (cmd, from) {
         format!(
             "Starting {card} in visual mode is the operator's, or an orchestrator's: start it without `--visual` and suggest it by raising a hand."
@@ -465,17 +461,12 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
     let id = CardId::new(card.as_str().to_lowercase());
     let c = state.cards.get(&id);
     let visual = c.is_some_and(|c| c.visual && c.stage == mork_types::card::Stage::Brief);
-    if c.is_some_and(|c| !crate::lifecycle::mock::open(c) && crate::lifecycle::brief::given_plan_holder(state, from, c))
-    {
+    if c.is_some_and(|c| crate::lifecycle::brief::given_plan_holder(state, from, c)) {
         return None;
     }
     let words = if visual {
         format!(
-            "{card} is a visual card: its plan, its mock included, is approved by the operator alone. Neither an agent nor an orchestrator approves it, and its approve ask is never given. He approves it with /approve or the approve button; words in {card}'s room don't."
-        )
-    } else if c.is_some_and(crate::lifecycle::mock::open) {
-        format!(
-            "Approving {card}'s mock is the operator's: neither an agent nor an orchestrator approves it for him. He approves it with /approve or the approve button; words in {card}'s room don't."
+            "{card} is a visual card: its outline and plans are approved by the operator alone. Neither an agent nor an orchestrator approves it, and its approve ask is never given. He approves it with /approve or the approve button; words in {card}'s room don't."
         )
     } else {
         format!(

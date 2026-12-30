@@ -2,7 +2,7 @@
 // `report` and `review` cards, shared by card headers, board rows, and room rows (fac-680).
 
 use mork_types::ask::AskKind;
-use mork_types::card::{Card, Landing, MockStep, Mode, Stage};
+use mork_types::card::{Card, Landing, Mode, Stage};
 use mork_types::config::Config;
 use mork_types::reply::Role;
 use mork_types::view::{AgentLight, StageAt, StageKind, StageMark};
@@ -115,7 +115,7 @@ pub(super) fn build_pipeline(
         .collect()
 }
 
-/// Short step word for sidebar, board rows, and room rows (`Spec · Mock`, `Build 11/12`, `Verify · Round 2`, `Land · #2`).
+/// Short step word for sidebar, board rows, and room rows (`Spec`, `Build 11/12`, `Verify · Round 2`, `Land · #2`).
 pub(super) fn short_word(state: &State, card: &Card) -> String {
     if card.stage == Stage::Done {
         return "Done".to_owned();
@@ -124,7 +124,6 @@ pub(super) fn short_word(state: &State, card: &Card) -> String {
         return "Closed".to_owned();
     }
     match current_step(state, card) {
-        Some(Step::Spec) if mock_active(card) => "Spec · Mock".to_owned(),
         Some(Step::Spec) => "Spec".to_owned(),
         Some(Step::Build) if rollover_brief(card) => "Build · Plan".to_owned(),
         Some(Step::Build) => match plan_progress(card) {
@@ -182,7 +181,6 @@ fn full_step(state: &State, card: &Card) -> Step {
     match card.stage {
         Stage::Brief if rollover_brief(card) => Step::Build,
         Stage::Starting | Stage::Brief => Step::Spec,
-        Stage::Build if crate::lifecycle::mock::open(card) => Step::Spec,
         Stage::Build if card.triage.is_some() => Step::Verify,
         Stage::Build | Stage::Report => Step::Build,
         Stage::Checks | Stage::Review | Stage::Second => Step::Verify,
@@ -202,10 +200,6 @@ pub(super) fn rollover_brief(card: &Card) -> bool {
     card.stage == Stage::Brief && crate::lifecycle::facts::outline_approved(card)
 }
 
-fn mock_active(card: &Card) -> bool {
-    card.mock.is_some_and(|m| m.step == MockStep::Open)
-}
-
 fn step_count(state: &State, card: &Card, step: Step) -> Option<String> {
     match step {
         Step::Build if rollover_brief(card) => None,
@@ -217,12 +211,11 @@ fn step_count(state: &State, card: &Card, step: Step) -> Option<String> {
 
 fn step_sub(state: &State, card: &Card, step: Step, outside: &Outside, config: &Config) -> Option<String> {
     match step {
-        Step::Spec => mock_active(card).then(|| "Mock".to_owned()),
         Step::Verify => verify_sub(state, card, outside, config),
         Step::Land => land_sub(state, card, config),
         Step::Review => review_sub(state, card, outside),
         Step::Build => rollover_brief(card).then(|| "Plan".to_owned()),
-        Step::Report | Step::Done => None,
+        Step::Spec | Step::Report | Step::Done => None,
     }
 }
 

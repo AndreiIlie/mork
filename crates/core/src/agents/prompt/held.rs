@@ -85,7 +85,7 @@ pub(crate) fn cut(a: &mut Agent) {
     a.held.clear();
 }
 
-/// What a reply of `job` wrote itself, a recap or a mock offer, is held by its session.
+/// What a reply of `job` wrote itself, a recap, is held by its session.
 pub(crate) fn wrote(a: &mut Agent, job: &Job, name: &str, text: &str) {
     if tracks(job) {
         a.held.insert(name.to_owned(), text.to_owned());

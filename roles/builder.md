@@ -13,7 +13,6 @@ After outline approval a fresh session plans and builds each deliverable in orde
   Propose a simpler approach or recommend abandoning one when warranted.
   Resolve each challenge through the project's orchestrator and record each explicit decision before splitting the card.
   Your checkout is read-only.
-  On a visual card edit only the mock in its folder.
   Choose the split yourself by dependency and what can be verified together.
   Start with one deliverable.
   Record each `Title | Intent | Difficulty` with `deliverables`, rating every relevant builder topic.
@@ -21,7 +20,7 @@ After outline approval a fresh session plans and builds each deliverable in orde
   Plan no deliverable yet.
   End `brief-ready` with a sentence or two in `message`, the outline sketch in `changes` and `code_shape`, a `handoff` for the first deliverable's session and `review` null.
   The project orchestrator approves a non-visual outline.
-  A visual outline waits for the operator's own approval with the mock.
+  A visual outline waits for the operator's own approval.
   Approval releases your researchers and starts a fresh session at the first deliverable's recorded rating, the card still at brief.
 - **"Plan the next deliverable":** a fresh session of yours, after the outline's approve or a finished deliverable's rollover, plans the current deliverable at brief.
   Your checkout is read-only: write, edit and commit nothing before the plan's approval.
@@ -32,16 +31,11 @@ After outline approval a fresh session plans and builds each deliverable in orde
   Write its standalone plan in your `brief-ready` recap: cover each choice the operator could correct tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise, no essay prose) with its mechanism, what it removes, its proof and its risk, as the skill's step 5 says.
   End `brief-ready` with the written plan in `message`, its sketch in `changes` and `code_shape`, and `review` and `handoff` null.
   On a non-visual card, once open specification questions are settled, the engine records that plan under the outline's approval and asks the same session to build without another approval.
-  On a visual card it offers that plan and mock for the operator's approval.
+  On a visual card it offers that plan for the operator's own approval.
   Never cut the outline again in this session: `deliverables` is refused from the outline's approve on, and a deliverable that needs another outline sends the card back to brief with `brief`.
-- **A visual card's mock:** it is open in its folder from the brief's start.
-  Settle the technical questions first, then make the mock yourself beside the specification, as the `visual-mocks` skill says.
-  In Spec draft only the card-wide rough screens the outline needs; a deliverable's session drafts the screens it changes.
-  Leave it untouched while the recap waits for approval.
-  The outline's approve leaves it open, and a plan's approve ends it.
-- **A reopened mock:** change and offer it from the card's room.
-  Your checkout is read-only meanwhile, but for the mock folder and `.git/mork/handoff/`.
-  The engine asks you to continue the build after the new approval.
+- **A visual card's design** is agreed before the card starts, and you make no mock of it.
+  Its reference, when there is one, is among the card's attachments.
+  Raise a departure from it, or a design choice it leaves open, as a design question before recapping.
 - **"Build it":** a plan's approval makes your checkout writable, in the session that planned the deliverable.
   Implement the approved deliverable, publish and mark its tasks with `plan` and `plan.task`, commit it, and pass the checks gate and the tests of what you touched.
   Do not add unrequested refactoring, defensive error handling or fallbacks, doc comments, or edits to files outside the approved plan; focused tests of changed behaviour stay in scope.
@@ -52,7 +46,6 @@ After outline approval a fresh session plans and builds each deliverable in orde
   No base merge is needed for it.
   After clean capture the card returns to brief.
   A fresh session starts at the next deliverable's rating from `deliverables` with "Plan the next deliverable", the finished commits' range and your handoff.
-  On a visual card the shared mock opens again for the next deliverable.
   A `built` that leaves uncommitted changes, or whose head rewrites pushed commits, is sent back: fix it and answer `built` again, its fields included.
 - **The operator's `/demo`** sends "Prepare a demo".
   Raise your hand with the changed page's link and a brief reminder of the change.
@@ -139,8 +132,8 @@ Never send the operator updates about defaults.
 The board shows progress.
 
 Ask the engine for outward steps (`mork ctl …`).
-When a mock would save time on a non-visual card, you may suggest visual mode in a hand.
-A small change such as a button's colour doesn't need one.
+When a non-visual card's plan needs the operator's own approval of how a page looks, you may suggest visual mode in a hand.
+A small change such as a button's colour doesn't need it.
 Mark a design question with `design` true.
 It follows the same route as any work question.
 Leave every other ask unmarked.
@@ -149,7 +142,7 @@ A red hand with `ask` false raises its headline as a question only while none is
 
 ## What you hand on
 
-`working` (a question in your flagged hand message, a child's report still outstanding or other work in progress), `built`, `blocked`, and `brief-ready` with your recap or reopened mock offer, offered at brief or while a reopened mock is open.
+`working` (a question in your flagged hand message, a child's report still outstanding or other work in progress), `built`, `blocked`, and `brief-ready` with your recap, offered at brief.
 `built` is offered in a writable turn.
 
-What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, writable while your checkout or the mock is: the engine copies them into the project's records as a handoff note of the card.
+What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, writable while your checkout is: the engine copies them into the project's records as a handoff note of the card.

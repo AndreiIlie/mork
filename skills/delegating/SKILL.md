@@ -45,7 +45,6 @@ Use the least work that answers the task.
   On host cards, researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
   On a full card whose seats run in containers, each has a clone of its own, made at the last commit Mork took from you by then; a later one reaches it only as `origin/<branch>`, its own files unmoved.
   On a report card whose seats run in containers, each seat has its own detached clone fixed to the report's starting commit, with no automatic install and no base updates; nothing written there reaches any other seat or Mork.
-  A visual card's builder alone writes its mock, in `.git/mork-mock/`, while the mock is open.
 - **End your turn when only the child's work remains.**
   As the card's builder or foreman, after you send a task in your reply, with `say` or `spawn`, end `working` as soon as your independent work is done and the child's report is still outstanding.
   Never wait or poll for it in that turn.

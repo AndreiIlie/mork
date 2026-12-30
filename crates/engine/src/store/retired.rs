@@ -22,20 +22,12 @@ pub(super) fn drop_old_seats(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
     )
 }
 
-/// The version whose upgrade deletes the retired baseline seats and rewrites their cards' baseline mock step (fac-916).
+/// The version whose upgrade deletes the retired baseline seats (fac-916).
 pub(super) const BASELINE_GONE: u32 = 71;
 
-// INVARIANT: no role or mock step decodes `baseline`, so these rows would stop a load or every read of their card.
-// A card left at its baseline step reads as its mock open at brief, where a visual brief now starts.
+// INVARIANT: no role decodes `baseline`, so these rows would stop a load.
 pub(super) fn drop_baselines(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
-    let seats =
-        tx.execute("DELETE FROM entities WHERE kind = 'agent' AND json_extract(data, '$.role') = 'baseline'", [])?;
-    let steps = tx.execute(
-        "UPDATE entities SET data = json_set(data, '$.mock.step', 'open')
-             WHERE kind = 'card' AND json_extract(data, '$.mock.step') = 'baseline'",
-        [],
-    )?;
-    Ok(seats + steps)
+    tx.execute("DELETE FROM entities WHERE kind = 'agent' AND json_extract(data, '$.role') = 'baseline'", [])
 }
 
 /// The version whose upgrade deletes plat's work, asks and stream lines (fac-960).
@@ -144,8 +136,8 @@ pub(super) fn step_ask(ask: &Value) -> bool {
     matches!(ask.get("kind").and_then(Value::as_str), Some("architecture" | "preview"))
 }
 
-// fac-591 retired the mocker seat: its role is no variant this build decodes, and the start hands its mock to the
-// planner.
+// fac-591 retired the mocker seat: its role is no variant this build decodes, so its row is skipped as the state
+// loads.
 pub(super) fn mocker(agent: &Value) -> bool {
     agent.get("role").and_then(Value::as_str) == Some("mocker")
 }

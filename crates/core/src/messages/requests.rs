@@ -46,7 +46,7 @@ pub(crate) fn ask_build(p: &mut Poster<'_>, card: &CardId, text: &str) -> u64 {
     ask(p, card, Role::Builder, "Build it", text, true)
 }
 
-/// `ask_build` for the request to continue the build after a reopened mock (fac-591).
+/// `ask_build` for the request to continue the build after a new plan (fac-638).
 pub(crate) fn ask_continue(p: &mut Poster<'_>, card: &CardId, text: &str) -> u64 {
     ask(p, card, Role::Builder, "Continue the build", text, true)
 }
@@ -68,10 +68,7 @@ fn ask(p: &mut Poster<'_>, card: &CardId, role: Role, headline: &str, text: &str
 // the request stays in the room for the turn the operator's answer brings.
 fn recap_waits(p: &Poster<'_>, card: &CardId, role: Role) -> bool {
     p.card(card).is_some_and(|c| {
-        role == Role::Builder
-            && matches!(c.stage, Stage::Starting | Stage::Brief)
-            && c.draft.is_some()
-            && !crate::lifecycle::mock::open(&c)
+        role == Role::Builder && matches!(c.stage, Stage::Starting | Stage::Brief) && c.draft.is_some()
     })
 }
 

@@ -77,7 +77,8 @@ pub struct MorkConfig {
     pub env: BTreeMap<String, String>,
     #[serde(default = "d_poll")]
     pub poll_seconds: u64,
-    /// The folder the operator installed Vite and sass in with npm (fac-258): the visual cards' mock host.
+    /// Accepted and unused: older configs name the retired mock host's Vite folder here, and this section refuses
+    /// unknown keys.
     #[serde(default)]
     pub vite: Option<String>,
     /// Loopback TCP port for the local web bridge (fac-671); none disables the bridge, 0 picks an ephemeral port.

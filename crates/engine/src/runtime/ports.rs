@@ -47,9 +47,7 @@ fn claims_busy_port(state: &State, change: &Change) -> bool {
         return false;
     }
     let prior = state.cards.get(&card.id).filter(|c| c.stage.is_live() && c.run == card.run);
-    let preview = card.port.filter(|&p| prior.and_then(|c| c.port) != Some(p));
-    let mock = card.mock.and_then(|m| m.port).filter(|&p| prior.and_then(|c| c.mock?.port) != Some(p));
-    preview.into_iter().chain(mock).any(busy)
+    card.port.filter(|&p| prior.and_then(|c| c.port) != Some(p)).is_some_and(busy)
 }
 
 fn busy(port: u16) -> bool {

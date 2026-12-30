@@ -35,7 +35,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, handoff: String, ctx:
     (card.gates.built_pending, card.gates.review_difficulty) = (false, None);
     super::fix_rating::raise_peak(&mut card, &next_difficulty);
     let visual = card.visual;
-    super::visual::planning(p, card, ctx);
+    p.put_card(card);
     let range = from.as_ref().map_or_else(|| head.to_string(), |f| format!("{f}..{head}"));
     record_completed(p, &id, &name, &head, from.as_ref());
     let next_step = plan_recap(visual);
@@ -49,7 +49,7 @@ pub(super) fn rollover(p: &mut Poster<'_>, mut card: Card, handoff: String, ctx:
 }
 
 /// The outline's approve: the first session's recap joins the card's outline, and a fresh session at the rating
-/// `deliverables` recorded for the first deliverable plans it, the card still at brief with its mock as it stands.
+/// `deliverables` recorded for the first deliverable plans it, the card still at brief.
 pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, ctx: Ctx<'_>) {
     let id = card.id.clone();
     let Some(handoff) = card.plan.as_ref().and_then(|plan| plan.handoff.clone()) else { return };
@@ -81,11 +81,8 @@ pub(super) fn outlined(p: &mut Poster<'_>, mut card: Card, approval: Approval, c
 }
 
 fn plan_recap(visual: bool) -> String {
-    let approval = if visual {
-        "for the operator's approval with its mock"
-    } else {
-        "to start the build under the outline's approval"
-    };
+    let approval =
+        if visual { "for the operator's own approval" } else { "to start the build under the outline's approval" };
     format!("recap its written plan with `brief-ready` {approval}")
 }
 

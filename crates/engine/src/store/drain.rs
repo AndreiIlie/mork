@@ -1,5 +1,5 @@
-// A state below `schema::DRAINED` must drain all live work before upgrade (fac-982); a state from `DRAINED` to before
-// `schema::REPORT_CLONES` must drain only live or winding-down container report cards (fac-1034).
+// What must drain before upgrade: all live work below `schema::DRAINED` (fac-982); from there, container reports below
+// `schema::REPORT_CLONES` (fac-1034) and live cards with a mock below `schema::MOCKS_GONE`.
 
 use rusqlite::Connection;
 
@@ -59,6 +59,14 @@ const PRE_89_REPORTS: [&str; 6] = [
          ORDER BY a.id",
 ];
 
+// A landing can still fail and send its card back to its builder and reviewers, so every live stage counts.
+const LIVE_MOCKS: [&str; 1] = ["SELECT 'card ' || id || ' (' || json_extract(data, '$.stage') || '), whose mock is '
+             || json_extract(data, '$.mock.step') FROM entities
+         WHERE kind = 'card' AND json_extract(data, '$.mode') = 'full'
+           AND json_extract(data, '$.stage') NOT IN ('done', 'closed')
+           AND json_extract(data, '$.mock.step') IN ('open', 'approved')
+         ORDER BY id"];
+
 fn query_all(conn: &Connection, queries: &[&str]) -> rusqlite::Result<Vec<String>> {
     let mut out = Vec::new();
     for sql in queries {
@@ -81,12 +89,22 @@ pub fn live_contained_reports(conn: &Connection) -> rusqlite::Result<Vec<String>
     query_all(conn, &PRE_89_REPORTS)
 }
 
+/// Live full cards whose mock is open or approved, in a state from before `schema::MOCKS_GONE`.
+pub fn live_mocks(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    query_all(conn, &LIVE_MOCKS)
+}
+
 /// Work in a state at `version` that must drain on its previous build before this build takes it over.
 pub fn blocking(conn: &Connection, version: u32) -> rusqlite::Result<Vec<String>> {
-    if version == 0 || version >= super::schema::REPORT_CLONES {
+    if version == 0 || version >= super::schema::MOCKS_GONE {
         return Ok(Vec::new());
     }
-    if version < super::schema::DRAINED { live_work(conn) } else { live_contained_reports(conn) }
+    if version < super::schema::DRAINED {
+        return live_work(conn);
+    }
+    let mut what = if version < super::schema::REPORT_CLONES { live_contained_reports(conn)? } else { Vec::new() };
+    what.extend(live_mocks(conn)?);
+    Ok(what)
 }
 
 /// The blocking work of the state file at `path`, read-only: `None` when a build takes it over as it is (no file, a
@@ -114,9 +132,9 @@ pub fn reason(found: u32, what: &[String], readers: &[String]) -> String {
         );
     }
     format!(
-        "the state is at version {found} and still holds container report work begun before report clones: {}. Finish \
-         or close each affected report on the previous build and let its cleanup finish, then retry. Builds that read \
-         it: {names}. Use the previous build's own executable to pin it from Mork home (use its full commit): \
+        "the state is at version {found} and still holds work that only its previous build can finish: {}. On that \
+         build, land or close each card named, and finish or close each report named and let its cleanup finish, then \
+         retry. Builds that read it: {names}. Use the previous build's own executable to pin it from Mork home (use its full commit): \
          ./builds/<commit>/mork pin <commit>.",
         what.join(", ")
     )

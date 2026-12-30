@@ -29,7 +29,7 @@ pub struct StageMark {
     /// Step count (`11/12`, `R1`), when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<String>,
-    /// Live inline sub-status (`Mock`, `checks`, `2 reviewers working · suite running`, `PR #1184 waits for your approval`).
+    /// Live inline sub-status (`Plan`, `checks`, `2 reviewers working · suite running`, `PR #1184 waits for your approval`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub: Option<String>,
 }

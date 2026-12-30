@@ -1,4 +1,4 @@
-//! A card's preview worker (fac-196), or its mock host (fac-258): one long-lived walled process,
+//! A card's preview worker (fac-196): one long-lived walled process,
 //! the engine's own and no turn's, its output appended to its clone's log. Its guard ends it with the app.
 
 use std::io;

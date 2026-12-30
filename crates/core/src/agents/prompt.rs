@@ -54,8 +54,8 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
     );
     let sandboxed = crate::sandbox::of_seat(state, a).is_some();
     let preview = crate::lifecycle::preview::line(state, a, ctx.config).filter(|_| !sandboxed);
-    let mock = crate::lifecycle::mock::line(state, a);
-    for line in [super::fresh::line(a), super::children::line(state, a), preview, mock].into_iter().flatten() {
+    let visual = crate::lifecycle::visual::line(state, a);
+    for line in [super::fresh::line(a), super::children::line(state, a), preview, visual].into_iter().flatten() {
         let _ = writeln!(out, "{line}");
     }
     out.push_str(crate::sandbox::section(state, a));

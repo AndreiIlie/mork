@@ -199,26 +199,19 @@ fn hands(state: &State, ctx: Ctx<'_>) -> Vec<HandView> {
                     .map(|c| super::overview::standing(state, c))
                     .unwrap_or_default(),
                 choices: a.choices.clone(),
-                brief: brief(state, a, ctx),
+                brief: brief(state, a),
                 door: a.door.clone(),
             })
         })
         .collect()
 }
 
-// The live approval reads the draft and mock address from the card, so a saved hand can keep its original words.
-fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_types::view::BriefView> {
+// The live approval reads the draft from the card, so a saved hand can keep its original words.
+fn brief(state: &State, a: &mork_types::ask::Ask) -> Option<mork_types::view::BriefView> {
     let c = a.card.as_ref().and_then(|id| state.cards.get(id))?;
-    if a.kind == AskKind::Mock {
-        let detail = c.draft.clone();
-        let mock = crate::lifecycle::mock::link(c, ctx.config)
-            .filter(|url| !detail.as_ref().is_some_and(|draft| draft.contains(url)));
-        return Some(mork_types::view::BriefView { detail, mock, ..Default::default() });
-    }
     if a.kind != AskKind::ApproveBrief {
         return None;
     }
-    let mock = crate::lifecycle::mock::link(c, ctx.config).filter(|_| crate::lifecycle::mock::briefing(c));
     if !crate::lifecycle::facts::outline_approved(c) {
         let deliverables = c
             .plan
@@ -226,7 +219,7 @@ fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_t
             .flat_map(|p| &p.deliverables)
             .map(|d| mork_types::view::BriefDeliverable { name: d.name.clone(), intent: d.intent.clone() })
             .collect();
-        return Some(mork_types::view::BriefView { mock, deliverables, ..Default::default() });
+        return Some(mork_types::view::BriefView { deliverables, ..Default::default() });
     }
     let sketch = c.sketch.clone().unwrap_or_default();
     let detail = c.draft.as_deref().map(|plan| plan.strip_prefix(&sketch.words()).unwrap_or(plan).trim().to_owned());
@@ -235,7 +228,6 @@ fn brief(state: &State, a: &mork_types::ask::Ask, ctx: Ctx<'_>) -> Option<mork_t
         detail,
         changes: sketch.changes,
         code_shape: sketch.code_shape,
-        mock,
         deliverables: Vec::new(),
     })
 }

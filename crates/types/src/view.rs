@@ -172,7 +172,7 @@ pub struct HandView {
     /// Its seat's options and pick, when its hand gave them (fac-696); `words` holds them composed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choices: Option<crate::ask::Choices>,
-    /// An `approve-brief` hand's typed sketch and a visual card's mock link (fac-696).
+    /// An `approve-brief` hand's typed sketch, or its outline's deliverables (fac-696).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<BriefView>,
     /// A door hand's masked command, shown before its `once` (fac-847).
@@ -188,7 +188,7 @@ pub struct BriefDeliverable {
     pub intent: String,
 }
 
-/// The live plan and mock details an approval hand shows beside its decisions.
+/// The live plan details an approval hand shows beside its decisions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BriefView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,8 +199,6 @@ pub struct BriefView {
     pub changes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code_shape: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mock: Option<String>,
     /// The outline's ordered deliverables on the compact Build gate (fac-974).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deliverables: Vec<BriefDeliverable>,

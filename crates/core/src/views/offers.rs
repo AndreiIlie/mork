@@ -56,14 +56,11 @@ fn is_outline_ask(state: &State, a: &Ask) -> bool {
 
 fn card_actions(state: &State, card: &CardId, ctx: Ctx<'_>) -> Vec<Offer> {
     let c = || card.clone();
-    let approval = state
-        .asks
-        .values()
-        .find(|a| a.open && a.card.as_ref() == Some(card) && matches!(a.kind, AskKind::ApproveBrief | AskKind::Mock));
+    let approval =
+        state.asks.values().find(|a| a.open && a.card.as_ref() == Some(card) && a.kind == AskKind::ApproveBrief);
     let approve_label = if approval.is_some_and(|a| is_outline_ask(state, a)) { "Build" } else { "approve" };
     let candidates = [
         (approve_label, Command::Approve { card: c(), ask: approval.map(|a| a.id.clone()) }),
-        ("mock", Command::Mock { card: c() }),
         ("merge", Command::Merge { card: c() }),
         ("done", Command::Done { card: c() }),
         ("post", Command::Post { card: c() }),
@@ -158,7 +155,7 @@ pub fn answers_with<'s>(a: &Ask, agent: impl Fn(&AgentKey) -> Option<&'s Agent>)
     let card = || a.card.clone();
     let mut candidates: Vec<(&str, Command)> = Vec::new();
     match a.kind {
-        AskKind::ApproveBrief | AskKind::Mock => {
+        AskKind::ApproveBrief => {
             candidates.extend(card().map(|c| ("approve", Command::Approve { card: c, ask: Some(a.id.clone()) })));
         }
         AskKind::Merge => candidates.extend(card().map(|c| ("merge", Command::Merge { card: c }))),
@@ -180,7 +177,7 @@ pub fn answers_with<'s>(a: &Ask, agent: impl Fn(&AgentKey) -> Option<&'s Agent>)
             candidates.extend(shown.map(|_| ("once", Command::DoorOnce { ask: ask.into() })));
             candidates.push(("no", Command::DoorNo { ask: ask.into() }));
         }
-        AskKind::Answer | AskKind::Token | AskKind::NewPr | AskKind::ApprovePr | AskKind::Triage => {}
+        AskKind::Answer | AskKind::Token | AskKind::NewPr | AskKind::ApprovePr | AskKind::Triage | AskKind::Mock => {}
     }
     // An alarm holding a merge is answered by its retry or drop, never acked (fac-157); triage takes `triage` alone.
     if !(a.kind == AskKind::Alarm && a.action.is_some()) && a.kind != AskKind::Triage {
@@ -229,7 +226,6 @@ pub(super) fn header_actions(state: &State, c: &Card, ctx: Ctx<'_>) -> Vec<Strin
     let id = || c.id.clone();
     [
         Command::Brief { card: id(), words: None },
-        Command::Mock { card: id() },
         Command::Close { card: id(), why: "close".into(), fault: Default::default() },
     ]
     .into_iter()

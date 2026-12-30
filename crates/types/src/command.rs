@@ -179,9 +179,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<crate::AskId>,
     },
-    /// The operator reopens a visual card's approved mock, at any stage until its final landing starts (fac-591).
-    #[serde(rename = "mock")]
-    Mock { card: CardId },
     /// The operator, the card's own builder or its project's orchestrator sends an approved card back to brief in the
     /// same run (fac-638, fac-877).
     #[serde(rename = "brief")]

@@ -97,10 +97,7 @@ impl<'a> Poster<'a> {
 
     // Ports held by live cards written in this decision, including a new run of an ended card.
     pub(crate) fn live_card_ports(&self) -> impl Iterator<Item = u16> + '_ {
-        self.cards
-            .values()
-            .filter(|c| c.stage.is_live())
-            .flat_map(|c| [c.port, c.mock.and_then(|m| m.port)].into_iter().flatten())
+        self.cards.values().filter(|c| c.stage.is_live()).filter_map(|c| c.port)
     }
 
     pub fn put_card(&mut self, mut c: Card) {

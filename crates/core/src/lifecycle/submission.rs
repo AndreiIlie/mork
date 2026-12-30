@@ -20,7 +20,7 @@ pub(crate) struct Submission {
 
 /// Whether the card's `built` now finishes a deliverable another follows, rather than submitting the card.
 pub(crate) fn rolls_over(c: &Card) -> bool {
-    c.stage == Stage::Build && !super::mock::open(c) && another_follows(c)
+    c.stage == Stage::Build && another_follows(c)
 }
 
 /// Whether another deliverable of the card's plan follows its current one.
@@ -91,7 +91,7 @@ fn fix_rating(p: &Poster<'_>, who: &Who, r: &Reply) -> Result<(), String> {
     }
 }
 
-// The card a builder's `built` acts on: approved, no mock open, from a turn that read any request to continue.
+// The card a builder's `built` acts on: approved, from a turn that read any request to continue.
 fn submitted(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Option<Card> {
     if who.role != Role::Builder || r.outcome != Outcome::Built {
         return None;

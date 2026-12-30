@@ -247,7 +247,7 @@ function MessageRow({ m, place, reviewForeman, tzOffsetMin, nowMs, live, hand, t
   const operator = m.kind === "operator";
   const engine = m.kind === "engine";
   let body = m.text || m.headline;
-  if (hand?.kind === "approve-brief" || hand?.kind === "mock") {
+  if (hand?.kind === "approve-brief") {
     // The outline's Build gate shows only its compact deliverable list, never the Spec recap prose.
     const outlined = (hand.brief?.deliverables?.length ?? 0) > 0;
     const noted = !outlined && hand.brief?.detail === undefined;

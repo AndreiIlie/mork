@@ -218,7 +218,7 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
         // A starting card waits for its status writes, its own card's and each it carries' (M3.23, fac-563).
         ActionWhat::ChangeBoardCard { card: Some(c), .. } => {
             if let Some(cd) = card(p, c) {
-                crate::lifecycle::start::status_written(p, cd, id, ctx);
+                crate::lifecycle::start::status_written(p, cd, id);
             }
         }
         // A door call's outcome reaches its requester by its answer, or by news when asked or held (fac-1, fac-632).

@@ -46,17 +46,13 @@ fn building(c: &Card, a: &Agent) -> bool {
 /// capture's rollover into a fresh session.
 pub(crate) fn launchable(state: &State, a: &Agent) -> bool {
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return true };
-    a.retiring.is_some() || !building(c, a) || crate::lifecycle::mock::open(c) || !capture_pending(state, &c.id)
+    a.retiring.is_some() || !building(c, a) || !capture_pending(state, &c.id)
 }
 
 /// Whether this full-card turn receives the writable checkout mount.
 pub fn writes(state: &State, a: &Agent) -> bool {
     let Some(c) = crate::memory::seat_card(state, &a.key) else { return false };
-    building(c, a)
-        && c.gates.opening.is_none()
-        && !crate::lifecycle::mock::open(c)
-        && a.retiring.is_none()
-        && !capture_pending(state, &c.id)
+    building(c, a) && c.gates.opening.is_none() && a.retiring.is_none() && !capture_pending(state, &c.id)
 }
 
 /// A writable turn's end captures the checkout's head.

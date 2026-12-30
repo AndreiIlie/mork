@@ -151,10 +151,6 @@ impl Engine {
         if let Some(rebased) = read_report(io, REBASED) {
             result["rebased"] = rebased;
         }
-        // An earlier run's mock goes on in this clone (fac-591).
-        if let Some(files) = super::mock_kept::put_into(&self.opts.home, card, c.run, &dir)? {
-            result["mock"] = json!({"files": files});
-        }
         if let Some(run) = &c.lookback {
             let from = self.write_lookback(&c, run, at, &dir)?;
             result["lookback"] = json!({"from": from});

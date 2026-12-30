@@ -97,9 +97,8 @@ Inside his home it shows the folders listed in `mork.toml`'s global and per-proj
 Your own working folder keeps its role's permissions: a card's clone or a folder of your own.
 Your card's clone is at `/work/<project>` in every wall, whichever card, never at its own path, so tools that key caches by a repository's path share them across a project's cards; an unwalled seat's is at its own path.
 A report foreman reads the clone and writes only its `.git/mork/handoff/` inside the wall.
-A full card's builder only reads the clone at brief unless its mock is open.
-While its card's mock is open, at a visual card's brief or at build on the operator's reopen, the builder writes the clone's `.git/mork-mock/` and `.git/mork/handoff/` alone; the mock host reads the clone and writes only its own `.git/mork-mock-host/`.
-From its plan's approval through merging, no mock open, the builder writes the whole clone, except while the engine captures its head; a turn in its DM only reads it.
+A full card's builder only reads the clone at brief.
+From its plan's approval through merging, the builder writes the whole clone, except while the engine captures its head; a turn in its DM only reads it.
 Mork's binary, builds, installed browsers and skills, a legacy checks table's checkout and your project's data folder at `/data`, and your seat's credentials remain bound as before.
 
 A listed folder's `hide` names are shown empty and read-only wherever that folder is shown, `/data` included.
@@ -125,9 +124,8 @@ When work needs one of his hidden files, what he runs or its ports, send your pr
 `/tmp` is emptied after your turn; a file a later turn needs lives in your working folder where git doesn't see it (under `.git/`; on a review card, under `.git/mork/`, all its clone keeps through its rounds).
 Where the clone's `.git/` is read-only, a full card's builder at brief and a report card's foreman, it lives in the card's shared `work/<card>/` folder instead.
 A walled turn can run loopback servers of its own.
-It reaches the machine on its project's `host_ports` and its card's preview (`MORK_PORT`) and mock ports, excluding the web bridge and configured tunnels.
+It reaches the machine on its project's `host_ports` and its card's preview port (`MORK_PORT`), excluding the web bridge and configured tunnels.
 In a Docker container the preview port leads to its card's preview alone, and only while it runs.
-A linked review card can also reach the reviewed card's current approved mock port.
 For web access, use the HTTP proxy in `HTTPS_PROXY`.
 It opens CONNECT tunnels only to the hosts and ports listed in `mork.toml` under `domains`.
 Direct external TCP, UDP and DNS are closed.
@@ -155,15 +153,14 @@ The builder chooses the split by dependency and what can be verified together, u
 It records each `Title | Intent | Difficulty` and explains the order alongside any shared or unresolved rough sketches.
 Its `brief-ready` carries the outline recap and a `handoff` for the first deliverable, with `review` null.
 
-The Build gate shows the ordered titles and intents, a visual card's mock link and a Build button.
+The Build gate shows the ordered titles and intents and a Build button.
 The project's orchestrator approves a non-visual outline with `approve`, without an operator click.
 Only the operator approves a visual outline.
 Approval releases the first session's researchers and starts “Plan the next deliverable” at the first deliverable's recorded rating.
 Each deliverable's session reads the base or the finished deliverables' diff and handoffs, settles remaining questions and recaps its written plan with `brief-ready` (`review` and `handoff` null).
-The checkout stays read-only during planning except for the visual mock.
+The checkout stays read-only during planning.
 On a non-visual card, once open specification questions are settled, the engine records the plan under the outline's approval without another approval step.
-On a visual card the builder makes the shared mock after settling technical questions, drafting rough screens in Spec and each deliverable's screens in its session.
-The operator approves each plan and its mock changes together.
+On a visual card each plan waits for the operator's own approval.
 Moving to build releases that session's researchers and makes the checkout writable for the same session.
 One writer holds it through head capture.
 
@@ -200,21 +197,20 @@ Its seats read each carried card after the run's, its edits are announced in the
 **The code's shape,** on a full card, is part of its specification, carried by each deliverable's plan: the standalone plan its builder builds and the reviewers read the change against.
 A deliverable's plan is its `brief-ready` recap's own text, its `changes` and `code_shape` sketch heading its `message`, covering each choice the operator could correct (a screen, a table, a module, who reads or writes what, what is removed) tersely (Markdown `Column | Type | Key / Notes` tables for DB tables, `Key | Value | TTL` tables for Redis, short lines otherwise) with its mechanism, what it removes, its proof and its risk.
 At the deliverable's `brief-ready` the engine records that plan as approved (immediately under the outline's approval on a non-visual card, or upon the operator's `approve` on a visual card) as the record the build, later sessions and the reviewers read.
-On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from the recap's `changes`, `Decisions`, `Code shape` and `Full plan` folded, and the mock link.
-The outline's compact Build gate shows only the ordered deliverables and a Build button (plus a visual card's mock link), while its sketch, decisions and outline text stay recorded on the card for later sessions and blind reviewers.
+On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from the recap's `changes`, `Decisions`, and `Code shape` and `Full plan` folded.
+The outline's compact Build gate shows only the ordered deliverables and a Build button, while its sketch, decisions and outline text stay recorded on the card for later sessions and blind reviewers.
 The builder changes any module the agreed behaviour needs.
 A new mechanism or behaviour nobody agreed (a guard, a version fence, a migration, a state, a command) still stops before it is built, wherever its code sits, a fix round's included, under the rule on additions outside the agreed behaviour.
 
-**Back to brief:** the card's builder, the operator or the card's project's orchestrator sends `brief <card> [words]` on a full card with an approved outline, from that approve until its final landing starts, no mock open.
+**Back to brief:** the card's builder, the operator or the card's project's orchestrator sends `brief <card> [words]` on a full card with an approved outline, from that approve until its final landing starts.
 It withdraws the submission and keeps the commits.
 A fresh Spec session checks the specification again in light of the prior work and decisions and recaps a replacement outline for approval.
 
-**Visual mode,** on a full card, makes the mock part of the specification: agreed at brief beside each deliverable's plan, and approved with it.
-The outline's approve leaves the mock open.
-Only the operator can approve a visual outline, plan or mock.
-The operator's `mock` reopens the approved mock at any stage until the card's final landing starts.
-It withdraws the card's whole submission and returns it to build.
-The `visual-mocks` skill's "Visual mode" has how the mock is made, agreed and reopened.
+**Visual mode,** on a full card, keeps the outline and each deliverable's plan for the operator's own approval.
+Neither an orchestrator nor an agent approves one.
+The design is agreed with the operator before the card starts: Mork makes and serves no mock of it.
+An approved reference, when there is one, is among the card's attachments like any other file; none is required, and attaching one approves nothing.
+After the outline's approval, changing it takes `brief`, a new outline approval and a new review.
 
 The `agreeing-a-specification` skill covers the initial check, each deliverable's plan and any return to brief.
 The outline's approval binds the agreed scope for the build.
@@ -333,7 +329,6 @@ Never send messages to the operator, including updates about defaults.
 Mork refuses them.
 Raise additions to the approved brief and public content you choose (product or policy wording) in your flagged hand.
 At brief the builder includes in-scope wording that follows established practice in the outline sketch or deliverable plan instead.
-A visual recap includes the mock link in the approval ask.
 Nothing a seat writes quotes the operator or dates his words.
 State the rule or decision plainly and name who settled it when that matters.
 
@@ -356,7 +351,7 @@ The `messages` skill shows good asks and two bad examples, including one with th
 
 **An ask about something on a screen** carries a screenshot of that thing in the hand's `images` where the seat can render it.
 A seat that can't render it (its page needs the card's preview, which runs only on the operator's call) says in the ask that it has no screenshot and why.
-For a web page, use the wall's headless Chromium, as the `visual-mocks` skill says.
+For a web page, use the wall's headless Chromium, as the `rendering-pages` skill says.
 When a project has a preview skill of its own among your skills, follow its rendering rules.
 
 A child's flagged message or red hand reaches its parent as a request in its parent's room, in the parent's running turn or by waking it.
@@ -366,7 +361,7 @@ When asked to report by raising a hand, write the report in `message` and set `a
 
 ## Who may do what
 
-- **The operator alone** approves visual outlines, plans and mocks, reopens mocks, merges, approves PRs and answers door and held-action asks.
+- **The operator alone** approves visual outlines and plans, merges, approves PRs and answers door and held-action asks.
   Only he may use `give` or `opinion` for other eligible asks that remain his.
   Neither command accepts a reserved or already routed ask.
   An actionable engine ask stays with him even when Mork sends the orchestrator a separate request for help.

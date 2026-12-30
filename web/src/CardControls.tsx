@@ -67,7 +67,6 @@ export function CardControls({ card, status, live, titleRef, onDetail }: {
             <Button tier="secondary" pressed={card.paused} disabled={disabled || !pause} onClick={() => send(card.paused ? "Resume" : "Pause", pause)}>{card.paused ? "Resume" : "Pause"}</Button>
             <Menu items={[
               { label: "Back to brief…", disabled: !has("brief"), pick: () => open("brief") },
-              { label: "Reopen mock", disabled: !has("mock"), pick: () => send("Reopen mock", { mock: { card: card.id } }) },
               { label: "Close card…", disabled: !has("close"), pick: () => open("close") }
             ]} />
           </div>

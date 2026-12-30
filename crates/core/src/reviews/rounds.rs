@@ -92,7 +92,7 @@ pub(super) fn request(
     out.push_str(&ruled(rc, &cloned.resolved));
     if super::gate::entry(rc) {
         entry_instructions(&mut out, rc, ours, forge, ctx);
-        out.push_str(&ours_notes(state, subject, ours, ctx));
+        out.push_str(&ours_notes(state, ours));
         if let Some(r) = rc.review.as_deref() {
             out.push_str(&super::tickets::context(
                 &r.description,
@@ -103,7 +103,7 @@ pub(super) fn request(
         }
         return out;
     }
-    out.push_str(&ours_notes(state, subject, ours, ctx));
+    out.push_str(&ours_notes(state, ours));
     out.push_str(&orchestrate(rc, id, forge));
     out
 }
@@ -204,17 +204,11 @@ fn listed(out: &mut String, round: &Round, rebased: Option<&RebasedPrevious>) {
     }
 }
 
-// The mock of a visual card, beside its specification (fac-258), and its decisions still standing, with those of
-// each card it carries (fac-563): a resumed session has only its first request's copy (fac-321).
-fn ours_notes(state: &State, subject: &Card, ours: Option<&Card>, ctx: Ctx<'_>) -> String {
-    let c = ours.unwrap_or(subject);
-    let mut out = crate::lifecycle::mock::for_review(c, ctx.config);
-    if ours.is_some() {
-        for id in crate::lifecycle::carried::cards(c) {
-            out.push_str(&standing_on(state, c, id));
-        }
-    }
-    out
+// A card's decisions still standing, with those of each card it carries (fac-563): a resumed session has only its
+// first request's copy (fac-321).
+fn ours_notes(state: &State, ours: Option<&Card>) -> String {
+    let Some(c) = ours else { return String::new() };
+    crate::lifecycle::carried::cards(c).map(|id| standing_on(state, c, id)).collect()
 }
 
 // Complete each round, so a withdrawal reaches a session kept while the review was closed.

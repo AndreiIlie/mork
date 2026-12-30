@@ -1,4 +1,4 @@
-//! A submission its reopened mock (fac-591) or its return to brief (fac-638) withdrew: its bundles, takes, checks,
+//! A submission its return to brief (fac-638) withdrew: its bundles, takes, checks,
 //! push and PR opening retired by identity: none moves the head, passes or fails a later submission, asks or reruns.
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
@@ -13,7 +13,7 @@ use crate::messages::asks;
 use crate::post::Poster;
 use crate::state::Change;
 
-const WHY: &str = "its submission was withdrawn: the card's mock reopened, or it went back to brief";
+const WHY: &str = "its submission was withdrawn: the card went back to brief";
 
 /// Retires the card's submission: its bundles and checks running and its takes under way listed, its checks stopped,
 /// its takes not yet started dropped, and its bundle and checks owed but unrecorded given up. The clone is left as is.

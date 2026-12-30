@@ -30,7 +30,6 @@ mod login_renewal;
 mod lookback;
 mod masks;
 mod mock_kept;
-mod mocks;
 mod outside;
 mod pipe;
 mod ports;
@@ -245,8 +244,6 @@ pub struct Engine {
     pub closing_dirs: std::collections::BTreeSet<std::path::PathBuf>,
     /// The full cards' preview workers (fac-196).
     pub previews: previews::Previews,
-    /// The visual cards' mock hosts (fac-258).
-    pub mocks: mocks::Mocks,
     /// The live cards' suite runs, read as they run (fac-697).
     pub suites: BTreeMap<JobId, suite_watch::SuiteRead>,
     /// The announced Codex resets feed's poll (fac-843).
@@ -425,8 +422,7 @@ impl Engine {
             | Intent::ReadPr { .. }
             | Intent::SlotFreed
             | Intent::CopyProofs { .. }
-            | Intent::RemoveHandoff { .. }
-            | Intent::DropMock { .. } => self.pipe.later.push(intent.clone()),
+            | Intent::RemoveHandoff { .. } => self.pipe.later.push(intent.clone()),
         }
     }
 
@@ -473,7 +469,6 @@ impl Engine {
         self.poll_codex_resets();
         self.poll_update_check();
         self.previews_tick();
-        self.mocks_tick();
         self.restore_turns();
         self.refresh_outside();
         self.publish_steps();
@@ -493,8 +488,7 @@ impl Engine {
         self.end_wakes();
         self.hooks_settle();
         self.previews_end();
-        self.mocks_end();
-        // Batches written during preview or mock teardown settle before exit (fac-665).
+        // Batches written during preview teardown settle before exit (fac-665).
         self.settle_waiting_wakes();
     }
 }

@@ -69,7 +69,7 @@ pub(super) fn message(m: &Message, card: Option<CardId>) -> OrchestratorWhat {
     OrchestratorWhat::Message { place: m.place.clone(), card, from: m.from.label(), text: m.text.clone(), request }
 }
 
-/// `give`: the operator gives an open ask, but a mock step's, to its project's orchestrator: a `given`
+/// `give`: the operator gives an open ask, but a reserved one, to its project's orchestrator: a `given`
 /// line on its stream, the ask marked as with it until it closes. It answers nothing.
 pub(super) fn give(state: &State, id: &AskId, mork: Option<&ProjectId>, now: i64) -> Decision {
     let Some(a) = state.asks.get(id).filter(|a| a.open) else {
@@ -172,10 +172,8 @@ fn kept(state: &State, a: &Ask) -> Option<&'static str> {
     if !super::delegate::reserved(a, card) {
         return None;
     }
-    Some(if a.kind == AskKind::Mock {
-        "waits for the operator's own `approve`, at a mock step"
-    } else if a.kind == AskKind::ApproveBrief {
-        "approves a visual card's plan, its mock included, which is the operator's alone"
+    Some(if a.kind == AskKind::ApproveBrief {
+        "approves a visual card's outline or plan, which is the operator's alone"
     } else {
         "waits for an action that is the operator's alone"
     })

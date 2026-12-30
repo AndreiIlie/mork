@@ -5,9 +5,9 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 92 keeps cards' attachments, which an earlier build would neither load nor hand to the seats told of them:
-/// nothing in the database is rewritten, so it is there to keep such a build from opening this state.
-pub const NEWEST: u32 = 92;
+/// Version 93 has no mocks (`MOCKS_GONE`), which an earlier build would open again for a visual card: nothing in the
+/// database is rewritten, so it is there to keep such a build from opening this state.
+pub const NEWEST: u32 = 93;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;
@@ -15,6 +15,10 @@ pub const DRAINED: u32 = 76;
 /// The first version whose container reports use private seat clones: an older state with one live or winding down
 /// waits for that report to finish and clean up on its previous build.
 pub const REPORT_CLONES: u32 = 89;
+
+/// The first version without mocks: an older state with a live card whose mock is open or approved waits for that card
+/// to land or close on its previous build, which alone can show its seats that mock.
+pub const MOCKS_GONE: u32 = 93;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

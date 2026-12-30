@@ -7,7 +7,7 @@ description: "Use to check the agreed specification of a full card, split and ra
 
 A full card starts from the specification agreed in the project orchestrator's conversation.
 The builder owns the check and the technical split.
-Before approval the checkout is read-only except for a visual card's mock.
+Before approval the checkout is read-only.
 
 1. **Read the card first** (`mork ctl card.show <card>`), what it names and its attachments, in the folder your prompt names.
    **Scout the rest.**
@@ -110,7 +110,7 @@ Before approval the checkout is read-only except for a visual card's mock.
    The recap adds nothing outside the agreed scope.
    Ask nothing and end `brief-ready`.
    Nothing is built before the outline's approval (and, on a visual card, the deliverable plan's approval).
-   **The outline's Build gate shows only the ordered deliverables (title and one-line intent) with a Build button (plus a visual card's mock link).**
+   **The outline's Build gate shows only the ordered deliverables (title and one-line intent) with a Build button.**
    The sketch (`changes` and `code_shape`), standing decisions and full outline text stay recorded on the card for later sessions and blind reviewers rather than appearing on the gate.
    Settle any tradeoff about the approach first, at step 3.
    Each item of `changes` or `code_shape` is one plain sentence, with no `- `, no indentation and no markdown marks (bold, backticks).
@@ -120,14 +120,14 @@ Before approval the checkout is read-only except for a visual card's mock.
    A recap that changes a page attaches its screenshot in the hand's `images`.
    A big feature groups its items in one block per part of the system (its database, engine, window and so on).
    The recap's text holds only detail under those items and never departs from them.
-   On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from `changes`, `Decisions`, folded `Code shape` and `Full plan` (or open prose with no sketch), and the mock link.
+   On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from `changes`, `Decisions`, and folded `Code shape` and `Full plan` (or open prose with no sketch).
    When a correction withdraws an offer, update the outline or plan to match the decision and recap again.
    A plan that takes away something seats may do today states the ban in the changed manuals, roles or skills, never only deletes the line that allowed it.
 6. **Keep the approval steps separate.**
    Every outline needs `approve`.
    The project orchestrator approves a non-visual outline without an operator click.
    The operator can still approve it himself.
-   Only the operator approves visual outlines and plans, including their mock changes.
+   Only the operator approves visual outlines and plans.
    A non-visual plan proceeds under the outline's approval on `brief-ready` once questions are settled.
    With an open question, end `working` and wait before recapping.
    The operator's message in your room withdraws a waiting draft.
@@ -149,7 +149,10 @@ Before approval the checkout is read-only except for a visual card's mock.
    “Agree the new plan” starts a fresh Spec session.
    Repeat the check using the withdrawn outline and plans, kept commits, standing decisions and build and review results.
    Recap the replacement rated outline before planning its deliverables.
-7. **On a visual card the mock is agreed with the plan**, in the clone's `.git/mork-mock/`, as the `visual-mocks` skill's "Visual mode" says: the technical questions settled first, today's pages reproduced and rendered, any design tradeoff or departure raised before the pages are changed, the mock left untouched while a recap waits for approval, and plan and mock approved together by the operator alone.
+7. **On a visual card the operator alone approves** the outline and each deliverable's plan.
+   The design is agreed with him before the card starts, and you make no mock of it.
+   Read its reference among the card's attachments, when there is one.
+   Raise a departure from it, or a design choice it leaves open, as a design question before the recap that depends on it.
 
 ## Scope
 

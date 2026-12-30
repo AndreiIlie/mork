@@ -37,13 +37,13 @@ Each seat has its own home, so a builder cannot leave CLI hooks or home-folder i
 
 ### Asks and delegation
 
-Seats raise a hand only when a decision needs a person: a specification choice, plan approval, mock approval or triage of a failed round. Each card has a delegation level:
+Seats raise a hand only when a decision needs a person: a specification choice, plan approval or triage of a failed round. Each card has a delegation level:
 
 - **off**: every ask goes to the operator, and at brief he designs each layer of the change himself while the builder reviews it.
 - **delegated**: asks still go to the operator, but the builder proposes the design and a failed review round goes straight back to the builder.
 - **self-sustained**: seat questions and non-visual plan approvals go to the project's orchestrator, a session the operator runs outside Mork. It answers what the operator's words already cover and leaves him the rest.
 
-Visual plans and mocks are always approved by the operator. Settled decisions go on the card, so a restarted session and the reviewers see them. [fac-806](docs/walkthrough-fac-806.md) landed in 96 minutes without a specification question reaching the operator.
+Visual outlines and plans are always approved by the operator. Settled decisions go on the card, so a restarted session and the reviewers see them. [fac-806](docs/walkthrough-fac-806.md) landed in 96 minutes without a specification question reaching the operator.
 
 ### Other pieces worth looking at
 
@@ -80,7 +80,7 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 | --- | --- |
 | `crates/types/` | Wire types, view models, config schema and identifiers. |
 | `crates/core/` | The pure state machine: card lifecycle, review rounds, triage, merge queue and door rules. No I/O. |
-| `crates/engine/` | Runtime loop, SQLite journal, sandbox, seat homes, CLI drivers, board and forge adapters, mock host and web bridge. |
+| `crates/engine/` | Runtime loop, SQLite journal, sandbox, seat homes, CLI drivers, board and forge adapters, and web bridge. |
 | `crates/sys/` | Landlock and seccomp bindings and symlink-safe file helpers; the only crate allowed `unsafe`. |
 | `crates/app/` | The `mork` binary, `mork ctl`, and the embedded manuals, roles and skills. |
 | `crates/xtask/` | The checks, web build and wire-type generator. |

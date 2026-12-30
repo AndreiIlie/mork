@@ -92,7 +92,7 @@ pub struct Card {
     /// taken, and answers a `built`. None on a card an older build started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundled: Option<Bundled>,
-    /// The bundles and checks of a submission its reopened mock withdrew (fac-591): their ends and takes count for
+    /// The bundles and checks of a submission its return to brief withdrew (fac-638): their ends and takes count for
     /// nothing, kept until each settles or returns.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retired: Vec<crate::ids::JobId>,
@@ -180,13 +180,10 @@ pub struct Card {
     /// stops it or the card ends.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub preview: bool,
-    /// In visual mode (fac-413, fac-636): a full card's mock made at brief and approved with its plan, on
-    /// The operator's switch or an orchestrator's start; kept across restarts and later runs.
+    /// In visual mode (fac-413): a full card's outline and plans wait for the operator's own approve. On by the
+    /// operator's switch or an orchestrator's start; kept across restarts and later runs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub visual: bool,
-    /// A visual card's mock (fac-413, fac-636, fac-916): made at brief, or reopened at build; this run's only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mock: Option<Mock>,
     /// Its builder, its project's orchestrator or the operator sent it back to brief after its plan's approval
     /// (fac-638, fac-877): this run's only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -238,26 +235,6 @@ pub struct Carried {
     pub file: String,
 }
 
-/// A visual card's mock step (fac-258): its mock made, served and shown to the operator before its build.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mock {
-    pub step: MockStep,
-    /// The mock was offered for approval (fac-484); absent on older records until carry-over.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub offered: bool,
-    /// The mock host's port, from Mork's port range, apart from its preview port.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port: Option<u16>,
-    /// The operator reopened it during the run's build or later (fac-591): how many notes its card had then, so the
-    /// decisions recorded since are those numbered above it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reopened: Option<usize>,
-    /// The seq of the engine's request to continue the build after a reopened mock (fac-591): only a foreman turn
-    /// that read it submits.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub continued: Option<u64>,
-}
-
 /// A card sent back to brief in its run (fac-638): its build held until its new plan's approve.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rebrief {
@@ -269,19 +246,6 @@ pub struct Rebrief {
     /// The seq of the engine's request to continue the build: only a foreman turn that read it submits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continued: Option<u64>,
-}
-
-/// Where a mock step stands (fac-413, fac-636): the plan's approve, a reopen's, or visual mode off ends it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MockStep {
-    /// The mock is made and changed as the operator comments, until his `approve`.
-    #[default]
-    Open,
-    /// The operator's `approve` ended it.
-    Approved,
-    /// Visual mode was turned off during it: ended without the mock.
-    Skipped,
 }
 
 /// A recap's sketch (fac-696), as its holder's hand typed it: what changes, then the code's shape.

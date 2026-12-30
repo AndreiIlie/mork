@@ -136,15 +136,14 @@ Configure the hosts for the model APIs and package registries your seats use bef
 `[projects.<name>] host_ports` lists host loopback ports as numbers or inclusive ranges, for example `host_ports = [3306, "6300-6302"]`.
 Each port must be at least 1024, including the first port in a range.
 The list defaults to empty.
-A card also gets its preview and mock ports.
-A review of a card's branch or its PR also gets the reviewed card's current approved mock port.
+A card also gets its preview port.
 The default `[mork] port_range` is `"26000-26999"`, outside Linux's default ephemeral range.
-When assigning a preview or mock port, Mork skips live cards' preview and mock ports, the configured web port, every local tunnel port and ports it cannot bind on `127.0.0.1`.
+When assigning a preview port, Mork skips live cards' preview ports, the configured web port, every local tunnel port and ports it cannot bind on `127.0.0.1`.
 With `web_port = 0` it skips the port assigned by the OS.
 For a full card whose seats run in containers it also skips every port that any project lists in `host_ports`.
 The bound web bridge port and every configured tunnel port are excluded even when listed.
 Each bridged port appears at the same port on the turn's private loopback, alongside its own test servers.
-A seat in a Docker container (`container`, below) gets the `host_ports` of its project too, by another path and without the mock ports.
+A seat in a Docker container (`container`, below) gets the `host_ports` of its project too, by another path.
 While the preview of a card in containers runs, nothing reaches its port through `host_ports`, from a wall or a container of any project, even when a list names it, a later edit included.
 The protection lasts as long as the preview's own listener, with Mork away too; after that the port is a listed port like any other.
 The card's other seats reach the preview at `127.0.0.1:<port>` in their own containers by a path of its own, so for them that port always means the preview, whatever `host_ports` lists.
@@ -585,6 +584,7 @@ Nothing can be saved from a container that Docker no longer has.
 A failed removal is held with an ask: `action.retry` tries again, and `action.drop` gives up, leaving the container and its network for the operator to remove with `docker rm --force <name>` and `docker network rm <name>`.
 While a container exists, `pin` and `reload` are refused for a build that doesn't speak its Mini-Mork's protocol, except for stopped seat containers of completed standalone PR reviews: an otherwise valid upgrade discards only those whose protocol the target build can't speak, when the target build starts, and preserves compatible ones, while live cards, running agents, closing turns and containers still stopping still block incompatible upgrades.
 Upgrading a state from schema versions 76 through 88 is refused before writing or migrating while any container report card from an older build is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), naming the affected reports so the operator can finish or close them on the previous build and let cleanup finish before retrying; on versions 76 through 88, unrelated cards, host reports and completed history with no pending cleanup do not block the upgrade (states from before version 76 still require everything live to drain, as `### reload` says).
+Upgrading a state from schema versions 76 through 92 is refused before writing or migrating while a live full card has a mock that is open or approved, a card whose PR awaits its merge included, naming each so the operator can land or close it on the previous build; cards whose mock was skipped, that have none or that have ended do not block it.
 
 Run `docs/container-agents-demo.sh` on a disposable host to see all of this on real Docker: with stand-in CLIs, or with the real `claude` and `codex`, made-up accounts and a stand-in provider.
 `docs/container-agents.md` says what each run needs and shows, what to know before giving this a real account, how to pilot one full card with it, and what only a live account can show.
@@ -828,7 +828,7 @@ Edit changes the name, SSH alias, ports, URL and boot setting in `mork.toml`.
 Save applies the change immediately.
 Changing the alias or a port reconnects an open forward and interrupts its current connections.
 Renaming a forward carries its open request to the new name.
-The dashboard and live cards’ assigned preview and mock ports are reserved.
+The dashboard and live cards’ assigned preview ports are reserved.
 
 ## Commands
 
@@ -1442,6 +1442,7 @@ If the file fails validation or the check cannot run, including on older builds 
 An incompatible unsettled reply schema can refuse reload before the target's config check runs.
 When that check runs, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
 Likewise, a target build of state version 89 or later refuses a state from versions 76 through 88 while any container report card is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), leaving unrelated cards, host reports and completed history with no pending cleanup unblocked.
+A target build of state version 93 or later also refuses a state from versions 76 through 92 while a live full card's mock is open or approved, naming each card: it lands or is closed on the running build first, since a failed landing still returns it to seats that need that mock.
 A plain start of such a build on that state stops with the same reason and leaves the state untouched, until the previous build is pinned again and started.
 A plain start of a build that doesn't speak a live or active container's Mini-Mork protocol also stops before touching the state or moving the pin, naming the containers and any installed builds that speak that protocol, until one of those builds is pinned again and started.
 From Mork home, run `./builds/<commit>/mork pin <commit>` with the full commit of the build that wrote the state.
@@ -1518,7 +1519,7 @@ From the operator, in its own room, a recap waiting from the agent holding the s
 From the card's own project's orchestrator, in the specification holder's own room while that card's open outline ask (`approve-brief`) is given to it and it is not answering the holder's unanswered mechanical request, its message withdraws the waiting recap, closes the outline ask and is marked as answering it on the operator's delegation.
 Any other orchestrator message leaves a standing recap as it was.
 A message answers no engine question: words in a room, a plain yes included, never approve.
-No outline or visual plan approves itself: every waiting outline, visual plan and mock needs `approve`.
+No outline or visual plan approves itself: every waiting outline and visual plan needs `approve`.
 The operator may approve each; the card's project's orchestrator may approve only a non-visual outline whose open `approve-brief` ask is given to it.
 `kind` is the message's, `request`, `response` or `update`, as a reply's message carries it: an agent's `say` must give it, and is buzzed without it; the operator's needs none.
 It is kept with the message, whose news line says its verb.
@@ -1655,19 +1656,17 @@ Its earlier run's agents go; the card is fetched, cloned, installed (a container
 Otherwise its first run's clone is on a new branch, the base's tip beside it as `origin/<base>` and the local `<base>`, which every import of the base moves too (a review round's clone has only `origin/<branch>`, and no local base beside a branch named like the base); a later run goes on with the card's branch at its head, its published head and PR kept, or from the base once an earlier run landed.
 A full card's start seats its builder in the card room (`<card>/builder`).
 Its first session checks the agreed specification on the card against the code, resolves any challenges with the project's orchestrator and records settled decisions.
-On a visual card its first turn, “Check the specification”, opens the mock for it, served at its link.
 That first session cuts and rates every deliverable with `deliverables` (`Title | Intent | Difficulty`) and recaps the outline with `brief-ready`, planning no deliverable, its checkout read-only.
 That recap carries `handoff`, what the first deliverable's fresh session must know, with `review` null (missing or misplaced is refused for one correction).
-The outline's approve releases the first session's researchers and starts a fresh session of the builder at the first deliverable's rating from `deliverables`, its pair chosen again, with "Plan the next deliverable", carrying that handoff; the card stays at brief, its checkout read-only, and a visual card's mock stays open.
-That session writes the first deliverable's standalone plan in its `brief-ready` recap: on a non-visual card the engine records that plan under the outline's approval, releases its researchers and gives it the build in the same session, its checkout writable, with no further approve; on a visual card the operator approves the plan and mock first.
+The outline's approve releases the first session's researchers and starts a fresh session of the builder at the first deliverable's rating from `deliverables`, its pair chosen again, with "Plan the next deliverable", carrying that handoff; the card stays at brief, its checkout read-only.
+That session writes the first deliverable's standalone plan in its `brief-ready` recap: on a non-visual card the engine records that plan under the outline's approval, releases its researchers and gives it the build in the same session, its checkout writable, with no further approve; on a visual card the operator approves the plan first.
 A `built` that finishes a deliverable another follows carries `handoff` alone (what its work leaves the next: files changed, helpers, invariants and gotchas); it leaves `review` null and merges no base.
 The builder's turns wait while its checkout is captured.
-Once it is captured clean, the deliverable keeps that head and its handoff, the card returns to brief, a visual card's shared mock opens again, and the builder starts a fresh session at that next deliverable's rating from `deliverables` with "Plan the next deliverable", carrying the deliverable's commit range and handoff.
+Once it is captured clean, the deliverable keeps that head and its handoff, the card returns to brief, and the builder starts a fresh session at that next deliverable's rating from `deliverables` with "Plan the next deliverable", carrying the deliverable's commit range and handoff.
 The engine chooses the builder's pair again at that rating, unless the seat keeps a manual pick (the operator's or its owning project's orchestrator's).
 The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
-A visual card's mock, made at brief by its builder, ends with a plan's approve.
 A report starts at its foreman's report request.
-With `--visual`, a full card starts in visual mode, as `visual` sets it, its mock opening once the clone is made; a later full run keeps the mode its last run had, and a report run has none.
+With `--visual`, a full card starts in visual mode, as `visual` sets it; a later full run keeps the mode its last run had, and a report run has none.
 In a project with a `sandbox` section (above), a full card's builder runs in a Docker Sandbox made during the start.
 Such a start is refused with `--visual`, while any sandbox still exists, or with no port of `port_range` free for it.
 In a project with a `container` section (above), the card's seats each get a Docker container and private clone (a report card's detached at the starting commit, skipping host clone and automatic install, and refused when `copy` files are listed; a full card is refused where that section says so).
@@ -1694,12 +1693,12 @@ The operator's unnamed words in the card room reach it at every stage.
 
 ### approve
 
-Approves the offered outline (the single end-of-Spec Build gate on a non-visual card) or, on a visual card, a deliverable's offered plan and mock.
-In the first session and again after `brief`, the offer is the outline's: its Build gate lists only the ordered deliverables (title and intent, plus a visual card's mock link) with a Build button.
+Approves the offered outline (the single end-of-Spec Build gate on a non-visual card) or, on a visual card, a deliverable's offered plan.
+In the first session and again after `brief`, the offer is the outline's: its Build gate lists only the ordered deliverables (title and intent) with a Build button.
 Its approve adds the outline recap to the card's outline, releases the first session's researchers, and starts a fresh session of the builder, rated from the first deliverable's rating in `deliverables`, asked to plan the first deliverable, with the recap's `handoff`.
-The card stays at brief, its checkout read-only, and a visual card's mock stays open.
+The card stays at brief, its checkout read-only.
 On a non-visual card, each deliverable's fresh session writes its standalone plan in its `brief-ready` recap: the engine records that plan as approved under the outline's approval, releases its researchers, moves the card to build and asks the same session to build, with no further `approve` (including after rollovers and `brief`).
-On a visual card, each deliverable's plan and mock wait for the operator's `approve`, which records the plan, ends the mock, releases its researchers and moves the card from brief to build in the same session, its checkout writable.
+On a visual card, each deliverable's plan waits for the operator's `approve`, which records the plan, releases its researchers and moves the card from brief to build in the same session, its checkout writable.
 Approval settles in-scope defaults that follow established practice and are stated in the recap, its sketch or the plan.
 The room shows the recap's message without its sketch, and a deliverable plan's approval as one line naming who approved it; the sketch and the plan stay recorded on the card.
 A proposed departure from the card or a standing decision requires a separate ask before the recap.
@@ -1709,51 +1708,27 @@ The builder publishes its tasks and builds the deliverable.
 A changed cut withdraws an outstanding recap.
 
 No outline or visual plan approves itself: once offered, its `approve-brief` ask opens (the outline's lists its ordered deliverables under "Approve the outline" with a Build button) and, on a non-visual card, the engine gives the outline's ask to the card's project's orchestrator as it opens, without a desktop notice.
-A visual card's outline or deliverable plan, its mock included, is excepted: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or the deliverable plan's name and sketch, then the mock's link, never given, and an `approve` of it from anyone else is refused.
+A visual card's outline or deliverable plan is excepted: it waits for the operator's own approve, its `approve-brief` ask showing the outline's deliverable list or the deliverable plan's name and sketch, never given, and an `approve` of it from anyone else is refused.
 Only the operator, or the card's own project's orchestrator while a non-visual outline's open `approve-brief` ask is given to it, may send `approve`.
 The operator may still approve any given outline himself.
 Approvals stay recorded under their sender.
 The card's DMs receive the whole approved deliverable plan from its `brief-ready` recap.
 Only the builder's fresh session receives the approved outline.
 Words in the room never approve, a plain yes included.
-On a reopened mock (`mock`), `approve` is the operator's alone, his approval of the mock the builder offered: its mock asks close, then the builder is asked to continue the build, naming the decisions recorded since the reopen; only a `built` from a turn that read that request submits.
-After `brief`, the replacement outline's approve starts the fresh session that plans its first deliverable, and when that plan moves to build (immediately on `brief-ready` on a non-visual card, or on the operator's approve on a visual card) the engine asks the builder to continue the build from the new plan, naming the decisions recorded since, bound the same way.
-A mock's ask is never given to an orchestrator.
-Refused to a sender outside these rules (buzz), when no outline or plan is offered for approval at brief, for an outline lacking a deliverable rating or `handoff`, or on an open mock at build while its offer is down.
+After `brief`, the replacement outline's approve starts the fresh session that plans its first deliverable, and when that plan moves to build (immediately on `brief-ready` on a non-visual card, or on the operator's approve on a visual card) the engine asks the builder to continue the build from the new plan, naming the decisions recorded since; only a `built` from a turn that read that request submits.
+Refused to a sender outside these rules (buzz), when no outline or plan is offered for approval at brief, or for an outline lacking a deliverable rating or `handoff`.
 
 Example: `mork ctl approve ex-120`
-
-### mock
-
-Reopens a visual full card's approved mock in the same run, at any stage until its final landing starts: the builder changes it as the operator asks in the card's room, and the build waits for its new approve.
-
-The card's whole submission is withdrawn, at build too: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing.
-The review round is superseded, its report never sent, and no fix request is queued; the findings a failed round raised in a report not yet sent, waiting for its proofs' copy or held for the verification's suite, are withdrawn with it, and earlier rounds' findings, already sent, stay open.
-A bundle, take or checks run of the withdrawn submission still under way ends counting for nothing: it takes no head, passes or fails nothing, raises no ask and isn't run again, and checks running are stopped.
-A push or PR opening of its PR still under way is recorded if it succeeds, the branch's pushed commit or the PR's number kept; if it fails, or a restart finds it never ran, it is dropped with no fix request, ask or retry.
-One a restart can't tell the outcome of is held for the operator, who marks it done or drops it: `action.retry` refuses it.
-The clone and its commits stay as they are.
-A card past build returns to build; one in the merge queue leaves it, saying so in its room.
-A running builder turn may finish.
-The builder's next turns read the clone and write only its mock folder and `.git/mork/handoff/`, and its DM's turns wait for the approval.
-The builder makes the mock in the card's room.
-The builder's `built` is refused while the mock is open.
-The mock ends as the first one does: the operator's `approve` of the offer, or visual mode turned off, which asks the builder to continue the build, naming the decisions recorded since the reopen.
-Only a turn that read that request submits: an older turn finishes without submitting and leaves its wake owed.
-The strip shows `mock` again, and the host keeps its link.
-Answers `{"mock": {"card"}}`.
-Refused for a card not in the state, not full or not visual, ended, whose mock is open, whose mock wasn't approved in this run, back at brief after `brief`, and once its final landing has started: a base move started, held or tried, or its PR's merge asked; accepted again once a failed landing leaves the queue.
-A local base move still waiting for the card's running turns to end hasn't started: the reopen drops it.
-The operator's alone (buzz).
-
-Example: `mork ctl mock ex-120`
 
 ### brief
 
 Sends a full card with an approved outline back to brief in the same run, the optional words carried to its builder: the card is in Spec again, its outline and plans are agreed again, then the build continues from the new plan.
 
-The card's whole submission is withdrawn, as `mock` withdraws it: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing, and a fix request held for its import is dropped.
-The review round is superseded; a failed round's findings not yet sent go with it, and earlier rounds' findings stay open.
+The card's whole submission is withdrawn, at build too: a `built` waiting on its bundle or take, its checks, its review round, its verification, its place in the merge queue and a PR's wait all count for nothing, and a fix request held for its import is dropped.
+The review round is superseded, its report never sent, and no fix request is queued; the findings a failed round raised in a report not yet sent, waiting for its proofs' copy or held for the verification's suite, are withdrawn with it, and earlier rounds' findings, already sent, stay open.
+A bundle, take or checks run of the withdrawn submission still under way ends counting for nothing: it takes no head, passes or fails nothing, raises no ask and isn't run again, and checks running are stopped.
+A push or PR opening of its PR still under way is recorded if it succeeds, the branch's pushed commit or the PR's number kept; if it fails, or a restart finds it never ran, it is dropped with no fix request, ask or retry.
+One a restart can't tell the outcome of is held for the operator, who marks it done or drops it: `action.retry` refuses it.
 The clone and its commits stay as they are.
 The card's attachments can change again until the new outline's approval.
 While the replacement is being drafted, the previous outline and standalone plans are available as withdrawn in the builder’s context and under `previous_plan` in `card.show <card> --full`.
@@ -1764,7 +1739,7 @@ Pending requests and unread news stay available.
 `built` is refused until the new plan is approved.
 The builder's open asks stay open, answered or withdrawn as at any time.
 The builder's session is replaced: it agrees the replacement outline in a fresh session, started at its next turn, once any running turn ends.
-That session records the replacement outline and each deliverable's rating with `deliverables` and recaps it with `handoff`, its checkout read-only; on a visual card the shared mock opens again.
+That session records the replacement outline and each deliverable's rating with `deliverables` and recaps it with `handoff`, its checkout read-only.
 Only a recap from a turn that read that request counts.
 Its approval starts the fresh session that plans the first deliverable, as `approve` says.
 When that plan moves to build (immediately on `brief-ready` on a non-visual card, or on the operator's approve on a visual card), the engine asks the builder to continue the build from the new plan and the decisions recorded since, and only a `built` from a turn that read that request submits.
@@ -1772,7 +1747,8 @@ The card's review card reads the whole change again against the new plan, and ea
 The rounds before approve nothing more and count for no all-declined pass, and their findings and dispositions stay.
 The strip shows `brief` again.
 Answers `{"brief": {"card"}}`.
-Refused for a card not in the state, not full, ended, without an approved outline (in Spec, or already back at brief), with its mock open, and once its final landing has started, as for `mock`.
+Refused for a card not in the state, not full, ended, without an approved outline (in Spec, or already back at brief), and once its final landing has started: a base move started, held or tried, or its PR's merge asked; accepted again once a failed landing leaves the queue.
+A local base move still waiting for the card's running turns to end hasn't started: `brief` drops it.
 The operator's, the card's own builder's or the card's project's orchestrator's (buzz); a waiting `triage` ask is withdrawn with the submission.
 
 Example: `mork ctl brief ex-120 'The fix belongs in the parser, not the view.'`, or unquoted: every word after the card is the words.
@@ -2339,7 +2315,7 @@ Each deliverable's `difficulty` is its builder topic rating string, or `null` on
 Both compact and full answers include it.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
 Each deliverable's `approved` carries approval metadata.
-An approval ask's `text` keeps its label and any mock link, with the outline's or plan's sketch and text in `brief.message`.
+An approval ask's `text` keeps its label, with the outline's or plan's sketch and text in `brief.message`.
 `carries` lists the cards its run carries, titled as their boards hold them, empty when it carries none; `brief` says whether its draft waits for approval, or is approved, or an older build started it with nothing to clarify; `deliverables` are its run's in order, each with `n`, the number `plan` and `plan.task` take it by, its `tasks`, `task` the current one's number (`null` while it has none), `current` true for the one worked on now, and with `--full` its `handoff`, what a finished deliverable's `built` left the next (`null` until then); none before any plan; `seats` lists the card's recorded agents in the window's session order: its room's, its builder's or foreman's DM, then its children, each with its full agent `name`, `role` and message `place`, leaving out seats in their closing turn, an empty list when none are live; and `visual` its visual switch.
 A read.
 
@@ -2416,7 +2392,7 @@ A card with tickets on such a project whose note lacks a summary or a ticket's n
 Any other card's title is the board title in a few words.
 A board note held with every attempt refused by its content check before anything was replaced is made again from the card's file as it is now, and written only over that content; any other board write keeps the content it was made from, and refuses again if the file changed, as does a note one of whose attempts may have written.
 Answers `{"action.retry": {"action"}}`.
-Refused when it isn't held, or for a push or PR opening of a submission a reopened mock withdrew.
+Refused when it isn't held, or for a push or PR opening of a submission `brief` withdrew.
 
 Example: `mork ctl action.retry act-12`
 
@@ -2583,7 +2559,7 @@ The engine gives these itself as they open, on every card, without a desktop not
 A seat identifies a departure from the agreed specification, a reversal or a choice needing the operator's own words.
 The orchestrator leaves the ask open while consulting him in their conversation and can relay his confirmed decision.
 Seats never send specification questions as direct messages to the orchestrator: every open question opens as a seat `answer` ask in the seat's room, and direct request messages to the orchestrator are for mechanical needs only.
-Visual outlines, plans and mocks, merges, PR approvals, door calls and held actions stay with the operator and keep their desktop notices.
+Visual outlines and plans, merges, PR approvals, door calls and held actions stay with the operator and keep their desktop notices.
 Neither `give` nor `opinion` accepts them.
 Error, cut, stuck, checks and alarm asks stay with the operator unless he gives them to the orchestrator.
 For actionable engine asks on a card, Mork also sends a separate request to the project's orchestrator with the ask's words and applicable commands.
@@ -2624,67 +2600,30 @@ When visual mode changes on a live full card, the engine posts an update to the 
 The seat reads it in its next turn's news.
 An unchanged value posts no update.
 
-Visual mode makes the mock part of a full card’s specification.
-The builder makes the mock and changes it alongside the plan for one approval.
-The builder, seated at start, leaves tracked repository files untouched before the plan's approve.
+Visual mode keeps a full card's outline and each deliverable's plan for the operator's own `approve`: their `approve-brief` asks are never given, and an `approve` of them from anyone else is refused.
+The tracked checkout is read-only before a plan's approve, as on any full card.
 Once its checks pass, or when none are configured, a visual card goes straight to `ready` and on to verification, then the merge queue or publication on a repository with PRs, like any other full card.
-Turning visual mode on during an approved build opens the shared mock when planning next begins, after a deliverable's rollover or on a return to brief.
-Turning visual mode off during a reopened mock ends it and resumes the build.
-Turning visual mode off at brief ends the open mock.
+Turning visual mode on at brief withdraws any outstanding approval offer and asks the builder, with “Visual approval is on”, to recap again; a recap from a turn that began before that request isn't offered.
+Turning it on during an approved build applies from the next plan, after a deliverable's rollover or on a return to brief.
+Turning visual mode off at brief changes who approves what waits.
 A waiting deliverable plan starts the build under the outline's approval if the builder has no open specification question.
 Otherwise the builder recaps again after settling the question.
-A waiting outline re-offers its Build gate without the mock link.
+A waiting outline re-offers its Build gate, given to the project's orchestrator as any non-visual outline is.
 `/preview` and `/demo` remain the operator's commands; nothing waits on them.
 
-The mock opens once the clone is made, and the builder's first request, “Check the specification”, gives its folder, the clone's `.git/mork-mock/` (untracked), and its link.
-The builder settles the technical questions first, then reproduces each page the card changes as it stands today in the mock folder, keeping any mock already there, an earlier run's included, and filling only what it lacks.
-In Spec it drafts only the card-wide rough screens the outline needs; each deliverable's session drafts the screens that deliverable changes.
-
-The builder edits the mock folder at brief, writing only it and `.git/mork/handoff/`.
-The tracked checkout is read-only before approval.
-The holder renders and inspects every page the card changes, those the folder already held included, then drafts the design the card specifies.
-An open tradeoff about the direction, hierarchy or concrete changes, or a proposed departure, needs an answer before those pages are changed.
-The engine routes design questions to the project orchestrator.
+The design is agreed with the operator before the card starts, outside its build, and Mork makes and serves no mock of it.
+An approved reference is attached with `card.attach` like any other file; none is required, and attaching one approves nothing and changes no visual switch.
+After the outline's approval, changing it takes `brief`, a new outline approval and a new review.
+The builder raises a departure from it, or a design choice it leaves open, as a design question, which the engine routes to the project's orchestrator.
 The builder identifies any choice that needs the operator's own answer.
-A design answer never approves a mock.
-The holder records answered decisions and renders the mock from its link before each recap.
-It leaves the mock untouched while a recap waits for approve, editing it only once the operator's comment withdrew the recap.
-A visual recap comes with the mock: the outline's with its rough screens, a deliverable's plan with the screens it changes.
-The operator approves a plan and its mock changes together.
-Each approve is the operator's alone (`approve`): the outline's leaves the mock open for the first deliverable's session, and a plan's ends the mock and asks the builder for the build.
-The shared mock opens again for the next deliverable’s plan once a rollover returns the card to brief.
-Turning visual mode on at brief withdraws any outstanding approval offer and opens the mock, asking the builder with “The mock is open”.
-An approved mock opens on its existing port.
-The builder updates the shared mock and recaps from a turn that received the request.
-The `visual-mocks` skill has how the mock runs.
 
-The operator's `mock` reopens an approved mock in the same run until the final landing starts, withdrawing the submission and holding the build until its new approve.
-On reopen the builder changes and offers the mock in the card room, writing only the mock folder and `.git/mork/handoff/`, while the build waits for approval.
-
-Its clear `brief-ready` offers the ready mock with its link in the hand's message, asking nothing: a `mock` ask with an `approve` button opens in its room, the operator's alone and never given.
-Every turn of the mock holder takes the offer down and closes the ask, whatever woke it.
-Its next clear `brief-ready` raises a new ask and notifies the operator again, unless a message to it was left unread: that message already owes it another turn, whose `brief-ready` may offer the mock.
-Approve is refused while the offer is down.
-It makes each change he asks for and records it as a decision on the card.
-
-Turning visual mode off doesn't stop a running mock turn, and an offer made after the mock closed counts for nothing.
-Before a card's clone is removed, its `.git/mork-mock/` is copied to `mocks/<card>/` in Mork's home, replacing an older run's copy; a failed copy holds the removal for `action.retry`, and a retry of the same run's removal keeps the copy it already recorded whole, and a card whose clone removal is held can't start a new run.
-Once the next run's clone is made, the copy is put back in its `.git/mork-mock/` and dropped once the put-back is recorded.
-A run whose clone never got the whole copy, its put-back failing partway, keeps the copy as it is when that clone is removed.
-The next run's builder keeps it and fills only what it lacks; its link may change.
-
-The builder owns the mock.
+Older builds had a mock step in visual mode.
+Before a card's clone is removed, a `.git/mork-mock/` an older build left in it is copied to `mocks/<card>/` in Mork's home, since the clone may hold its only copy; a failed copy holds the removal for `action.retry`, a retry of the same run's removal keeps the copy it already recorded whole, and a card whose clone removal is held can't start a new run.
+A clone an older build failed to put the whole copy into leaves that copy as it is.
+The copies stay in Mork's home, and no later run's clone gets one.
+`[mork] vite` in mork.toml, which named the mock host's folder, is accepted and does nothing.
 The retired `[seats.mocker]` is refused as a config error; the retired `[seats.baseline]` is ignored.
 
-`[mork] vite` in mork.toml names a folder where the operator ran `npm install vite sass`: the engine serves the mock's folder with it on a second port of the card's, at `http://<card>.localhost:<port>/`, its output in `.git/mork-mock-host/host.log` in the clone, from its opening until the card lands, closes or is done, or its mock is skipped.
-If the mock host hits a bind collision at startup, the engine moves it to a free port in `port_range`, updates the live approval link and posts the new address in the card's room.
-If no port is available, the engine removes the live link and posts that the mock is unavailable.
-No command starts or stops it.
-Its host reads the clone and writes only its own `.git/mork-mock-host/`, where its configuration, cache and log live.
-With no `vite` set, or no free port, the mock runs unserved: the engine's requests say so, and the specification holder raises it in its flagged hand message.
-The card's seats get the mock's folder at their session's start.
-The review card's round request carries the link and says how the mock is judged.
-Each new turn uses the current mock link and wall port.
 Kept on the card across restarts and its later full runs; `card.show` says `visual`.
 Answers `{"visual": {"card", "visual"}}`.
 Refused for a card not in the state, a card that is not full, a card whose builder runs in a Docker Sandbox, and a card that has ended.

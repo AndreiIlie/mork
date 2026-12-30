@@ -8,7 +8,6 @@ use mork_types::reply::Role;
 use mork_types::state::{Agent, AgentStatus, Job, Owed, Sender};
 use serde_json::json;
 
-use super::reopen::Back;
 use crate::decide::{Ctx, Decision};
 use crate::messages::asks;
 use crate::post::Poster;
@@ -24,7 +23,7 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     }
     let mut p = Poster::for_ctx(state, ctx);
     let was = c.stage;
-    let c = super::reopen::withdraw(&mut p, c, Back::Brief, ctx);
+    let c = super::reopen::withdraw(&mut p, c, ctx);
     p.put_card(c.clone());
     let boundary = p.next_seq;
     let builder = crate::messages::requests::agent_of(&id, Role::Builder);
@@ -33,7 +32,7 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     let asked = ask(&mut p, &c, from, words.map(str::trim).filter(|w| !w.is_empty()));
     if let Some(mut c) = p.card(&id) {
         c.rebrief.iter_mut().for_each(|r| r.asked = Some(asked));
-        super::visual::planning(&mut p, c, ctx);
+        p.put_card(c);
     }
     let by = from.label();
     p.journal("card.rebriefed", Some(id.as_str()), json!({"from": was.as_str(), "by": by, "seq": asked}));
@@ -42,8 +41,8 @@ pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&s
     d
 }
 
-/// Why the card can't go back to brief now, or `Ok`: a live full card with an approved outline, no mock open, until
-/// its final landing starts.
+/// Why the card can't go back to brief now, or `Ok`: a live full card with an approved outline, until its final
+/// landing starts.
 pub fn briefable(state: &State, c: &Card) -> Result<(), String> {
     let id = &c.id;
     if c.mode != Mode::Full {
@@ -57,9 +56,6 @@ pub fn briefable(state: &State, c: &Card) -> Result<(), String> {
     }
     if !super::facts::outline_approved(c) {
         return Err(format!("{id} has no approved outline yet: it is at {}", c.stage.as_str()));
-    }
-    if super::mock::open(c) {
-        return Err(format!("{id}'s mock is open: its approve comes first"));
     }
     if super::reopen::landing_started(state, c) {
         return Err(format!("{id}'s final landing has started: it can't go back to brief"));
@@ -145,7 +141,7 @@ fn ask(p: &mut Poster<'_>, c: &Card, from: &Sender, words: Option<&str>) -> u64 
     };
     let said = words.map(|w| format!("\n\nThe words it was sent back with:\n\n{w}")).unwrap_or_default();
     let text = format!(
-        "{id} is back at brief: {who} sent it back after its outline's approval. Its submission is withdrawn and its build held until its replacement outline is approved and its first deliverable's plan starts the build; its commits stay, and you check and replace the outline in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to resolve any challenges with the project's orchestrator. Only a recap from a turn that read this request counts. Record the replacement outline and each deliverable's builder topic ratings with `deliverables` (`Title | Intent | Difficulty`) and recap it with `handoff` (what the first deliverable's fresh session must know) and `review` null, planning no deliverable: after that outline's approve a fresh session plans the first one at its `deliverables` rating (proceeding to build on `brief-ready` on a non-visual card, or waiting for the operator's plan and mock approve on a visual card). On visual cards, each deliverable's session updates the shared mock.{said}"
+        "{id} is back at brief: {who} sent it back after its outline's approval. Its submission is withdrawn and its build held until its replacement outline is approved and its first deliverable's plan starts the build; its commits stay, and you check and replace the outline in a fresh session. Use its withdrawn outline and standalone plans, standing decisions, and the build and review results to resolve any challenges with the project's orchestrator. Only a recap from a turn that read this request counts. Record the replacement outline and each deliverable's builder topic ratings with `deliverables` (`Title | Intent | Difficulty`) and recap it with `handoff` (what the first deliverable's fresh session must know) and `review` null, planning no deliverable: after that outline's approve a fresh session plans the first one at its `deliverables` rating (proceeding to build on `brief-ready` on a non-visual card, or waiting for the operator's own approve on a visual card).{said}"
     );
     crate::messages::requests::ask_agent(p, id, Role::Builder, "Agree the new plan", &text)
 }

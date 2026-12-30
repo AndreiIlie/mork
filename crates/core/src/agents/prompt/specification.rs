@@ -19,15 +19,7 @@ const NAMES: &str = "Name tables, columns, modules, routes and functions by thei
 pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out: &mut String) {
     let Some(c) = card_of(state, a).filter(|c| c.mode == Mode::Full && a.role == Role::Builder) else { return };
     if a.place.as_str() != c.id.as_str() {
-        if crate::lifecycle::mock::open(c) {
-            out.push_str(
-                "\nThe card's room builder makes and offers the mock. This DM waits for the mock's approval.\n",
-            );
-        }
         return;
-    }
-    if crate::lifecycle::mock::open(c) {
-        return crate::lifecycle::mock::standing(c, s, out);
     }
     if s.sends("specification", SPECIFICATION) {
         let _ = writeln!(out, "\n## The specification\n\n{SPECIFICATION}");
@@ -53,9 +45,6 @@ pub(super) fn specification(state: &State, a: &Agent, s: &mut Sections<'_>, out:
     if let Some(draft) = c.draft.as_deref().filter(|d| s.sends("plan", d)) {
         let _ = writeln!(out, "\n{draft}");
     }
-    if crate::lifecycle::mock::briefing(c) {
-        crate::lifecycle::mock::at_brief(c, s, out);
-    }
 }
 
 // What a brief asks of its session (fac-974, fac-982, fac-983): checking the agreed spec and cutting rated
@@ -65,7 +54,7 @@ fn walk(planned: bool, visual: bool) -> String {
         return format!("{FIRST_SESSION} {NAMES}");
     }
     let approval = if visual {
-        "The engine offers the plan with the mock for the operator's approval."
+        "The engine offers the plan for the operator's own approval."
     } else {
         "The engine records the plan under the outline's approval and starts the build with no further approve."
     };

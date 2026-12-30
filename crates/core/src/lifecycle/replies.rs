@@ -37,9 +37,6 @@ pub fn check_outcome(
         && card.mode == Mode::Full
         && !job.checkout_writer
     {
-        if super::mock::open(&card) {
-            return Err("the reopened mock is still open; offer it for approval with `brief-ready`".into());
-        }
         return Err("this turn began with a read-only checkout; submit in a writable turn".into());
     }
     if super::brief::recaps(who, r, &card) && super::rebrief::read_request(&card, job) {
@@ -47,7 +44,7 @@ pub fn check_outcome(
     }
     let Some((at, expected)) = waiting_for(&card) else { return Ok(()) };
     if late(&card, who, r, job)
-        || effective(p, &card, who, r, job)
+        || effective(&card, who, r, job)
         || !crate::agents::stalled::waits_after(p, &card, a, job)
         || brings_turn(p, who, r, routes)
     {
@@ -59,9 +56,6 @@ pub fn check_outcome(
 fn waiting_for(card: &Card) -> Option<(&'static str, &'static str)> {
     match card.stage {
         Stage::Brief => Some(("brief", "`brief-ready` with a recap, or a question in a flagged hand message")),
-        Stage::Build if super::mock::open(card) => {
-            Some(("build", "`brief-ready` with a mock offer, or a question in a flagged hand message"))
-        }
         Stage::Build => Some(("build", "`built`")),
         Stage::Report if card.mode == Mode::Report => Some(("report", "`report-ready`")),
         Stage::Starting
@@ -83,12 +77,9 @@ fn late(card: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
         || (r.outcome == Outcome::Built && !super::reopen::read_continuation(card, job))
 }
 
-fn effective(p: &Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
+fn effective(card: &Card, who: &Who, r: &Reply, job: &Job) -> bool {
     match r.outcome {
-        Outcome::BriefReady => {
-            (super::brief::recaps(who, r, card) && super::rebrief::read_request(card, job))
-                || super::mock::clear_offer(p, card, who, r, job)
-        }
+        Outcome::BriefReady => super::brief::recaps(who, r, card) && super::rebrief::read_request(card, job),
         Outcome::Built => makes(who, card, r) && can_submit(card) && super::reopen::read_continuation(card, job),
         Outcome::ReportReady => card.stage == Stage::Report,
         Outcome::ReviewPass | Outcome::ReviewFail | Outcome::Working | Outcome::Blocked | Outcome::Reported => false,
@@ -145,9 +136,7 @@ pub fn carried_on(p: &mut Poster<'_>, who: &Who, r: &Reply) {
 /// What an accepted reply of a card's agent moves.
 pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent: Submission, ctx: Ctx<'_>) {
     let Some(card) = places::card_of(p.state, &who.place).and_then(|c| p.card(&c)) else { return };
-    if super::mock::replied(p, &card, who, r, job, ctx.config)
-        || crate::agents::children::replied(p, &card, who, r, job)
-    {
+    if crate::agents::children::replied(p, &card, who, r, job) {
         return;
     }
 
@@ -214,8 +203,8 @@ fn makes(who: &Who, card: &Card, r: &Reply) -> bool {
         && (r.outcome == Outcome::Built || card.stage == Stage::Build)
 }
 
-// Only replies after the plan's approval and the mock can submit a build (fac-413); after a reopened mock, only
-// those of a turn that read the request to continue it (fac-591).
+// Only replies after the plan's approval can submit a build (fac-413); after a return to brief, only those of
+// a turn that read the request to continue it (fac-638).
 fn builder_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job, sent: Submission) {
     if !can_submit(card) {
         if r.outcome == Outcome::Built {
@@ -224,9 +213,7 @@ fn builder_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
                 &card.id,
                 who.role,
                 "not yet: the specification first",
-                if super::mock::open(card) {
-                    "The mock is still open: its approve or visual mode off starts the build."
-                } else if super::rebrief::back_at(card) {
+                if super::rebrief::back_at(card) {
                     "The card is back at brief: `built` submits nothing until its replacement outline is approved and its first deliverable's plan asks you to continue the build."
                 } else {
                     NOT_STARTED
@@ -249,11 +236,11 @@ fn builder_replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &
     p.put_card(c);
 }
 
-const BEFORE: &str = "This turn began before the engine's request to continue the build, after the reopened mock or the new plan: its `built` submits nothing. Your next turn reads that request.";
+const BEFORE: &str = "This turn began before the engine's request to continue the build from the new plan: its `built` submits nothing. Your next turn reads that request.";
 
-// A full card submits only after its plan is approved and no mock is open.
+// A full card submits only after its plan is approved.
 pub(crate) fn can_submit(card: &Card) -> bool {
-    !super::facts::agreeing(card) && !super::mock::open(card) && (card.mode != Mode::Full || card.approval.is_some())
+    !super::facts::agreeing(card) && (card.mode != Mode::Full || card.approval.is_some())
 }
 
 // Why a `built` at the brief started nothing: a card's recap starts its build, not a `built`.

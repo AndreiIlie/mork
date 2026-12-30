@@ -1,5 +1,5 @@
 //! A card's run, from its start to its end: its brief, the replies and heads that move it through its gates,
-//! its fixes, plan, mock step, stops and close.
+//! its fixes, plan, stops and close.
 
 pub mod branches;
 pub mod brief;
@@ -11,7 +11,6 @@ pub mod fixes;
 pub mod gates;
 pub(crate) mod handoff;
 pub mod lookback;
-pub mod mock;
 pub mod overlaps;
 pub mod plan;
 pub mod preview;
@@ -47,8 +46,6 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
         lookback::start(state, project, read.as_deref(), ctx)
     } else if let Command::Approve { card, ask } = cmd {
         brief::approve(state, from, card.as_str(), ask.as_ref(), ctx)
-    } else if let Command::Mock { card } = cmd {
-        reopen::reopen(state, card, ctx)
     } else if let Command::Brief { card, words } = cmd {
         rebrief::back(state, from, card, words.as_deref(), ctx)
     } else if let Command::Stop { card, agent } = cmd {

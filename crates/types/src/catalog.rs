@@ -148,7 +148,6 @@ pub const CATALOG: &[CommandSpec] = &[
         ],
     ),
     cmd("approve", Lifecycle, &[req("card", Str), opt("ask", Str)]),
-    cmd("mock", Lifecycle, &[req("card", Str)]),
     cmd("brief", Lifecycle, &[req("card", Str), opt("words", Str)]),
     cmd("merge", Queue, &[req("card", Str)]),
     cmd("stop", Lifecycle, &[opt("card", Str), opt("agent", Str)]),

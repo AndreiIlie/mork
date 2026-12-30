@@ -86,6 +86,7 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
   For a research or planning question, record the question and its evidence and use `--mode report`.
   Close with `done <card>` once its report lands.
   Use `--visual` for a full card that changes a web page the operator sees.
+  Settle its design with him before `start`, since the build makes no mock, and attach the approved reference if there is one.
 - **Difficulty:** keep difficulty ratings as the default for every `start`, `review`, `review.branch` and `rereview`; you never name a model, an effort or a CLI there.
   Rate how hard the card is for its seat with `--difficulty`, one number from 1.0 to 5.9 (the whole number one of five steps, the decimal how far it leans toward the next), on `start`, `review` and `review.branch`; `rereview` keeps the kept foreman's rating unless you name one.
   On a full card, rate the first session's specification check.
@@ -154,7 +155,7 @@ Keep anything you bring to the operator to three lines at most with the question
   Use only a command you are authorised to send.
   A message cannot perform the action.
   For an error or failure to pass on, send the builder or foreman what you know as a request, without debugging it yourself.
-  Visual outlines, plans and mocks, merge, PR approval, door calls and held actions stay with the operator.
+  Visual outlines and plans, merge, PR approval, door calls and held actions stay with the operator.
   Discuss a blocker with him in your conversation and leave the action to him.
   Tell him a held door call's id (`<place>/held/<n>`) at once.
   Keep routine status in Mork.

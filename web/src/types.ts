@@ -156,7 +156,6 @@ export type BriefView = {
   detail?: string;
   changes?: Array<string>;
   code_shape?: Array<string>;
-  mock?: string;
   deliverables?: Array<BriefDeliverable>;
 };
 
@@ -358,9 +357,6 @@ export type Command =
   | { approve: {
       card: CardId;
       ask?: AskId;
-    } }
-  | { mock: {
-      card: CardId;
     } }
   | { brief: {
       card: CardId;

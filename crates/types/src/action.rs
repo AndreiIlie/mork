@@ -241,7 +241,7 @@ pub struct Action {
     /// once one may have, for good; none on any other action, nor on one saved before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unwritten: Option<bool>,
-    /// A push or PR opening under way when its card's mock reopened (fac-591): its success is recorded, its failure or
+    /// A push or PR opening under way when its card went back to brief (fac-638): its success is recorded, its failure or
     /// a recovery finding it undone drops it, and nothing retries it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withdrawn: bool,
