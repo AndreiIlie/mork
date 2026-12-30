@@ -522,11 +522,23 @@ def host_project(cards):
     git("commit", "-qm", "Start", at="solo")
 
 
-def traces(after, secrets, printed=(), beside=()):
+def told_by_docker(seat, own):
+    """What Docker tells of the seat's container, by source, without the variables `own` that its image has."""
+    at = container(seat)["id"]
+    whole = json.loads(docker("container", "inspect", at).stdout)[0]
+    whole["Config"]["Env"] = [e for e in whole["Config"]["Env"] or [] if e not in own]
+    logs = docker("container", "logs", at)
+    return {f"{seat}'s inspect, {part}": json.dumps(held).encode() for part, held in whole.items()} \
+        | {f"{seat}'s logs": (logs.stdout + logs.stderr).encode()}
+
+
+def traces(after, secrets, printed=(), beside=(), own=()):
     """Looks for the tokens, by what each begins with, wherever Mork keeps or shows anything, but in the folders `beside`
     of its home. One that a command printed may be in what the CLIs said, in later turns too: Codex tells a resumed
-    thread's past again."""
+    thread's past again. `own` are whole variables, as in `NAME=value`, that the image itself has. It names each place
+    and what a token there begins with, never the token."""
     found = []
+    note = lambda place, held: found.extend((place, s.decode()) for s in secrets if s in held)
     for at, folders, names in os.walk(HOME):
         folders[:] = [f for f in folders if f"{at}/{f}" not in [f"{HOME}/{b}" for b in ("logins", "builds", *beside)]]
         for name in names:
@@ -542,12 +554,13 @@ def traces(after, secrets, printed=(), beside=()):
             held = open(path, "rb").read()
             for token in printed if name in ("out.jsonl", "err.log") else ():
                 held = held.replace(token, b"")
-            if any(s in held for s in secrets):
-                found.append(path)
-    text = open(f"{ROOT}/mork.log", "rb").read() + b"".join(
-        docker("container", what, container(s)["id"]).stdout.encode() for s in PLACES for what in ("inspect", "logs"))
+            note(path, held)
+    note("mork.log", open(f"{ROOT}/mork.log", "rb").read())
+    for seat in PLACES:
+        for place, held in told_by_docker(seat, own).items():
+            note(place, held)
     check(f"after {after} no token is in Mork's home outside its logins, in its log or in what Docker tells",
-          not found and not any(s in text for s in secrets), found)
+          not found, found)
 
 
 def ending(number, *words):

@@ -36,6 +36,8 @@ SHORT = 385
 LONG = 660
 CUT = 150
 SECRETS = [b"demo-access-", b"demo-refresh-", b"demo-identity", b"image-key"]
+# The variables that the demo's image has on purpose, which Docker tells of each of its containers.
+IMAGE_KEYS = [f"{name}_API_KEY=image-key" for name in ("OPENAI", "ANTHROPIC", "GEMINI", "GOOGLE")]
 google = None
 anna, beth, carl, dora = (Account("agy", name, 0.25) for name in ("anna", "beth", "carl", "dora"))
 # Google names no email for these two, so that Mork can only go by the line of their logins.
@@ -479,7 +481,7 @@ def left():
         env = inside(seat, "sh", "-c", f'echo "$GEMINI_API_KEY$GOOGLE_API_KEY"; {settings}')
         check("its image has an API key, and Mork emptied the settings that chose one's provider",
               env[1].split() == ["image-key" * 2, "{}"], env[1])
-    traces("every turn", SECRETS)
+    traces("every turn", SECRETS, own=IMAGE_KEYS)
     check("no request had an API key", not google.seen("key", how="x-goog-api-key"))
     renewals = google.seen("renewal")
     check(f"all {len(renewals)} renewals came from the host", {r["side"] for r in renewals} == {"outside"})
