@@ -20,7 +20,7 @@ pub fn moved(p: &mut Poster<'_>, subject: &Card, head: &Sha) {
 }
 
 /// Our card's submission withdrawn (fac-591): its running round and unsent failed report (copying, `held` or in
-/// triage) count for nothing, its new findings gone; `afresh`, earlier rounds approve and carry nothing (fac-638).
+/// triage) count for nothing, its new findings gone, and earlier rounds approve and carry nothing (fac-638).
 pub fn withdrawn(p: &mut Poster<'_>, subject: &Card, held: bool, why: &str) {
     let Some(mut rc) = card_for(p, subject) else { return };
     let mut gone = Vec::new();
