@@ -18,11 +18,14 @@ use crate::clock;
 use crate::paths::Home;
 
 mod callers;
+pub mod clean;
 pub mod findings;
+mod heard;
 pub mod hold;
 mod keep;
 pub mod link;
 mod login;
+mod note;
 mod ports;
 mod preview;
 pub mod preview_hold;
@@ -30,6 +33,7 @@ mod record;
 pub mod serve;
 mod skills;
 mod turn;
+pub mod vibe_home;
 
 // The longest line the engine takes from a Mini-Mork: a request's own limit is half of it.
 const LINE: u64 = 4 << 20;
@@ -120,6 +124,10 @@ impl Folder {
     // Made before Docker is first asked for the container: without it there is nothing to remove.
     fn asked(&self) -> PathBuf {
         self.dir.join("host/asked")
+    }
+    // Which turn may have left a copy of Vibe's login in the container.
+    fn vibe_copy(&self) -> PathBuf {
+        self.dir.join("host/vibe-copy")
     }
     fn agent(&self) -> PathBuf {
         self.dir.join("agent")

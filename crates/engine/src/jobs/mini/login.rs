@@ -20,6 +20,7 @@ const SHOWS: Duration = Duration::from_secs(20);
 // What the image may set to send a CLI to another provider or login: all that begins as these do.
 const CLAUDE: [&str; 4] = ["ANTHROPIC_", "CLAUDE_", "USE_LOCAL_OAUTH", "USE_STAGING_OAUTH"];
 const CODEX: [&str; 2] = ["OPENAI_", "CODEX_"];
+const VIBE: [&str; 2] = ["VIBE_", "MISTRAL_"];
 const AGY: [&str; 4] = ["AGY_", "ANTIGRAVITY_", "GEMINI_", "GOOGLE_"];
 // Codex's own home here, kept with its sessions: the image's `~/.codex` stays as it is.
 const CODEX_HOME: &str = ".mork/codex";
@@ -29,11 +30,14 @@ pub(super) fn clean(cmd: &mut Command, cli: Cli, named: &str) {
     let its_own: &[&str] = match cli {
         Cli::Codex => &CODEX,
         Cli::Agy => &AGY,
-        Cli::Claude | Cli::Vibe => &CLAUDE,
+        Cli::Vibe => &VIBE,
+        Cli::Claude => &CLAUDE,
     };
     for (name, _) in std::env::vars_os() {
         let Some(n) = name.to_str() else { continue };
-        let its = its_own.iter().any(|p| n.starts_with(p));
+        // Vibe reads its own in any case.
+        let shown = if cli == Cli::Vibe { n.to_ascii_uppercase() } else { n.to_owned() };
+        let its = its_own.iter().any(|p| shown.starts_with(p));
         if its && !named.split(',').any(|kept| kept == n) {
             cmd.env_remove(n);
         }
@@ -94,7 +98,7 @@ fn handed(job: &str, cli: Cli) -> Result<Turn, String> {
     login.ok_or_else(|| "the container holds no login for this turn, so its task wasn't sent".into())
 }
 
-fn home() -> Result<PathBuf, String> {
+pub(super) fn home() -> Result<PathBuf, String> {
     std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| "the image's user has no HOME".into())
 }
 

@@ -8,7 +8,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use mork_types::config::Cli;
@@ -17,14 +17,13 @@ use mork_types::mini::{Run, Said};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::heard::{brief, heard};
 use super::keep::{Keeper, Standing};
 use super::record::{CHUNK, Ended, PIECE, STEP, Tell, Told};
 use crate::cli::live::seq_of;
-use crate::container_login::Handed;
+use crate::container_login::{self, Handed};
 use crate::jobs::docker_attach::DockerClient;
 use crate::jobs::docker_attach::exec::Started;
-use crate::jobs::docker_attach::frame::{FrameReader, PrefixedReader, StreamKind};
-use crate::jobs::docker_attach::http::Upgraded;
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::feed::{Before, Feed};
 use crate::jobs::findings::PACK_MOST;
@@ -41,8 +40,6 @@ const SILENT: Duration = Duration::from_secs(20);
 const WRITE: Duration = Duration::from_secs(30);
 // The most that Mork's own work may bring out: the largest result and room for its first line.
 const WORK_MOST: u64 = (1 << 30) + (4 << 20);
-// The longest line a link writes: one chunk in base64, with room for its words.
-const LINE: usize = CHUNK * 2;
 
 pub(super) struct Turn {
     keeper: Arc<Keeper>,
@@ -168,11 +165,13 @@ impl Turn {
         let lines: Vec<Value> =
             input.split(|b| *b == b'\n').filter_map(|line| serde_json::from_slice(line).ok()).collect();
         let codex = matches!(live, Live::Codex { .. });
-        let at = if codex { "/params/clientUserMessageId" } else { "/uuid" };
+        let steers = codex || matches!(live, Live::Vibe { .. });
+        let at = if steers { "/params/clientUserMessageId" } else { "/uuid" };
         let seq = |line: &Value| seq_of(&self.job, line.pointer(at)?.as_str()?);
         let given = (!input.is_empty()).then(|| lines.iter().filter_map(seq).collect::<BTreeSet<_>>());
         if !codex {
-            return Ok(Before { given, ..Before::default() });
+            let spoken = if steers { lines } else { Vec::new() };
+            return Ok(Before { given, spoken, ..Before::default() });
         }
         // The engine puts it back within a moment when it is missing, and asks for the turn again.
         let login = Handed::read(&self.keeper.login(), Cli::Codex).filter(|h| h.mork.job == self.job);
@@ -212,6 +211,41 @@ impl Turn {
         End::Lost(words)
     }
 
+    // Its end leaves the note standing: the engine is told, and a holder that is still to start finds no login.
+    fn unsure(&self, why: &str) -> String {
+        if let Err(e) = container_login::take_back(&self.keeper.login()) {
+            eprintln!("mini: {}: its login couldn't be taken back: {e}", self.job);
+        }
+        let words = self.keeper.unsure(why);
+        self.keeper.say(&Said::Failed { words: words.clone(), gone: false });
+        words
+    }
+
+    // The turn is over in the container: what is said beside its end when a copy of its login may be `left` there.
+    fn cleared(&self, left: Option<&str>) -> Option<String> {
+        if !self.keeper.is_noted(&self.run.job) {
+            return None;
+        }
+        let why = left.map(brief).or_else(|| self.keeper.unnote().err().map(|e| e.to_string()))?;
+        Some(self.unsure(&why))
+    }
+
+    // Lost while its container remains.
+    fn lost_in(&self, what: String, left: Option<&str>) -> End {
+        let unsure = self.cleared(left).map(|why| format!("{what}. {why}"));
+        self.lost(unsure.unwrap_or(what), false)
+    }
+
+    // Why the turn can't begin there: an earlier one's copy of Vibe's login may be left.
+    fn barred(&self, docker: &DockerClient, id: &str) -> Option<String> {
+        let first = self.run.live.is_some() && !self.keeper.is_noted(&self.run.job);
+        if first { self.keeper.uncleaned(docker, id, true) } else { None }
+    }
+
+    fn note(&self) -> io::Result<()> {
+        if matches!(self.run.live, Some(Live::Vibe { .. })) { self.keeper.note(&self.run.job) } else { Ok(()) }
+    }
+
     // One try: the turn's end, or why it has to be asked again. The outer error is this host's own.
     fn step(&self, kept: &mut Kept) -> io::Result<Result<End, String>> {
         // INVARIANT: looked at with the job's lock held and before its process is made, so once this file is written
@@ -235,10 +269,10 @@ impl Turn {
                     return Ok(match self.keeper.standing(&self.run.container) {
                         Standing::Unknown(_) => Err(words),
                         Standing::Gone(why) => Ok(self.lost(why, true)),
-                        _ => Ok(self.lost(
-                            format!("Docker stopped the container, and it can't be started again: {words}"),
-                            false,
-                        )),
+                        _ => {
+                            let what = format!("Docker stopped the container, and it can't be started again: {words}");
+                            Ok(self.lost_in(what, Some("its container can't be started")))
+                        }
                     });
                 }
                 _ => return Ok(Err("the container's check gave no answer".into())),
@@ -257,8 +291,16 @@ impl Turn {
         let known = files::read_json::<Held>(&self.dir.container_turn())?;
         let first = known.is_none();
         let exec = match known {
-            Some(held) => held.exec,
+            Some(held) => {
+                // Started only now, it makes its copy after a check that found none.
+                self.note()?;
+                held.exec
+            }
             None => {
+                if let Some(why) = self.barred(docker, id) {
+                    return Ok(Ok(Some(End::Failed(why))));
+                }
+                self.note()?;
                 let named = self.run.env.keys().map(String::as_str).collect::<Vec<_>>().join(",");
                 let words = [BINARY, "container-hold", &self.job, &named].map(str::to_owned);
                 let argv: Vec<String> = words.into_iter().chain(self.run.argv.iter().cloned()).collect();
@@ -314,9 +356,12 @@ impl Turn {
             }
             match said {
                 Ok(Ok(Told::Ended(e))) => {
+                    self.cleared(e.left.as_deref());
                     return Ok(Ok(End::Ended(Ended { error: e.error.as_deref().map(brief), ..e })));
                 }
-                Ok(Ok(Told::Lost(what))) => return Ok(Ok(self.lost(brief(&what), false))),
+                Ok(Ok(Told::Lost { what, left })) => {
+                    return Ok(Ok(self.lost_in(brief(&what), left.as_deref())));
+                }
                 // Its reply could never be whole: its CLI is ended, and the turn lost once it is gone.
                 Ok(Ok(Told::Gap)) => gap = true,
                 Ok(Ok(Told::Found { at, data })) => {
@@ -367,7 +412,7 @@ impl Kept {
         let (file, len, at, data, bounded) = match said {
             Told::Out { at, data } => (&mut self.out, &mut self.at.0, *at, data, self.feed.is_none() && !self.verify),
             Told::Err { at, data } => (&mut self.err, &mut self.at.1, *at, data, self.feed.is_none()),
-            Told::Here | Told::Gap | Told::Found { .. } | Told::Ended(_) | Told::Lost(_) => return Ok(true),
+            Told::Here | Told::Gap | Told::Found { .. } | Told::Ended(_) | Told::Lost { .. } => return Ok(true),
         };
         let Some(bytes) = encoding::unbase64(data).filter(|_| at == *len) else { return Ok(false) };
         *len += bytes.len() as u64;
@@ -420,43 +465,4 @@ impl Kept {
         self.saved = whole;
         Ok(Some(Tell::Saved { out: self.at.0, err: self.at.1 }))
     }
-}
-
-// Words from the container, where the seat's own processes can write them too.
-fn brief(words: &str) -> String {
-    words.chars().filter(|c| !c.is_control() || *c == '\n').take(400).collect()
-}
-
-// Reads a link's words on a thread of its own, until the link ends or says what no link does.
-fn heard(up: Upgraded) -> Receiver<Result<Told, String>> {
-    let (tell, told) = channel();
-    std::thread::spawn(move || {
-        let mut frames = FrameReader::new(PrefixedReader::new(up.trailing, up.stream));
-        let (mut line, mut words) = (Vec::new(), String::new());
-        let why = loop {
-            let frame = match frames.next_frame() {
-                Ok(Some(f)) => f,
-                Ok(None) => break format!("the link to the turn ended: {}", words.trim()),
-                Err(e) => break format!("the link to the turn broke: {e}"),
-            };
-            if frame.stream == StreamKind::Stderr {
-                words = brief(&String::from_utf8_lossy(&frame.payload));
-                continue;
-            }
-            line.extend_from_slice(&frame.payload);
-            while let Some(end) = line.iter().position(|b| *b == b'\n') {
-                let one: Vec<u8> = line.drain(..=end).collect();
-                let said = serde_json::from_slice(&one).map_err(|e| format!("the link's words can't be read: {e}"));
-                let over = said.is_err();
-                if tell.send(said).is_err() || over {
-                    return;
-                }
-            }
-            if line.len() > LINE {
-                break "the link sent a line that is too long".to_owned();
-            }
-        };
-        let _ = tell.send(Err(why));
-    });
-    told
 }

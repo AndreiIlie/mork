@@ -13,7 +13,7 @@ use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
 /// delivered message, `claim.json`, `exit.json` and `container-turn.json`; and the login file a turn is handed.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];
@@ -145,10 +145,13 @@ pub enum Said {
         image_id: String,
         adopted: bool,
     },
-    /// It is checked and runs; `started` when this check started it, `since` when Docker last did.
+    /// It is checked and runs; `started` when this check started it, `since` when Docker last did. `left` says why no turn
+    /// may start there: a copy of Vibe's login may be left in it.
     Ready {
         started: bool,
         since: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<String>,
     },
     /// A running turn can't be reached for now: nothing of it is settled or run again.
     Away {

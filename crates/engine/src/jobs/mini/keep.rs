@@ -24,7 +24,7 @@ const RUNS_WITHIN: Duration = Duration::from_secs(10);
 
 pub(super) struct Keeper {
     pub name: String,
-    folder: Folder,
+    pub(super) folder: Folder,
     // One step at a time, whichever connection asked.
     step: Lock<()>,
     // The latest watch: an older one says nothing more.
@@ -132,7 +132,8 @@ impl Keeper {
             docker.stop_container(id)?;
         }
         let since = checked?;
-        Ok(Said::Ready { started, since })
+        let left = self.uncleaned(&docker, id, false);
+        Ok(Said::Ready { started, since, left })
     }
 
     // Found under its name, a container was made by a try whose answer was lost.
@@ -248,10 +249,17 @@ impl Keeper {
         let gone = || Unusable { words: format!("Docker no longer has the container {}", self.name), gone: true };
         let found = docker.find(id)?.ok_or_else(gone)?;
         self.own(&found)?;
-        if found.state.running {
+        // A copy that may be left goes first, or the container goes instead of being kept.
+        let noted = self.noted().map_err(|e| e.to_string())?.is_some();
+        if noted && !found.state.running {
+            docker.start_container(id)?;
+            self.checked(&docker, id, true)?;
+        }
+        let left = if noted { self.uncleaned(&docker, id, true) } else { None };
+        if noted || found.state.running {
             docker.stop_container(id)?;
         }
-        Ok(())
+        left.map_or(Ok(()), |words| Err(words.into()))
     }
 
     pub fn retire(&self, c: &Recorded) -> Said {

@@ -19,6 +19,14 @@ mod vibe_stream;
 
 use serde_json::Value;
 
+/// The CLI that a command line's program is.
+pub fn of_program(program: &str) -> Option<mork_types::config::Cli> {
+    if program == "vibe-app-server" {
+        return Some(mork_types::config::Cli::Vibe);
+    }
+    mork_types::config::Cli::parse(program)
+}
+
 /// What a stream showed, reconstructed by reading its recorded lines in order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StreamState {

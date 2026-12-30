@@ -21,7 +21,7 @@ impl Engine {
         same.then_some(()).ok_or_else(|| "Vibe's login changed since its subscription was checked".into())
     }
 
-    pub(super) fn vibe_turn(
+    pub(in crate::runtime) fn vibe_turn(
         &self,
         plan: &TurnPlan,
         seat: &Seat,

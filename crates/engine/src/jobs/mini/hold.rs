@@ -45,8 +45,13 @@ fn usage() -> i32 {
 fn held(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<()> {
     let _lock = begin(dir)?;
     let ended = match others(dir)? {
+        // The login's copy there is that turn's.
         Some(why) => refused(why),
-        None => signed_in(dir, job, named, argv)?,
+        None => {
+            let ended = signed_in(dir, job, named, argv);
+            let left = super::vibe_home::cleared().err();
+            Ended { left, ..ended? }
+        }
     };
     files::write_json(&dir.exit(), &ended)
 }
@@ -61,14 +66,17 @@ struct Start<'a> {
     named: &'a str,
     // The account Claude must show before it is given anything.
     login: Option<Expected>,
-    codex_home: Option<PathBuf>,
+    // The variable that names the CLI's own folder, where Mork chooses it.
+    home: Option<(&'static str, PathBuf)>,
+    // The turn whose handed login Vibe's copy follows.
+    follows: Option<&'a str>,
     // None for Mork's own work: it signs in to nothing, and is asked to end with all it started.
     cli: Option<Cli>,
 }
 
 fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<Ended> {
     if argv[0] == BINARY {
-        return Ok(ran(dir, &Start { argv, named, login: None, codex_home: None, cli: None })?.0);
+        return Ok(ran(dir, &Start { argv, named, login: None, home: None, follows: None, cli: None })?.0);
     }
     // From here on the clone's files are its seat's: no install of Mork's puts them back any more.
     if let Err(e) = std::fs::remove_file(crate::jobs::container_work::UNUSED)
@@ -79,14 +87,20 @@ fn signed_in(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Resu
     if let Err(e) = super::findings::put_in(job) {
         return Ok(refused(format!("the findings of its card's review couldn't be put in its clone: {e}")));
     }
-    let cli = Cli::parse(&argv[0]).unwrap_or(Cli::Claude);
+    let cli = crate::cli::of_program(&argv[0]).unwrap_or(Cli::Claude);
     let ready = match cli {
-        Cli::Codex => super::skills::linked().and_then(|()| codex_home(job)).map(Some),
+        Cli::Codex => super::skills::linked().and_then(|()| codex_home(job)).map(|dir| Some(("CODEX_HOME", dir))),
         Cli::Agy => super::skills::linked().and_then(|()| agy_home(job)).map(|()| None),
-        Cli::Claude | Cli::Vibe => return claude(dir, job, named, argv),
+        Cli::Vibe => {
+            super::skills::linked().and_then(|()| super::vibe_home::ready(job)).map(|dir| Some(("VIBE_HOME", dir)))
+        }
+        Cli::Claude => return claude(dir, job, named, argv),
     };
     match ready {
-        Ok(codex_home) => Ok(ran(dir, &Start { argv, named, login: None, codex_home, cli: Some(cli) })?.0),
+        Ok(home) => {
+            let follows = (cli == Cli::Vibe).then_some(job);
+            Ok(ran(dir, &Start { argv, named, login: None, home, follows, cli: Some(cli) })?.0)
+        }
         Err(why) => Ok(refused(why)),
     }
 }
@@ -100,7 +114,7 @@ fn claude(dir: &TurnDir, job: &str, named: &str, argv: &[String]) -> io::Result<
             Ok(login) => login,
             Err(why) => return Ok(refused(why)),
         };
-        let start = Start { argv, named, login: Some(login), codex_home: None, cli: Some(Cli::Claude) };
+        let start = Start { argv, named, login: Some(login), home: None, follows: None, cli: Some(Cli::Claude) };
         let (ended, unproved) = ran(dir, &start)?;
         let (Some(why), Some(login)) = (unproved, &start.login) else { return Ok(ended) };
         let untouched = (ended.out, ended.err) == (0, 0) && ended.error.is_none() && !dir.end().exists();
@@ -149,8 +163,8 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
         None => crate::jobs::launch::without_git_env(&mut cmd),
         Some(cli) => clean(&mut cmd, cli, start.named),
     }
-    if let Some(home) = &start.codex_home {
-        cmd.env("CODEX_HOME", home);
+    if let Some((name, home)) = &start.home {
+        cmd.env(name, home);
     }
     // It dies with this process: nobody else would know that it runs.
     mork_sys::prepare_held_spawn(&mut cmd);
@@ -173,6 +187,9 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
         };
         let out = record("out", out.map(|p| Box::new(p) as Box<dyn Pipe>));
         let err = record("err", err.map(|p| Box::new(p) as Box<dyn Pipe>));
+        if let (Some(job), Some((_, home))) = (start.follows, &start.home) {
+            s.spawn(|| super::vibe_home::follow(dir, job, home, &exited));
+        }
         s.spawn(|| {
             let pipe = stdin?;
             let Some(why) = start.login.as_ref().and_then(|l| l.unproved(&exited)) else {
@@ -194,7 +211,7 @@ fn ran(dir: &TurnDir, start: &Start<'_>) -> io::Result<(Ended, Option<Unproved>)
         let (status, out, err) = (status?, join(out), join(err));
         let why = out.as_ref().err().or(err.as_ref().err()).map(|e| format!("its output couldn't be recorded: {e}"));
         let (out, err) = (out.unwrap_or(0), err.unwrap_or(0));
-        let ended = Ended { code: status.code(), signal: status.signal(), error: why, out, err };
+        let ended = Ended { code: status.code(), signal: status.signal(), error: why, out, err, left: None };
         Ok((ended, unproved.get().copied()))
     })
 }

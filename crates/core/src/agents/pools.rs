@@ -17,11 +17,11 @@ use crate::post::Poster;
 use crate::state::{Change, State};
 
 // An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall. A container is outside the
-// host whatever the seat's wall is there, and signs in only the CLIs it can run.
+// host whatever the seat's wall is there.
 pub(crate) fn walls_kept(wall: Wall, seat: &str, at: Standing, cli: Cli) -> bool {
     let claude_only = seat == "foreman" || matches!(seat, "reviewer" | "review-foreman") && !at.outside;
     if at.contained {
-        return crate::container::runs(cli);
+        return true;
     }
     wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
 }

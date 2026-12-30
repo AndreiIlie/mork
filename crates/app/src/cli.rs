@@ -31,10 +31,11 @@ fn home() -> Result<Home, i32> {
 }
 
 // What a container's own `mork` runs there itself: any other word goes to Mork on the host.
-const OWN: [&str; 7] = [
+const OWN: [&str; 8] = [
     "container-idle",
     "container-hold",
     "container-link",
+    "container-clean",
     "container-work",
     "container-preview",
     "claude-agent-hook",
@@ -64,6 +65,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("container-idle") => jobs::mini::serve::idle(rest),
         Some("container-hold") => jobs::mini::hold::main(rest),
         Some("container-link") => jobs::mini::link::main(rest),
+        Some("container-clean") => jobs::mini::clean::main(),
         Some("container-preview") => jobs::mini::preview_hold::main(rest),
         Some("container-work") => jobs::container_work::main(rest),
         Some("container-build") => match rest.first() {

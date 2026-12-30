@@ -43,17 +43,10 @@ pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice
     models
 }
 
-fn container_refuses(key: &AgentKey) -> String {
-    format!("{key} works in a container, where Claude, Codex and agy run: pick a model of theirs")
-}
-
-// Why the seat's sandbox or container can't run the CLI.
+// Why the seat's sandbox can't run the CLI.
 fn place_refuses(state: &State, a: &Agent, cli: Cli) -> Option<String> {
-    let key = &a.key;
-    if cli != Cli::Claude && crate::sandbox::of_seat(state, a).is_some() {
-        return Some(format!("{key} works in a Docker Sandbox, which runs only Claude: pick a Claude model"));
-    }
-    (!crate::container::runs(cli) && crate::container::holds(state, a)).then(|| container_refuses(key))
+    (cli != Cli::Claude && crate::sandbox::of_seat(state, a).is_some())
+        .then(|| format!("{} works in a Docker Sandbox, which runs only Claude: pick a Claude model", a.key))
 }
 
 fn offers(config: &Config, a: &Agent, at: Standing) -> Vec<ModelChoice> {
@@ -278,7 +271,7 @@ fn model_of(config: &Config, a: &Agent, at: Standing, want: &str, cli: Option<&s
         found = alias;
     }
     if found.is_empty()
-        && let Some(e) = withheld(a, at, want, cli)
+        && let Some(e) = withheld(a, want, cli)
     {
         return Err(e);
     }
@@ -295,16 +288,12 @@ fn model_of(config: &Config, a: &Agent, at: Standing, want: &str, cli: Option<&s
     }
 }
 
-// A known model missing from the offers is barred either by its container or by its host wall.
-fn withheld(a: &Agent, at: Standing, want: &str, cli: Option<Cli>) -> Option<String> {
+// A known model missing from the offers is barred by the seat's host wall: a container takes every CLI.
+fn withheld(a: &Agent, want: &str, cli: Option<Cli>) -> Option<String> {
     let word = |m: &ModelChoice| m.label.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(want));
-    choices().any(|m| cli.is_none_or(|c| m.cli == c) && (m.model == want || word(&m))).then(|| {
-        if at.contained {
-            container_refuses(&a.key)
-        } else {
-            format!("`{}` runs unwalled, its deny list Claude Code's alone: choose a Claude model", a.key)
-        }
-    })
+    choices()
+        .any(|m| cli.is_none_or(|c| m.cli == c) && (m.model == want || word(&m)))
+        .then(|| format!("`{}` runs unwalled, its deny list Claude Code's alone: choose a Claude model", a.key))
 }
 
 const OPERATOR_EFFORTS: &str = "low, medium, high, xhigh or max";

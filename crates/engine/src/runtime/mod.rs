@@ -64,6 +64,7 @@ mod updates;
 pub(crate) mod upkeep;
 mod usage;
 mod verdict;
+mod vibe_flags;
 mod views;
 mod wakes;
 mod watch;

@@ -56,8 +56,11 @@ pub(super) enum Told {
     },
     /// All of its output was brought out.
     Ended(Ended),
-    /// Nobody recorded its end, and nobody will.
-    Lost(String),
+    /// Nobody recorded its end, and nobody will. `left` as [`Ended`] has it.
+    Lost {
+        what: String,
+        left: Option<String>,
+    },
 }
 
 /// How the CLI ended, with the length of both streams.
@@ -68,6 +71,9 @@ pub(super) struct Ended {
     pub error: Option<String>,
     pub out: u64,
     pub err: u64,
+    /// Why a copy of Vibe's login may still be there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
 }
 
 pub(super) struct TurnDir(pub PathBuf);
@@ -77,6 +83,15 @@ impl TurnDir {
         let home = std::env::var_os("HOME").filter(|h| Path::new(h).is_absolute());
         let home = home.ok_or_else(|| io::Error::other("the image's user has no absolute HOME"))?;
         Ok(Self(Path::new(&home).join(".mork/turns").join(job)))
+    }
+    /// Whether any turn's holder lives.
+    pub fn any_held() -> io::Result<bool> {
+        let turns = Self::of("")?.0;
+        match std::fs::read_dir(turns) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+            Ok(mut all) => all.try_fold(false, |held, e| Ok(held || Self(e?.path()).held())),
+        }
     }
     pub fn lock(&self) -> PathBuf {
         self.0.join("lock")

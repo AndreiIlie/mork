@@ -29,7 +29,7 @@ const RESTORE_MAX: u64 = 4 * 1024 * 1024;
 
 pub(super) fn cli_of_argv(argv: &[String]) -> Option<Cli> {
     let first = argv.first()?;
-    if first == "vibe-app-server" { Some(Cli::Vibe) } else { Cli::parse(first) }
+    cli::of_program(first)
 }
 
 /// The CLI an agent's job runs, read off its own command: its seat, or a pick, may say another
@@ -302,7 +302,7 @@ impl Engine {
             self.apply(&Event::LimitsSeen { limits, at: None, whole: None });
         }
         if cli_of(&self.state, id) == Some(Cli::Vibe) {
-            self.settle_vibe_flags(&stream);
+            self.settle_vibe_flags(&job, &stream);
         }
         let mut end = self.end_of(&job, &dir, exit.as_ref(), (stream.result, session));
         // The reply's images become copies read beneath this job's `$MORK_IO`, before anything reads them (fac-278).
@@ -346,35 +346,6 @@ impl Engine {
         let words = || cli_words(dir, &masks);
         let end = recovery::end_of(job.stop_requested, facts, result, lost.clone(), session, words);
         self.with_findings(job, lost, error, end)
-    }
-
-    fn settle_vibe_flags(&mut self, stream: &cli::StreamState) {
-        if let Some(reset) = stream.limit_rejected {
-            let account = self
-                .views_cache
-                .vibe_status
-                .identity
-                .as_ref()
-                .map(|id| mork_types::usage::Account { id: id.key(), plan: "pro".into() });
-            let w = cli::limits::Window {
-                account,
-                seen_ms: None,
-                bucket: "account".into(),
-                window: mork_types::usage::LIMIT_WINDOW.into(),
-                percent: None,
-                resets_at: reset,
-                reached: true,
-            };
-            let limits = super::limits_of(Cli::Vibe, &[w], clock::now_ms());
-            self.apply(&Event::LimitsSeen { limits, at: None, whole: None });
-        }
-        if stream.auth_expired && self.views_cache.vibe_status.auth == mork_types::usage::VibeAuth::Ready {
-            self.views_cache.vibe_status.auth = mork_types::usage::VibeAuth::Expired;
-            self.views_cache.vibe_status.budget = None;
-            self.views_cache.vibe_status.detail = Some("Vibe sign-in expired; run `mork login vibe`".into());
-            self.limits_read.reset_vibe_timer();
-            self.publish_screen();
-        }
     }
 
     fn read_session(&mut self, job: &mork_types::state::Job, dir: &JobDir) -> (cli::StreamState, SessionSeen) {

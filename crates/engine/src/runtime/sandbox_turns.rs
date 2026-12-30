@@ -70,8 +70,8 @@ impl Engine {
         Ok((job, session))
     }
 
-    // Its command line, how its input is spoken and the session it is given: Codex and agy, which only a container
-    // runs, name their own.
+    // Its command line, how its input is spoken and the session it is given: Codex, agy and Vibe, which only a
+    // container runs, name their own.
     fn boxed_cli(&self, plan: &TurnPlan, turn: &BoxedTurn<'_>, schema: &Value) -> Result<Boxed, String> {
         let a = &plan.agent;
         let seat = &self.seat_of(&a.key)?;
@@ -84,6 +84,10 @@ impl Engine {
         }
         if seat.cli == Cli::Agy && turn.login.is_some() {
             return Ok((super::pump::agy_argv(plan, seat, &schema.to_string()), Live::Agy, None));
+        }
+        if seat.cli == Cli::Vibe && turn.login.is_some() {
+            let (argv, live) = self.vibe_turn(plan, seat, &[])?;
+            return Ok((argv, live, None));
         }
         if seat.cli != Cli::Claude {
             return Err(format!("{} is given {}, which runs in no {}", a.key, seat.cli.as_str(), turn.place));

@@ -24,7 +24,7 @@ const SPEC: login_files::PrivateLogin = login_files::PrivateLogin {
     usable,
 };
 const ENTRY_KEY: &str = "cli-oidc:v1:tokens";
-const AUTH_MECHANISM_BYTES: &[u8] = b"{\"version\":1,\"mechanism\":\"oidc\",\"source\":\"explicit\"}\n";
+pub(crate) const AUTH_MECHANISM_BYTES: &[u8] = b"{\"version\":1,\"mechanism\":\"oidc\",\"source\":\"explicit\"}\n";
 
 // What a container's login has in place of the access token, which Vibe wants filled in and never sends.
 const NO_ACCESS: &str = "kept-by-mork-on-the-host";

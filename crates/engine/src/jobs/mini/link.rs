@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::record::{BEAT, CHUNK, Ended, STEP, Tell, Told, TurnDir, is_gap, read_at};
+use super::vibe_home::cleared;
 use crate::jobs::folder::REPORTED;
 use crate::jobs::procs::libc_sig;
 use crate::{clock, encoding, files};
@@ -82,16 +83,21 @@ fn brought(dir: &TurnDir, job: &str, mut out: u64, mut err: u64) -> io::Result<(
         if moved {
             continue;
         }
-        let lost = |words: &str| tell(&Told::Lost(words.into()));
+        let lost = |words: &str| tell(&Told::Lost { what: words.into(), left: cleared().err() });
         match ended {
             Some(e) if (e.out, e.err) == (out, err) => {
                 if e.error.is_none() && !stopped(dir) {
                     super::findings::bring_out(job, tell)?;
                 }
-                return tell(&Told::Ended(e));
+                return tell(&Told::Ended(Ended { left: cleared().err(), ..e }));
             }
             Some(_) => return lost("part of its recorded output is gone from the container"),
-            None if !held && !dir.lock().exists() => return lost("its records were deleted in the container"),
+            None if !held && !dir.lock().exists() => {
+                // Its holder can't be seen any more, and may still be ending.
+                let _ = cleared();
+                let (what, left) = ("its records were deleted in the container", "its process can't be seen any more");
+                return tell(&Told::Lost { what: what.into(), left: Some(left.into()) });
+            }
             None if !held => {
                 return lost("the process that held its CLI in the container was killed, and the CLI with it");
             }
@@ -121,7 +127,8 @@ fn wait_begin(dir: &TurnDir) -> io::Result<Option<Told>> {
             {
                 return Ok(Some(home_unusable(turns, &e)));
             }
-            return Ok(Some(Told::Lost("nothing of it is recorded in the container".into())));
+            let what = "nothing of it is recorded in the container".to_owned();
+            return Ok(Some(Told::Lost { what, left: Some("its process may still start".into()) }));
         }
         clock::sleep(STEP);
     }

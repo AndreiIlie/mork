@@ -24,6 +24,7 @@ use crate::cli::codex::RENEWS_AT;
 use crate::clock;
 use crate::jobs::docker_attach::owned;
 use crate::jobs::folder::JobDir;
+use crate::jobs::mini::vibe_home::CAP;
 use crate::jobs::mini::{Folder, handed_login, handed_skills};
 
 impl Engine {
@@ -61,14 +62,11 @@ impl Engine {
         let cli = match job.spec.live {
             Some(Live::Codex { .. }) => Cli::Codex,
             Some(Live::Agy) => Cli::Agy,
+            Some(Live::Vibe { .. }) => Cli::Vibe,
             _ => Cli::Claude,
         };
         let mut env = super::sandbox_turns::boxed_env(a, cli, &c.card, &c.project);
-        match cli {
-            Cli::Codex => drop(env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), RENEWS_AT.into())),
-            Cli::Agy => env.extend(self.for_agy(a, &c.name)?),
-            Cli::Claude | Cli::Vibe => drop(env.insert(LOGIN_DIR.into(), login)),
-        }
+        self.cli_env(a, cli, c, &mut env)?;
         // A closing turn has none, so the copy its last turn left goes.
         if owns {
             let sets = self.checked_attachments(a)?;
@@ -80,6 +78,9 @@ impl Engine {
         }
         let cwd = owns.then(|| clones::place(&c.project));
         if let Some(place) = &cwd {
+            if let Some(Live::Vibe { cwd, .. }) = &mut job.spec.live {
+                cwd.clone_from(place);
+            }
             env.insert("MORK_CLONE".into(), place.clone());
         }
         if let Some(port) = card.port {
@@ -87,6 +88,20 @@ impl Engine {
         }
         job.spec.container = Some(InContainer { name: c.name.clone(), env, cwd });
         Ok((job, session))
+    }
+
+    // What tells the CLI there where its login is, or keeps it from another.
+    fn cli_env(&self, a: &Agent, cli: Cli, c: &Container, env: &mut BTreeMap<String, String>) -> Result<(), String> {
+        match cli {
+            Cli::Codex => drop(env.insert("CODEX_REFRESH_TOKEN_URL_OVERRIDE".into(), RENEWS_AT.into())),
+            Cli::Agy => env.extend(self.for_agy(a, &c.name)?),
+            Cli::Vibe => {
+                crate::seat_homes::vibe_env(env);
+                env.extend(self.ctx.config.mork.context_cap().map(|cap| (CAP.to_owned(), cap.to_string())));
+            }
+            Cli::Claude => drop(env.insert(LOGIN_DIR.into(), handed_login().display().to_string())),
+        }
+        Ok(())
     }
 
     // Hands the container the operator's output style, which agy takes from a file, and returns agy's compaction cap.

@@ -36,16 +36,10 @@ pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
     ctx.config.projects.get(project).is_some_and(|p| p.container.is_some())
 }
 
-/// Whether a CLI of a container's image can be signed in there by this host's Mork.
-pub(crate) fn runs(cli: Cli) -> bool {
-    !matches!(cli, Cli::Vibe)
-}
-
 /// Whether the place the seat's turns run in takes the CLI, in a decision that may be starting its card.
 pub(crate) fn takes(p: &Poster<'_>, card: Option<&Card>, a: &Agent, cli: Cli) -> bool {
     let sandboxed = card.is_some_and(|c| crate::sandbox::holds_seat(p, &c.id, a));
-    let contained = card.is_some_and(|c| c.contained);
-    (cli == Cli::Claude || !sandboxed) && (runs(cli) || !contained)
+    cli == Cli::Claude || !sandboxed
 }
 
 /// Whether the seat's turns run in a container of its own, made or not.
@@ -255,10 +249,15 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
         }
         // A container being removed is of no more use to its seat.
         _ if c.phase == Phase::Retiring => return d,
-        Said::Ready { started, since } if c.phase != Phase::Stopping => {
+        Said::Ready { started, since, left } if c.phase != Phase::Stopping => {
             c.restarted |= c.since.as_ref().is_some_and(|s| s != since);
             (c.phase, c.up, c.since) = (Phase::Live, true, Some(since.clone()));
             tell(&mut p, "container.live", json!({"started": started}));
+            if let Some(words) = left {
+                said_failed(&mut p, c, words, false);
+                p.finish(&mut d);
+                return d;
+            }
         }
         Said::Ready { .. } => {}
         Said::Stopped => {
