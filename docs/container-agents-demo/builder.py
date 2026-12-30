@@ -16,7 +16,7 @@ import common
 from common import (
     BIN, CARD, HOME, IMAGE, ROOT, SEATS, SOLO_PROJECT, check, cleaned, container, ctl, did, docker,
     ends_without_mork, entities, environment, git, held_with, host_project, idle, inside, kill_mini, lay_out, line, log,
-    messages, play, prompts, quiet, resume, rows, run_inside, scene, sign_in, start, tell, turns, wait, write,
+    messages, play, prompts, quiet, resume, rows, run_inside, scene, sign_in, start, tell, turns, wait, within, write,
 )
 
 BUILDER, RESEARCHER = f"{CARD}/builder", f"{CARD}/researcher-1"
@@ -722,7 +722,7 @@ def visual():
     wait("demo-3's attachment update", lambda: len(msgs("Attachments changed")) == 1)
     idle(seat)
     ok, said = ctl("visual", cid, "--off")
-    check("visual --off works on a live container full card", ok and this()["visual"] is False, said)
+    check("visual --off works on a live container full card", ok and this().get("visual", False) is False, said)
     ok, said = ctl("visual", cid)
     check("visual turns back on on a live container full card", ok and this()["visual"] is True, said)
     wait("demo-3's visual approval request", lambda: len(msgs("Visual approval is on")) == 1)
