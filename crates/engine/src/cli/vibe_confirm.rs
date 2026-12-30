@@ -1,11 +1,13 @@
 // What `vibe-app-server` must show before it is given a turn's task: OIDC sign-in, the session, its model and its effort.
 
 use mork_types::config::{Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The notification that names an open session's model and effort. `session/start` answers both as null, and
 /// `session/updated` names them only once a turn has started.
 pub(crate) const UPDATED: &str = "runtime/updated";
+
+const CHOICE_ID: u64 = 5;
 
 /// Expected session identity and pins verified before any `turn/start`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,4 +86,15 @@ pub fn confirmed(expected: &Expected, params: &Value) -> Option<Result<String, S
     let model = active.get("name").and_then(Value::as_str)?;
     let effort = active.get("thinking").and_then(Value::as_str)?;
     Some(expected.model(model).and_then(|()| expected.effort(effort)).map(|()| model.to_owned()))
+}
+
+/// Asks the open session that `params` are of for the expected model and effort, and leaves the user's default as it is.
+pub fn choice(expected: &Expected, params: &Value) -> String {
+    let params = json!({
+        "sessionId": params.get("sessionId"),
+        "modelAlias": expected.model,
+        "reasoningEffort": expected.effort.as_str(),
+        "sessionOnly": true,
+    });
+    json!({"jsonrpc": "2.0", "id": CHOICE_ID, "method": "config/model/write", "params": params}).to_string()
 }

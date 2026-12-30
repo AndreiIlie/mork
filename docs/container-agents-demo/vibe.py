@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
     BIN, CARD, FOREMAN, HOME, LOGINS, PLACES, RESEARCHER, ROOT, SEATS, agent, asks, check, cleaned, container, ctl,
-    docker, entities, environment, idle, inside, lay_out, line, no_login, offers, pick, play, replace, resume, rows,
-    scene, skip, start, tell, traces, turns, wait, within,
+    docker, entities, environment, folder, idle, inside, lay_out, line, no_login, offers, pick, play, replace, resume,
+    rows, scene, skip, start, tell, traces, turns, wait, within,
 )
 from mistral import ENTRY, HEAD, USED, Mistral
 from provider import Account, mark
@@ -118,6 +118,16 @@ def begin(seat, step):
     return count
 
 
+def goes_on(seat, count):
+    """Whether the turn that began after `count` others is still the seat's last, and runs. Asked before `go`: Mork may
+    begin one of its own after it, to carry on a card where nothing moves."""
+    return len(turns(seat)) == count + 1 and not turns(seat)[count].get("settled")
+
+
+def ended_well(seat, count):
+    return turns(seat)[count]["settled"]["outcome"] == "applied"
+
+
 def go(seat, step):
     inside(seat, "sh", "-c", f'touch "$HOME/go-{step}"')
 
@@ -162,11 +172,22 @@ def still(seat, seconds=8):
     return len(turns(seat)) == count
 
 
+CHOSEN = ("mistral-5-0-flash", "max")
+
+
+def models_named(job):
+    """The models and efforts that the turn's Vibe said its session had, in order."""
+    out = f"{folder(job)}/out.jsonl"
+    lines = [json.loads(l) for l in open(out) if '"runtime/updated"' in l] if os.path.exists(out) else []
+    active = [l["params"]["runtime"]["config"]["activeModel"] for l in lines if l.get("method") == "runtime/updated"]
+    return [(a["name"], a["thinking"]) for a in active]
+
+
 def as_recorded(seat, since, what):
     """Whether the seat's calls had the model and effort of its choice, and its records the usage of those calls."""
     had, chosen = calls(seat, since), agent(seat)["choice"]
     pairs = {(c["model"], c["effort"]) for c in had}
-    check(f"{what}: Mistral is asked for Mistral 5 Flash at max, as Mork recorded", pairs == {("mistral-5-0-flash", "max")}
+    check(f"{what}: Mistral is asked for Mistral 5 Flash at max, as Mork recorded", pairs == {CHOSEN}
           and (chosen["cli"], chosen["model"], chosen["effort"]) == ("vibe", "mistral-5-flash", "max"), (pairs, chosen))
     check(f"{what}: each request names the account's organization and workspace",
           {tuple(c["tenant"]) for c in had} == {(anna.org, "ws-1")}, {tuple(c["tenant"]) for c in had})
@@ -266,10 +287,11 @@ def choosing():
           and "other" not in wrote.split(), wrote)
     tell(FOREMAN, "said", run=[ran("said")])
     wait("the message to reach the running turn", lambda: "said" in calls(FOREMAN)[-1]["steps"])
+    same = goes_on(FOREMAN, count)
     go(FOREMAN, "busy")
     did(FOREMAN, "said")
-    check("a message during a turn is that turn's own", len(turns(FOREMAN)) == count + 1
-          and times(FOREMAN, "said") == times(FOREMAN, "busy") == 1, len(turns(FOREMAN)) - count)
+    check("a message during a turn is that turn's own", same and ended_well(FOREMAN, count)
+          and times(FOREMAN, "said") == times(FOREMAN, "busy") == 1, turns(FOREMAN)[count]["settled"])
     bare(FOREMAN, "after it")
 
 
@@ -287,10 +309,11 @@ def renewing():
           (None, old) and holds(FOREMAN, COPY) == holds(FOREMAN, HANDED) == on_host(), 90), first == old)
     # Vibe goes on with the login that it has read until 30 seconds before that ends.
     wait("a request on the new login", lambda: calls(FOREMAN)[-1]["token"] == on_host(), 330)
+    same = goes_on(FOREMAN, count)
     go(FOREMAN, "long")
     did(FOREMAN, "long")
-    check("and the same turn goes on with it", len(turns(FOREMAN)) == count + 1 and times(FOREMAN, "long") == 1
-          and {c["token"] for c in calls(FOREMAN, since)} == {old, on_host()}, len(turns(FOREMAN)) - count)
+    check("and the same turn goes on with it", same and ended_well(FOREMAN, count) and times(FOREMAN, "long") == 1
+          and {c["token"] for c in calls(FOREMAN, since)} == {old, on_host()}, turns(FOREMAN)[count]["settled"])
     bare(FOREMAN, "after a renewal during the turn")
 
     common.held_on_purpose.add(FOREMAN)
@@ -360,10 +383,11 @@ def refusals():
     wait("the newer login in the container", lambda: holds(FOREMAN, COPY) == new)
     refuse(old)
     wait("a request on the newer login", lambda: calls(FOREMAN)[-1]["token"] == new)
+    same = goes_on(FOREMAN, count)
     go(FOREMAN, "access")
     did(FOREMAN, "access")
     check("access refused during a turn is no matter once the host has handed a newer login",
-          len(turns(FOREMAN)) == count + 1 and times(FOREMAN, "access") == 1, len(turns(FOREMAN)) - count)
+          same and ended_well(FOREMAN, count) and times(FOREMAN, "access") == 1, turns(FOREMAN)[count]["settled"])
 
     # A renewal that Mistral refuses too, so that nothing newer comes in time.
     count, old = begin(FOREMAN, "refused"), on_host()
@@ -402,6 +426,10 @@ def refusals():
     read_again("ready")
     finishes(RESEARCHER, "unchecked")
     does(FOREMAN, "on-beth")
+    as_recorded(FOREMAN, since, "after a change of account")
+    named = [o for o in map(models_named, turns(FOREMAN) + turns(RESEARCHER)) if o and o[0] != CHOSEN]
+    check("a session that lost its model or effort is given them again before its task", named
+          and all(o[-1] == CHOSEN for o in named), named)
     check("the next turns run on the new one", calls(FOREMAN)[-1]["account"] == calls(RESEARCHER)[-1]["account"] == "beth"
           and times(RESEARCHER, "unchecked") == 1)
     sign_in(anna)

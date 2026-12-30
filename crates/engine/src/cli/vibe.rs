@@ -100,6 +100,8 @@ pub struct Vibe {
     // Its session is open since then, and hasn't said yet which model and effort it has.
     opened: Option<Instant>,
     confirmed: bool,
+    // How the model or effort it named last differs from the expected one.
+    mismatch: Option<String>,
     refused: Option<String>,
 }
 
@@ -126,6 +128,7 @@ impl Vibe {
             interrupted: false,
             opened: None,
             confirmed: false,
+            mismatch: None,
             refused: None,
         };
         (vibe, vec![init_request("mork").to_string()])
@@ -185,7 +188,11 @@ impl Vibe {
     fn on_updated(&mut self, params: &Value) -> Vec<String> {
         match vibe_confirm::confirmed(&self.expected, params) {
             None => Vec::new(),
-            Some(Err(why)) => self.refuse(why),
+            // A resumed session loses its choice when Vibe has no list of the account's models yet: it is asked for again, once.
+            Some(Err(why)) => match self.mismatch.replace(why) {
+                None => vec![vibe_confirm::choice(&self.expected, params)],
+                Some(_) => Vec::new(),
+            },
             Some(Ok(_)) => {
                 self.confirmed = true;
                 self.begin()
@@ -208,7 +215,9 @@ impl Vibe {
     /// Gives the turn up once its session has been open too long without showing its model and effort.
     pub fn overdue(&mut self) {
         if !self.done && self.opened.is_some_and(|at| clock::elapsed(at) >= CONFIRMS) {
-            self.refuse("vibe didn't confirm the session's model and effort, so the task wasn't sent".into());
+            let why = self.mismatch.take();
+            let why = why.unwrap_or_else(|| "vibe didn't confirm the session's model and effort".into());
+            self.refuse(format!("{why}, so the task wasn't sent"));
         }
     }
 

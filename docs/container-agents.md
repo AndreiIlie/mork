@@ -895,7 +895,10 @@ Vibe 3.2.9 behaves in these ways, tried at the stand-in alone:
 - **Vibe signs its requests with the identity token.**
   It wants the access token filled in, and never sends it: Mork hands it a word in its place.
 - **A session says its model and effort just after it opens, and not in the answer that opens it.**
-  Mork sends the task only once they are the ones it asked for.
+  Mork sends the task only once they are the ones it asked for, and ends the turn if they aren't within 30 seconds.
+- **A resumed session loses its model and effort when Vibe has no list of the account's models yet, as after a change of account.**
+  It names its default model first, then the session's own model at a lower effort, and would ask Mistral for that.
+  Mork asks once more for the ones it wants, for that session alone, and Vibe then names them.
 - **A message during a turn is read when `turn/started` comes again and names it, or one after it.**
   The answer to `turn/steer` says only that Vibe took it in, and `turn/steered` never came, even when asked for.
 - **Vibe stops 30 seconds before its access ends, and without a refresh token it asks for a new sign-in.**

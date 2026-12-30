@@ -76,13 +76,10 @@ fn on_open(st: &mut StreamState, ev: &Value) {
 
 fn on_updated(st: &mut StreamState, params: &Value) {
     let Some(expected) = st.vibe.expected.clone().filter(|_| st.vibe.confirmed.is_none()) else { return };
-    match vibe_confirm::confirmed(&expected, params) {
-        None => {}
-        Some(Ok(model)) => {
-            st.vibe.confirmed = Some(model);
-            begun(st);
-        }
-        Some(Err(words)) => failed(st, words),
+    // Another model or effort isn't the end yet: the driver waits for Vibe to correct it, and gives the reason if it doesn't.
+    if let Some(Ok(model)) = vibe_confirm::confirmed(&expected, params) {
+        st.vibe.confirmed = Some(model);
+        begun(st);
     }
 }
 
