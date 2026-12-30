@@ -544,7 +544,7 @@ def making_candidates():
         os.kill(host_side(job), signal.SIGKILL)
         words = held()
         check("its host's process is killed: the review waits behind a red ask, and the container and its folder go",
-              "candidate" in words and within("them to go", lambda: not common.candidates_left()),
+              "candidate" in words and within("them to go", lambda: not common.candidates_left(), losing=True),
               (words, common.candidates_left()))
         docker_away()
 

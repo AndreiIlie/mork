@@ -201,6 +201,11 @@ class Full:
     def replaced(self, step):
         """Docker loses the builder's container, and `resume` makes another, where it takes that step."""
         idle(self.builder)
+        writer = [j["id"] for j in turns(self.builder) if j.get("checkout_writer")][-1]
+        wait(f"{self.id}'s capture of {writer}", lambda: any(
+            what == "bundle" and j["purpose"].get("writer") == writer
+            and (j.get("settled") or {}).get("outcome") == "applied"
+            for what, j in work()))
         old = container(self.builder)
         docker("rm", "-f", old["id"])
         tell(self.builder, step, outcome="working")

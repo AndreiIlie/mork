@@ -300,10 +300,10 @@ def background(seat, command):
     inside(seat, "sh", "-c", f'cd "$HOME"; setsid nohup {command} > /dev/null 2>&1 < /dev/null &')
 
 
-def within(what, ready, patience=20):
+def within(what, ready, patience=20, losing=False):
     """Whether it came true in that time."""
     try:
-        return bool(wait(what, ready, patience))
+        return bool(wait(what, ready, patience, losing=losing))
     except TimeoutError as e:
         print(e)
         return False
