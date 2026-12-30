@@ -196,6 +196,10 @@ toolchains = [{{ path = "{clis}", bin = "." }}, {{ path = "{trust}" }}]""",
 
 def opening():
     scene("1. The real agy, alone, in the containers of three seats")
+    read = lambda: {(e["bucket"], e["window"], e["percent"]) for e in entities("limit") if e["cli"] == "agy"}
+    whole = {(b, w, 25) for b in ("account", "3p") for w in ("5h", "week")}
+    # The engine gives no seat to a pool whose week it hasn't read.
+    check("Mork reads the usage of both of agy's pools", within("the reading", lambda: read() == whole, 80), read())
     since = time.time()
     ok, said = ctl("start", CARD, "--mode", "report", "--difficulty", "2.0")
     if not ok:
@@ -217,9 +221,6 @@ def opening():
           [s for s in PLACES if "DEMO-STYLE" in told[s]] == [FOREMAN], [s for s in PLACES if "DEMO-STYLE" in told[s]])
     names = inside(FOREMAN, "ls", "/run/mork/skills")[1].split()
     check("agy knows the skills that Mork hands it", names and all(n in told[FOREMAN] for n in names), names)
-    read = lambda: {(e["bucket"], e["window"], e["percent"]) for e in entities("limit") if e["cli"] == "agy"}
-    whole = {(b, w, 25) for b in ("account", "3p") for w in ("5h", "week")}
-    check("Mork reads the usage of both of agy's pools", within("the reading", lambda: read() == whole, 80), read())
 
 
 def choosing():
