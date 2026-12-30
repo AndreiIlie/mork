@@ -548,6 +548,8 @@ def traces(after, secrets, printed=(), beside=(), own=()):
                 continue
             if at == f"{HOME}/login-home/.gemini/antigravity-cli" and "oauth-token" in name:
                 continue
+            if at == f"{HOME}/login-home/.vibe" and "oidc_tokens" in name:
+                continue
             # A running turn's own copy is where its access belongs, and a link leads to the logins.
             if os.path.islink(path) or not os.path.isfile(path) or "/agent/login/" in path:
                 continue

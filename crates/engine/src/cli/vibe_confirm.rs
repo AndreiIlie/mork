@@ -1,4 +1,4 @@
-//! What `vibe-app-server` must show before it is given a turn's task: OIDC sign-in, the session, its model and its effort.
+// What `vibe-app-server` must show before it is given a turn's task: OIDC sign-in, the session, its model and its effort.
 
 use mork_types::config::{Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH};
 use serde_json::Value;

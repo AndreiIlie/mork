@@ -916,9 +916,7 @@ def codex():
     quiet()
     for seat in PLACES:
         shown, refused = offers(seat)
-        check(f"{seat} is offered the models of Claude, Codex and agy, and a pick of another says why",
-              shown == {"claude", "codex", "agy"}
-              and all("works in a container" in why for why in refused.values()), refused)
+        check(f"{seat} is offered the models of all four CLIs", shown == {"claude", "codex", "agy", "vibe"}, refused)
     count = len(turns(FOREMAN))
     replace(CODEX_LOGIN, {"auth_mode": "apikey", "OPENAI_API_KEY": "demo-key"})
     pick(FOREMAN, MODEL, "low")

@@ -3,7 +3,7 @@
 In a project with `[projects.<name>.container]`, each seat of a report card or look-back, of a full card and its review, or of a standalone branch or PR review, runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs it on a host you can throw away, in one of nine ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers: Claude and Codex, or agy alone.
+One script runs it on a host you can throw away, in one of ten ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers: Claude and Codex, agy alone, or Vibe alone.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
 [The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
 
@@ -33,13 +33,14 @@ One script runs it on a host you can throw away, in one of nine ways: a report c
   Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
   The second is for the reload: the same source, built for the commit ID that the run's own repository gives it, always the same one.
+  The run with the real Vibe needs one build of its own, from such a copy too, as [its section](#the-run-with-the-real-vibe) says.
   The preview's run needs both; the builder's run, the branch review's, the look-backs' and the self-build's need the first alone; the PR review's run needs a third build with a bumped Mini-Mork protocol from a temporary patched copy of the source, as [The PR review's run](#the-pr-reviews-run) says.
 
 The script checks these first, apart from the host loopback setting, the stand-ins' internet access and a metadata service, and stops with a remedy when one is missing.
 It changes none of them and never pulls an image.
 
-For real work the image and the host both need `claude`, `codex` or `agy`, each where seats run it, with every Claude pool, Codex and agy signed in on the host: Mork renews the logins there.
-One of the three is enough.
+For real work the image and the host both need `claude`, `codex`, `agy` or `vibe-app-server`, each where seats run it, with every Claude pool, Codex, agy and Vibe signed in on the host: Mork renews the logins there.
+One of the four is enough.
 The script puts either stand-ins or the real programs it is given in the image and on the host's side, and with the real ones also the certificate they trust, so its base image needs none of them.
 
 ## The run with stand-ins
@@ -57,8 +58,9 @@ MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other DEMO_RESTART_DOC
 |---|---|---|
 | `MORK_BIN` | `mork` | The build to try |
 | `OTHER_MORK_BIN` | none, required | The second build, which the run reloads to |
-| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis), or the one with agy |
+| `REAL_CLIS` | unset | A folder with the real `claude` and `codex`: chooses the run [with them](#the-run-with-the-real-clis), or the one with agy or Vibe |
 | `DEMO_AGY` | unset | `1` chooses [the run with the real agy](#the-run-with-the-real-agy), whose folder `REAL_CLIS` names |
+| `DEMO_VIBE` | unset | `1` chooses [the run with the real Vibe](#the-run-with-the-real-vibe), whose programs' folder `REAL_CLIS` names |
 | `DEMO_BUILDER` | unset | `1` chooses [the builder's run](#the-builders-run) |
 | `DEMO_PREVIEW` | unset | `1` chooses [the preview's run](#the-previews-run) |
 | `DEMO_REVIEW` | unset | `1` chooses [the branch review's run](#the-branch-reviews-run) |
@@ -218,7 +220,7 @@ Mork records those as no seat's, so a job of theirs has no `container` and its `
 
 Mork fixes its GitHub and Bitbucket addresses in the code, so that no setting can ever send a real token elsewhere.
 This run therefore uses three binaries built from a temporary patched copy of the source.
-The copy reads `DEMO_GITHUB_API`, `DEMO_GITHUB_GIT_DIR`, `DEMO_BITBUCKET_API` and `DEMO_BITBUCKET_GIT_DIR`, and the third build has `PROTOCOL = 8` in `crates/types/src/mini.rs` as the incompatible one.
+The copy reads `DEMO_GITHUB_API`, `DEMO_GITHUB_GIT_DIR`, `DEMO_BITBUCKET_API` and `DEMO_BITBUCKET_GIT_DIR`, and the third build has `PROTOCOL = 9` in `crates/types/src/mini.rs` as the incompatible one.
 [The hosted full cards' run](#the-hosted-full-cards-run) needs the first of them alone.
 
 ```sh
@@ -279,7 +281,7 @@ cp target/demo-pr-target/release/mork target/demo/mork-pr-other
 python3 - "$src/crates/types/src/mini.rs" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
-p.write_text(p.read_text().replace("pub const PROTOCOL: u32 = 7;", "pub const PROTOCOL: u32 = 8;", 1))
+p.write_text(p.read_text().replace("pub const PROTOCOL: u32 = 8;", "pub const PROTOCOL: u32 = 9;", 1))
 PY
 MORK_BUILD_COMMIT=f5b21f97ef7f4e43a080ba4deed5d9aad1af48e8 CARGO_TARGET_DIR="$PWD/target/demo-pr-target" \
   cargo build --release --manifest-path "$src/Cargo.toml" -p mork-app
@@ -302,7 +304,7 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 - Colleague thread replies, retry and selective restart: a new commit reads colleague replies on the host before round 2, a tracked-file mutation holds the verification run behind a red ask and `resume` runs in a new container, the foreman and `reviewer-1` restart in their same container IDs while `reviewer-2` stays stopped, `reviewer-1` runs its kept script and resolves thread #1, `reviewer-2` restarts and drops #2, and a clean round posts `No findings.` and stops all three containers again.
 - Compatible reload, `rereview` and external removal: reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs; `rereview` reopens an ended host PR review of a hosted full card in containers while the full card stays on the host, imports the open host finding, its proof script and its sibling fixture under `#1` so it can be re-raised and copied into the host builder's clone under `.git/mork/findings/existing/1/`, then resolves `#1` on a follow-up `rereview`; deleting `reviewer-1`'s stopped container with `docker rm -f` recreates it cleanly with a fresh session, its original task and finding #3 on the next commit without a red ask.
 - Plain manual `review`, `reword` and `answer`: an untagged non-base PR starts on `review`, a finding hitting `[internals] words` is returned once, refused on post and posted cleanly after `mork ctl reword`, and a second manual `review` restarts its stopped container, reads a colleague reply and answers it with `mork ctl answer`.
-- Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-8 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
+- Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-9 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
 - Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with nothing run on the host for container reviews: Git makes their candidates in containers of their own.
 
 ## The hosted full cards' run
@@ -475,6 +477,58 @@ The image names an API key in its environment and an API key's provider in agy's
 - Without the record of the refresh tokens' line, or after another sign-in without an email, the seat is held with its turn still owed; a message changes nothing and `resume` goes on.
 - After a sign-in under another email the seat is held and never gets that access; signed in under the first one again, a message is enough.
 - Without a login, with one whose tokens are at the top level, and without `agy` in the container, no task is sent and the ask says why.
+- No token is left in the containers between turns, none is in Mork's home outside its logins, no request had an API key, and every renewal came from the host.
+- `done`, and `close` during a turn, leave nothing in Docker.
+
+## The run with the real Vibe
+
+Mork fixes the address of Mistral's billing in its code too, and trusts no certificate of the script's there.
+This run therefore uses a build from a temporary patched copy of the source, whose billing reads go to `DEMO_MISTRAL_API`, over plain HTTP on this host.
+Everything else of it is as released: the client itself reaches the stand-in through the proxy that Mork's settings name.
+
+```sh
+python3 -m venv ~/real-vibe && ~/real-vibe/bin/pip install mistral-vibe==3.2.9
+docker build -t mork-demo-vibe:3.2.9 -f docs/container-agents-demo/vibe.Dockerfile docs/container-agents-demo
+
+mkdir -p target/demo
+src="$(mktemp -d)"
+git archive HEAD | tar -x -C "$src"
+python3 - "$src/crates/engine/src/vibe_billing.rs" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+text, old = p.read_text(), "fetch_from(API_BASE, "
+if text.count(old) != 1:
+    sys.exit(f"vibe_billing.rs no longer has once: {old}")
+new = 'fetch_from(&std::env::var("DEMO_MISTRAL_API").unwrap_or_else(|_| API_BASE.to_owned()), '
+p.write_text(text.replace(old, new))
+PY
+MORK_BUILD_COMMIT="$(git rev-parse HEAD)" CARGO_TARGET_DIR="$PWD/target/demo-vibe-target" \
+  cargo build --release --manifest-path "$src/Cargo.toml" -p mork-app
+cp target/demo-vibe-target/release/mork target/demo/mork-vibe
+rm -rf "$src"
+
+REAL_CLIS=$HOME/real-vibe/bin DEMO_VIBE=1 DEMO_RESTART_DOCKER=1 MORK_BIN=target/demo/mork-vibe docs/container-agents-demo.sh
+```
+
+The first two commands and the build need the internet; then take the host offline, as for the runs above.
+Vibe is the only CLI on the host and in the image, and the only priced pool is `vibe`.
+The image names an API key in its environment and in `~/.vibe/.env`, and another state folder.
+
+[mistral.py](container-agents-demo/mistral.py) answers for Mistral as [google.py](container-agents-demo/google.py) does for Google: it signs identity tokens, renews them, answers the billing reads, and forwards nothing.
+
+[vibe.py](container-agents-demo/vibe.py) has one report card with a foreman and a researcher, and a second card for the end:
+
+- The engine chooses Vibe for both, each turn runs on Mistral 5 Flash at max for the account's organization and workspace, and its usage is recorded.
+  A picked turn goes on in the same conversation, a message reaches a running turn, and the operator's style and Mork's skills reach Vibe.
+- The handed login has the identity token alone, the container can't change it, and Vibe's copy is readable by its user only.
+- A login with 3 minutes left is renewed on the host before a turn; one that is due during a turn is renewed there, and the turn goes on with it.
+  After 4 refused renewals the seat is held until `resume`.
+- With another workspace than the sign-in's, a plan that isn't Pro, PAYG turned on, billing that can't be read or a spent month, no turn starts.
+- A quota or an access refused during a turn ends it, and nothing else is asked instead.
+  Another account's sign-in never reaches a running turn, and no turn begins on an account before its billing was read.
+- The holder of a turn is killed, its container is killed by Docker, and with `DEMO_RESTART_DOCKER=1` Docker is restarted: each time the copy of the login is gone before any other turn runs there.
+- When the copy can't be removed, no turn starts in that container, of Vibe or of Claude, and the ask says why.
+  `resume` goes on once the folder is right, or in a new container after `docker rm`.
 - No token is left in the containers between turns, none is in Mork's home outside its logins, no request had an API key, and every renewal came from the host.
 - `done`, and `close` during a turn, leave nothing in Docker.
 
@@ -832,9 +886,24 @@ agy 1.6.6 behaves in these ways, tried at the stand-in alone:
 - **agy reads a user's plugins and skills only when Google turns that on for the account.**
   Without it a container's agy works without the operator's output style and Mork's skills, as on the host.
 
+Vibe 3.2.9 behaves in these ways, tried at the stand-in alone:
+
+- **Vibe reads its login only from a regular file of its own user's.**
+  It refuses a link, and a file handed in from the host is another user's there, so Mork makes a private copy for the length of the turn.
+  A new file in its place is read at the next request.
+- **Vibe signs its requests with the identity token.**
+  It wants the access token filled in, and never sends it: Mork hands it a word in its place.
+- **A session says its model and effort just after it opens, and not in the answer that opens it.**
+  Mork sends the task only once they are the ones it asked for.
+- **Vibe stops 30 seconds before its access ends, and without a refresh token it asks for a new sign-in.**
+- **`account/read` renews a login that is marked as ended, and asks no model.**
+  Mork marks a copy so on the host, and keeps the result only when it is still the same account's, in the same organization and workspace.
+
 ## Before a real account
 
 **Any process in a container can take the turn's access token.**
+With Vibe that is the account's identity token.
+What else Mistral accepts it for, such as making an API key, isn't known: find out before a Vibe seat gets a real account.
 It can read the file, copy the token and send it anywhere: outbound access is open.
 Mork removes the file after the turn, and a copy goes on working until it ends or the provider revokes it.
 Treat everything that runs there as able to act as that account: what the agents run, what the repository's scripts and packages do, and what the image brings.
@@ -888,6 +957,7 @@ WORKDIR /home/node
 
 The three programs are the Linux ones themselves, as [for the run with the real CLIs](#the-run-with-the-real-clis).
 Put `agy` beside them for its seats, or alone: an image with agy as its only CLI is enough.
+Vibe needs Python and is installed instead, as [the demo's own image](container-agents-demo/vibe.Dockerfile) does it, for its seats or alone.
 
 Check the image before you use it:
 
@@ -915,7 +985,7 @@ Never turn certificate checks off instead: whoever sits between then reads the a
 1. Stop the card: `mork ctl done <card>` removes its containers.
 2. End the account's sessions at its provider, in the account's own settings.
    Signing in again on the host isn't enough: it doesn't end what was copied.
-3. Sign in again with `mork login claude <pool>`, `mork login codex` or `mork login agy`.
+3. Sign in again with `mork login claude <pool>`, `mork login codex`, `mork login agy` or `mork login vibe`.
 4. Look at the account's use at its provider since the turn began, and discard the image and the repository's clone if you can't tell what took the token.
 
 ## A live trial
@@ -1076,7 +1146,7 @@ mork init ~/pilot --name pilot --prefix pilot --test 'node --test' --image pilot
 ```
 
 `mork init` registers the project, writes its `[projects.pilot.container]` section with `pilot-agents:1`, sets `install = "npm ci"` and `domains = ["registry.npmjs.org"]`, and makes its board.
-It never pulls or checks Docker; container seats need rootless Docker, `agents.slice`, and `claude`, `codex` or `agy` signed in on the host and present in the image.
+It never pulls or checks Docker; container seats need rootless Docker, `agents.slice`, and `claude`, `codex`, `agy` or `vibe-app-server` signed in on the host and present in the image.
 Then add `checks` and `forge = { kind = "local", backup = "backup" }` to its section in `mork.toml`, keeping the container section `init` wrote, with your user's name in the paths:
 
 ```toml
@@ -1189,6 +1259,9 @@ To remove the project, delete its section from `mork.toml` once no container is 
 
 - Whether a renewal ends the access from before at once, or lets it run out.
 - Whether the providers limit or refuse this use.
+- For Vibe, all of it: no container has run it with a live account.
+  What its identity token authorizes beside the model, how long it lasts, and how a real quota stop reads there.
+  Mork starts no turn on less than 5 minutes of it, so tokens that last no longer would hold every Vibe seat.
 - For agy, all of it: no container has run it with a live account.
   How long Google's access lasts, whether the access from before survives a renewal, whether a real sign-in stores an email, what its real usage answer and its account's switches look like, and how a real quota stop reads there.
 
@@ -1202,6 +1275,7 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - A Mork that restarts after Codex's access was refused, while its first usage read gets no answer: it finds a refusal it has forgotten by that read, for which a Codex turn in a container waits 20 seconds at most, and without an answer that turn is refused once more.
 - A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
 - A look-back by a real CLI, and an automatic pass held back or started by Vibe's spare: [the look-backs' run](#the-look-backs-run) has stand-ins and made-up quota stances alone.
+- Vibe's access running out by its own clock during a turn, with no renewal in time: [its run](#the-run-with-the-real-vibe) has it refused instead.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
 - A real CLI that builds or reviews in its container's clone: the builder's and the hosted full cards' runs have stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.
 

@@ -70,5 +70,5 @@ test = "cargo test"
 
 [projects.my-app.container]
 # Written by mork init --image; never pulled or checked by init.
-# Container seats run Claude, Codex or agy, signed in on the host and present in the image.
+# Container seats run Claude, Codex, agy or Vibe, signed in on the host and present in the image.
 image = "my-app-agents:1"

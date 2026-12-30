@@ -250,9 +250,8 @@ def choosing():
     last = calls(FOREMAN)[-1]
     check("all of them went on in the first conversation", last["conversation"] == before and "open" in last["steps"],
           last["steps"])
-    some, refused = offers(RESEARCHER)
-    check("a container's seat is offered agy's models, and a pick of Vibe's says why not",
-          "agy" in some and "works in a container" in refused.get("vibe", ""), (sorted(some), refused.get("vibe")))
+    some, _ = offers(RESEARCHER)
+    check("a container's seat is offered agy's models", "agy" in some, sorted(some))
 
     count = begin("busy", FOREMAN)[FOREMAN]
     held = json.loads(inside(FOREMAN, "cat", HANDED)[1])

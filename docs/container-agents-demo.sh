@@ -5,7 +5,7 @@
 # reviews, with DEMO_PR=1 pull request reviews and the upgrade exception against a simulated GitHub forge, with DEMO_HOSTED=1 full cards through their PRs on
 # a simulated Bitbucket and GitHub, with DEMO_LOOKBACK=1 the look-backs or, with DEMO_SELF_BUILD=1, Mork's builds of
 # itself; on a host taken offline, a report card with the real ones that REAL_CLIS names, at a stand-in provider: Claude
-# and Codex or, with DEMO_AGY=1, agy alone.
+# and Codex or, with DEMO_AGY=1, agy alone or, with DEMO_VIBE=1, Vibe alone.
 # See docs/container-agents.md.
 set -euo pipefail
 
@@ -19,11 +19,14 @@ DEMO_HOSTED="${DEMO_HOSTED:-}"
 DEMO_LOOKBACK="${DEMO_LOOKBACK:-}"
 DEMO_SELF_BUILD="${DEMO_SELF_BUILD:-}"
 DEMO_AGY="${DEMO_AGY:-}"
+DEMO_VIBE="${DEMO_VIBE:-}"
 BASE_IMAGE_GIVEN="${BASE_IMAGE:-}"
 # Builder, preview, review, PR, hosted and self-build runs seed ignored node_modules/kept; only report, preview and PR runs reload to OTHER_MORK_BIN.
 clones="$DEMO_BUILDER$DEMO_PREVIEW$DEMO_REVIEW$DEMO_PR$DEMO_HOSTED$DEMO_SELF_BUILD"
 standins="$clones$DEMO_LOOKBACK"
-chosen="$standins$DEMO_AGY"
+chosen="$standins$DEMO_AGY$DEMO_VIBE"
+# Vibe is a Python program with its libraries, so its image has it from the start.
+[ -z "$DEMO_VIBE" ] || BASE_IMAGE="${BASE_IMAGE:-mork-demo-vibe:3.2.9}"
 # Every container card now gets a clone in its container, so all runs need an image with Git.
 BASE_IMAGE="${BASE_IMAGE:-node:24-trixie}"
 # The commits that the scenario's repository gives the other builds: the same in every run.
@@ -41,11 +44,12 @@ missing() {
 }
 
 modes=0
-for m in "$DEMO_BUILDER" "$DEMO_PREVIEW" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_HOSTED" "$DEMO_LOOKBACK" "$DEMO_SELF_BUILD" "$DEMO_AGY"; do [ -z "$m" ] || modes=$((modes + 1)); done
+for m in "$DEMO_BUILDER" "$DEMO_PREVIEW" "$DEMO_REVIEW" "$DEMO_PR" "$DEMO_HOSTED" "$DEMO_LOOKBACK" "$DEMO_SELF_BUILD" "$DEMO_AGY" "$DEMO_VIBE"; do [ -z "$m" ] || modes=$((modes + 1)); done
 [ "$modes" -le 1 ] || missing "one run is made at a time" \
-    "set at most one of DEMO_BUILDER, DEMO_PREVIEW, DEMO_REVIEW, DEMO_PR, DEMO_HOSTED, DEMO_LOOKBACK, DEMO_SELF_BUILD and DEMO_AGY"
+    "set at most one of DEMO_BUILDER, DEMO_PREVIEW, DEMO_REVIEW, DEMO_PR, DEMO_HOSTED, DEMO_LOOKBACK, DEMO_SELF_BUILD, DEMO_AGY and DEMO_VIBE"
 [ -z "$REAL_CLIS" ] || [ -z "$standins" ] || missing "this run has stand-in CLIs only" "unset REAL_CLIS"
 [ -z "$DEMO_AGY" ] || [ -n "$REAL_CLIS" ] || missing "this run has the real agy only" "set REAL_CLIS to a folder with it"
+[ -z "$DEMO_VIBE" ] || [ -n "$REAL_CLIS" ] || missing "this run has the real Vibe only" "set REAL_CLIS to the folder of its programs"
 clis=(claude codex)
 providers=(api.anthropic.com platform.claude.com chatgpt.com auth.openai.com)
 stand_in=provider.py
@@ -54,6 +58,11 @@ if [ -n "$DEMO_AGY" ]; then
     providers=(oauth2.googleapis.com www.googleapis.com cloudcode-pa.googleapis.com daily-cloudcode-pa.googleapis.com
         antigravity.google)
     stand_in=google.py
+fi
+if [ -n "$DEMO_VIBE" ]; then
+    clis=(vibe-app-server)
+    providers=(api.mistral.ai auth.mistral.ai chat.mistral.ai console.mistral.ai)
+    stand_in=mistral.py
 fi
 if [ -n "$DEMO_SELF_BUILD" ]; then
     [ -n "$BASE_IMAGE_GIVEN" ] || missing "no image to build Mork in" \
@@ -175,6 +184,8 @@ cleanup() {
     for id in $(own_candidates); do docker rm -f "$id" >/dev/null 2>&1; done
     docker image rm -f "$image" >/dev/null 2>&1
     if [ "$result" -eq 0 ]; then
+        # Vibe leaves folders that even their owner can't write to.
+        [ -z "$DEMO_VIBE" ] || chmod -R u+w "$scratch"
         rm -rf "$scratch"
     else
         echo "The run's logs and records stay in $scratch" >&2
@@ -211,6 +222,8 @@ folder="mkdir -p /work/demo && chown -R node /work && command -v node"
 [ -z "$clones" ] || folder="mkdir -p /work/demo/node_modules && echo kept >/work/demo/node_modules/kept && chown -R node /work && command -v node"
 # Settings of an image's own that would have agy use an API key's provider.
 [ -z "$DEMO_AGY" ] || folder="at=/home/node/.gemini/antigravity-cli && mkdir -p \$at && echo '{\"modelProvider\": \"gemini\"}' >\$at/settings.json && chown -R node /home/node/.gemini && $folder"
+# A key of an image's own that would have Vibe leave the subscription.
+[ -z "$DEMO_VIBE" ] || folder="mkdir -p /home/node/.vibe && echo MISTRAL_API_KEY=image-key >/home/node/.vibe/.env && chown -R node /home/node/.vibe && $folder"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
 if [ -n "$DEMO_BUILDER$DEMO_PR$DEMO_HOSTED$DEMO_LOOKBACK" ]; then
@@ -226,6 +239,7 @@ if [ -n "$REAL_CLIS" ]; then
     export DEMO_PROVIDER_PORT
     programs=("$REAL_CLIS"/*)
     [ -z "$DEMO_AGY" ] || programs=("$REAL_CLIS/agy")
+    [ -z "$DEMO_VIBE" ] || programs=()
     for file in "${programs[@]}"; do
         docker cp -L "$file" "$draft:/usr/local/bin/" >/dev/null
     done
@@ -241,6 +255,10 @@ if [ -n "$REAL_CLIS" ]; then
     if [ -n "$DEMO_AGY" ]; then
         own+=(--change 'ENV GEMINI_API_KEY=image-key GOOGLE_API_KEY=image-key GOOGLE_GENAI_USE_VERTEXAI=true')
         scenario=agy.py
+    fi
+    if [ -n "$DEMO_VIBE" ]; then
+        own+=(--change "ENV MISTRAL_API_KEY=image-key VIBE_HOME=/nowhere SSL_CERT_FILE=$authority")
+        scenario=vibe.py
     fi
 else
     for file in bin/claude bin/codex lib/steps.js; do
@@ -270,6 +288,11 @@ echo "Kernel $(uname -r), $(. /etc/os-release && echo "$PRETTY_NAME")"
 echo "Image $image from $BASE_IMAGE"
 if [ -n "$REAL_CLIS" ]; then
     offline
+    if [ -n "$DEMO_VIBE" ]; then
+        # The program tells no version of its own.
+        echo "Vibe in the image: $(docker run --rm --network none "$image" /opt/vibe/bin/pip show mistral-vibe | grep ^Version)"
+        clis=()
+    fi
     for cli in "${clis[@]}"; do
         echo "$cli in the image: $(docker run --rm --network none "$image" "$cli" --version)"
     done

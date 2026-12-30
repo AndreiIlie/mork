@@ -256,7 +256,7 @@ Fork PRs stay excluded.
 No seat of a container card runs on the host instead, and nothing of a container card does but Git and forge calls, even if the section is removed while the card lives.
 In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
 A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
-Its seats run Claude, Codex or agy, by the engine's choice or a `pick`: `pick` of a Vibe model is refused.
+Its seats run Claude, Codex, agy or Vibe, by the engine's choice or a `pick`.
 
 **What it needs.**
 Mork checks these before each use and changes none of them:
@@ -274,8 +274,8 @@ Mork checks these before each use and changes none of them:
   Older compatible images still work, but combining that warning with stdout can make JSON output invalid.
 
 A missing one holds the seat behind a red ask that names it; `resume` tries again.
-The image also needs `claude`, `codex` or `agy` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
-The engine gives seats any of the three whose pool has a price and is open, so an image needs each CLI that you price a pool for.
+The image also needs `claude`, `codex`, `agy` or `vibe-app-server` on the `PATH` of its own user, each at least where seats run it, and a home that user can write to: a turn without them fails with words that say so.
+The engine gives seats any of the four whose pool has a price and is open, so an image needs each CLI that you price a pool for.
 That user can't be root, since Claude refuses to run there without permission prompts as root.
 To reach a real provider it needs a working bundle of system certificates, which Codex trusts and Debian's slim images lack: install `ca-certificates` there, and see that `docker run --rm <image> test -s /etc/ssl/certs/ca-certificates.crt` succeeds.
 Another valid trust store is as good.
@@ -294,6 +294,8 @@ WORKDIR /home/node
 ```
 
 Leave out the programs of a CLI that you don't use: one CLI is enough, agy alone too.
+Vibe is a Python program with its libraries, so it is installed instead of copied: `pip install mistral-vibe==<version>` in an environment of its own, with its `vibe-app-server` linked into the `PATH`.
+Vibe trusts certificates of its own, or the bundle that `SSL_CERT_FILE` names.
 
 `docker run --rm <image> codex doctor --network-only` then checks, without a login, whether Codex reaches its provider from there over HTTPS.
 Its exit code 0 doesn't show that a signed-in account's WebSocket works: without a login that check ends in a warning.
@@ -303,7 +305,7 @@ Every container card (report cards, full cards and branch or PR reviews) needs `
 The project's dependencies may already be in that folder, as long as the repository ignores them.
 A Git repository of the image's own there, or a file that the repository neither tracks nor ignores, fails the clone with a red ask that names it.
 
-The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, Codex signed in to ChatGPT with `mork login codex`, and agy to a Google subscription with `mork login agy`: Mork renews the logins there.
+The host needs the same CLIs, each Claude pool these seats use signed in with `mork login claude <pool>`, Codex signed in to ChatGPT with `mork login codex`, agy to a Google subscription with `mork login agy`, and Vibe to a Mistral Vibe Pro subscription with `mork login vibe`: Mork renews the logins there.
 A Codex on the host with only an API key isn't used: the seat is held behind a red ask that names `mork login codex`.
 A Docker that doesn't answer is given 30 seconds first.
 
@@ -316,6 +318,7 @@ Mork doesn't check these, and they are the operator's to see to before running a
 - A private network that doesn't use 198.18.0.0/15, where the containers' networks get their addresses.
 - An image without Claude settings of its own in `/etc/claude-code`, or Codex ones in `/etc/codex`: Mork doesn't clear them, and they could send the CLI to another provider or login.
   agy's settings in the seat's home are Mork's to write, and it empties them before each turn.
+  Vibe's state there is a folder of Mork's own, `~/.mork/vibe`, whose settings it writes before each turn: the image's `~/.vibe` and its `VIBE_*` and `MISTRAL_*` variables reach no turn.
 
 **What a seat gets.**
 Its container is made when its first turn is due, and kept through idle time, reloads and restarts of Mork.
@@ -324,6 +327,9 @@ Of the host it sees two read-only mounts: its request socket's folder at `/run/m
 A host process of its own, its Mini-Mork (`mork mini <folder>`), makes every Docker call for it.
 It lives on through a reload, and Mork starts another when it ends.
 Everything of a container on the host is in `containers/<name>/` under Mork home.
+Vibe reads its login only from a file of its own user's, so for the length of a Vibe turn the container also holds a private copy of the handed login, at `~/.mork/vibe/oidc_tokens.json`.
+It goes when the turn ends, also when the turn's process is killed or Docker stops the container, and before the container is stopped to be kept.
+While Mork can't confirm that, no turn of any CLI starts in that container, and a red ask says why: put it right and `resume`, or `docker rm -f <name>` and `resume`, which loses the work that is only in there.
 A container that Docker stopped between turns is started again, with its files, when its seat's next turn is due.
 A live container that Docker no longer has raises a red ask, and only `resume` makes a new one: a message to the seat waits until then and leaves the ask open.
 A stopped container of a completed standalone PR review that Docker no longer has is retired without an ask and recreated with a fresh session on the next commit.
@@ -387,7 +393,7 @@ At the plan's approval the builder's checkout must be where Mork left it, with a
 If it isn't, the builder is asked to save its work as patches in `.git/mork/handoff/` and put the checkout back, and the request to build follows once Mork has read it so.
 
 Before each turn every container card's seat (a report card, a full card, its review, or a standalone branch or PR review) is handed two read-only folders beside its login, a reviewer the first alone.
-`/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex and agy find through links in `~/.agents/skills`.
+`/run/mork/skills` has the seats' skills, which Claude is pointed to and Codex, agy and Vibe find through links in `~/.agents/skills`.
 `/run/mork/inputs` has a copy of the card's `work/` folder, of at most 5,000 files and 256 MiB.
 Every seat with attachments on its card, a reviewer too, also has `/run/mork/attachments`, as `card.attach` says; none of those is ever left out, and one that can't be copied holds the turn.
 Links and special files aren't copied into `inputs`, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
@@ -503,11 +509,13 @@ Connections already open to it stay until either side closes them.
 A port added to `host_ports` appears only in containers made after that.
 
 **How a CLI signs in.**
-For each turn Mork writes one file into `/run/mork/login`, that the container can read and not change: `.credentials.json` for Claude, `auth.json` for Codex, `antigravity-oauth-token` for agy.
+For each turn Mork writes one file into `/run/mork/login`, that the container can read and not change: `.credentials.json` for Claude, `auth.json` for Codex, `antigravity-oauth-token` for agy, `oidc_tokens.json` for Vibe.
 Claude's holds the access token of the turn's pool, when that ends, its scopes and plan, and which job, pool and account it is for.
 Codex's holds the access token, the account ID, when it was last renewed, and which job and account it is for.
 Its refresh token is empty, and its identity token is one Mork makes, unsigned, with the user ID, the account ID and the plan alone: the real one can be traded for an API key.
 agy's holds the access token, its type and when it ends, how it signed in, and which job and account it is for, the account as digests alone.
+Vibe's holds the identity token, which is what Vibe signs its requests with, when that ends, the account, organization and workspace it is for, and which job it is for; a word stands in place of the access token.
+It is the real identity token: what else Mistral accepts it for isn't known.
 The refresh token, other pools, other sign-ins and the host's login folder never enter a container, and nothing a container writes comes back into a login.
 The file goes when the turn ends; one left by a Mork that was killed goes once Mork runs again and its turn has ended.
 Any process in the container can read the token while the turn runs, copy it and send it out, and removing the file doesn't revoke a copy: it works until it ends or the provider revokes it.
@@ -515,7 +523,7 @@ Any process in the container can read the token while the turn runs, copy it and
 Mork renews a login on the host, before a container's turn starts and while one runs, by starting its CLI there without asking any model.
 It runs as the engine's user, in no wall and no container, so it needs neither Bubblewrap nor Landlock.
 It starts in `login-home/`, with an environment of its own and no settings of a project's.
-Claude's is due with less than 5 minutes left.
+Claude's and Vibe's are due with less than 5 minutes left.
 Codex's is due with less than 30 minutes left, which Mork also sees after each of its minutely usage reads, and a turn waits for it only with less than 5 left or after the login was refused.
 Mork renews Codex's only while no turn runs Codex on the host itself, outside containers: such a turn's own Codex renews the login at its next request once it was refused or has less than 5 minutes left, and two renewals at once would spend the same refresh token.
 agy's is due before a turn alone, as the next part says.
@@ -525,6 +533,7 @@ A turn that would start Codex on the host waits in turn until a renewal by Mork 
 Mork has Codex renew a private copy of the login, and publishes it only while the shared login is still the one the renewal started from, so a sign-in made meanwhile stays.
 Mork stopped by force in the moment between the two loses that login, and `mork login codex` brings it back.
 Claude renews in its pool's own folder, where its lock also covers host turns.
+Vibe renews a private copy of its login too, under the lock of `mork login vibe`, so an open sign-in or a usage read has the renewal wait.
 While `mork login claude <pool>` runs, however long it is left open, Mork leaves that pool's login alone and counts no failed try, and a seat that needs the login waits for the sign-in to end.
 Mork doesn't start Claude while the pool's folder holds a symbolic link; `logs/app.log` names the link.
 A turn about to start also waits for a renewal of its login that is already running.
@@ -538,8 +547,9 @@ When Claude's provider refuses the renewal, Mork says so in `main`, and the pool
 A reload or a stop of Mork waits for a renewal under way.
 When Claude's access is refused during a turn and the login is due, Mork waits for one renewal and then runs the turn again; otherwise the pool closes until its login changes, for host seats too.
 When Codex's access is refused during a turn, the turn ends in a red ask that says so, and the seat's next turn starts with a renewal.
+When Vibe's is refused, its pool closes until Mork has read its account and billing again, unless only the age of the turn's access was the reason: the seat's next turn then starts on the login that Mork renewed.
 
-When a Claude pool or Codex is signed in to another account, or Codex to another user, during a turn, that turn finishes on the account it started with and never gets the new one's access.
+When a Claude pool, Codex or Vibe is signed in to another account, or Codex to another user, during a turn, that turn finishes on the account it started with and never gets the new one's access.
 Mork says so once on the card and leaves the turn's later usage readings out.
 If that turn is then refused, or reaches a limit, it ends in a red ask and isn't run again by itself; a Codex turn does so on any error.
 The next turn uses the new account.
@@ -721,7 +731,7 @@ To stop using it, unset the variable and restart the engine fully.
 
 In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex, agy and Vibe seats, defaulting to `200000`.
 Valid values are `0` (omits the compaction overrides) or `100000` through `1000000` inclusive.
-When active, the cap is passed to Claude via `--autocompact`, to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and to Vibe as `auto_compact_threshold` in the seat's `.vibe/config.toml` (for models without a catalog threshold of their own).
+When active, the cap is passed to Claude via `--autocompact`, to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and to Vibe as `auto_compact_threshold` in the seat's `.vibe/config.toml`, or a container's `.mork/vibe/config.toml` (for models without a catalog threshold of their own).
 For both Codex launch paths, it sets `model_auto_compact_token_limit` on the full active context (`model_auto_compact_token_limit_scope` set to `total`).
 The raw `model_context_window` is the cap multiplied by `10/9` and rounded up because Codex limits the compaction threshold to 90% of the raw window.
 Codex still enforces each model's maximum window.
@@ -1387,7 +1397,7 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps (for a project with a `container` section, only the Claude, Codex and agy pools its containers take), computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps (for a project with a `container` section, any pool: its containers take every CLI), computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
 In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations (or, on `vibe`, by the monthly headroom after live reservations: `100` minus current monthly use and reserved monthly points, rounded down within 0 through 100).
 Subtract the current five-hour use and reserved points from 88, express what remains as a percentage of 88, and round down within 0 through 100.
@@ -1876,7 +1886,7 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 The operator may send it on any seat (`mork ctl pick` or his window's picker), and a project's orchestrator may send it on its own project's seats (`mork ctl --as orchestrator:<project> pick`) without `--account`.
 Every agent, legacy PA and engine sender is refused, and every orchestrator (Mork's own included) is refused cross-project, `main`, unowned and unknown targets.
 `agent` is named as `fresh` names it.
-The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of Claude, Codex and agy, for a builder in a Docker Sandbox Claude's alone, and on the host those that the seat's wall allows.
+The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of every CLI, for a builder in a Docker Sandbox Claude's alone, and on the host those that the seat's wall allows.
 The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5), and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
@@ -1947,7 +1957,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, a Vibe model for a seat in a container, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 
@@ -2878,7 +2888,7 @@ A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
 It needs both and at least one of `claude`, `codex` and `agy` on PATH.
-Container seats run Claude, Codex or agy: one of them, signed in on the host and present in the image, is enough, and `init` checks neither.
+Container seats run Claude, Codex, agy or Vibe: one of them, signed in on the host and present in the image, is enough, and `init` checks neither.
 Init writes no `[seats.*]` model defaults and no `[pools.*]`.
 Each detected CLI adds its model and login domains.
 
@@ -2901,7 +2911,7 @@ It locks the Mork home and config directories, checks the resulting TOML and rep
 A concurrent init holding either lock causes a refusal.
 Restart a running Mork to load the added project.
 
-Init prints the config, project, image and board details, the Docker seat prerequisites (rootless Docker on cgroup 2 with the systemd driver, `agents.slice`, a local image never pulled or checked by init, and Claude, Codex or agy signed in on the host and present in the image), and, on first setup, the detected tools and sign-in commands.
+Init prints the config, project, image and board details, the Docker seat prerequisites (rootless Docker on cgroup 2 with the systemd driver, `agents.slice`, a local image never pulled or checked by init, and Claude, Codex, agy or Vibe signed in on the host and present in the image), and, on first setup, the detected tools and sign-in commands.
 Add a `[pools.<name>]` entry with `cli = "claude"` for each Claude subscription, then run `mork login <cli>` for each listed CLI (`mork login claude <pool>` for each Claude pool), price each pool in `[pools.<name>]` in `mork.toml` before starting a card, then run `mork`.
 Invalid arguments exit with code 2.
 A refused registration prints its reason and exits with code 1.
@@ -3024,7 +3034,7 @@ A sign-in to the account another configured Claude pool already holds exits with
 The Claude sign-in holds the lock `logins/claude.<pool>.lock` for its whole run, after waiting for a renewal of that login by Mork, 45 seconds at most; other pools go on meanwhile.
 Left open, it puts off Mork's renewal of that pool's login until it ends, and the container seats that need the login wait: end one that you don't finish.
 Mork's own renewals and usage reads use the login home too, on the host and in no wall, whether or not Bubblewrap, Landlock or Docker is there.
-They too are fixed commands: the renewals of Claude's, Codex's and agy's logins, and the usage reads of Codex, agy and Vibe.
+They too are fixed commands: the renewals of Claude's, Codex's, agy's and Vibe's logins, and the usage reads of Codex, agy and Vibe.
 Each gets the walls' `PATH` and `[mork] env`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus, where the operator's keyring is.
 A usage reading is left out when the login was replaced during the read; one saved before stays until the next.
 For seat turns, logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
@@ -3041,7 +3051,9 @@ A walled job of another CLI sees `.gemini/antigravity-cli` in its home empty and
 For a Mistral Vibe Pro subscription, run `mork login vibe`, which runs `vibe --setup` with file-mode OIDC (`VIBE_TOKEN_STORE=file`, `VIBE_CLI_OIDC_ENABLED=1`, `VIBE_CLI_OIDC_FLOW=device`), stripped `MISTRAL_API_KEY` and `VIBE_*` overrides, no display, and lock `logins/vibe/token.lock`.
 Its shared OIDC bundle lives at `logins/vibe/oidc_tokens.json`, which no wall shows.
 While it exists, Mork polls Pro eligibility, explicit PAYG-off status and monthly allowance by running locked `vibe-app-server` (`account/read`) on the host to refresh OIDC tokens and verify tenant identity, then issuing two fixed HTTPS GETs to `api.mistral.ai` (`/v1/billing/subscription` and `/v1/billing/budget`) with redirects disabled.
-Each Vibe turn runs isolated walled `vibe-app-server` over stdio JSON-RPC against a private identity-checked copy at `.vibe/oidc_tokens.json` with `.vibe/auth_mechanism.json` pinned to OIDC and `.vibe/.env` removed, verifying session ID, `mistral-5-flash`/`mistral-5-0-flash` model and explicit `reasoningEffort == "max"` before `turn/start`.
+Each Vibe turn runs isolated walled `vibe-app-server` over stdio JSON-RPC against a private identity-checked copy at `.vibe/oidc_tokens.json` with `.vibe/auth_mechanism.json` pinned to OIDC and `.vibe/.env` removed, verifying session ID, `mistral-5-flash`/`mistral-5-0-flash` model and the picked effort before `turn/start`.
+For a container's turn Mork renews the shared login on the host once less than 5 minutes of it are left, before the turn or during it, holding the same lock; the renewal asks for the account and no model, and one that leaves another account, organization or workspace is not kept.
+The turn is handed the login without its refresh and access tokens, on the account whose Pro and PAYG-off status Mork verified; a login changed since then ends the turn before it begins, in an error.
 A walled job of another CLI sees `.vibe` in its home empty and read-only.
 Codex uses `logins/codex/auth.json`.
 Mork's own Codex runs work on a copy of it in `login-runs/codex/`, with the `config.toml` of `login-home/.codex/` if there is one, and remove the copy when they end; only a renewal publishes it.

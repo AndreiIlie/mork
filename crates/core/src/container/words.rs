@@ -187,7 +187,7 @@ and `door file.get` don't: run checks and tests directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
 `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
 Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
-the login file in `/run/mork/login`.\n\
+the login file in `/run/mork/login` or a copy of it.\n\
 You can't be shown images, and your replies and messages can carry none.\n";
 
 /// What `mork test` is told in a container.
