@@ -180,6 +180,10 @@ pub enum Incoming {
         req: Request,
         by: crate::relay::Relayed,
     },
+    /// A line refused before any command was read from it.
+    Unread {
+        conn: u64,
+    },
     Closed {
         conn: u64,
     },
@@ -326,16 +330,20 @@ fn connection(stream: UnixStream, origin: Origin, shared: &Shared, tx: &mpsc::Se
     loop {
         match read_line(&mut reader) {
             Ok(None) => break,
-            Ok(Some(Line::TooLarge)) => {
-                conn.answer(0, Err(ErrorBody::new(ErrorCode::TooLarge, "the line is over 1 MiB")))
-            }
-            Ok(Some(Line::NotUtf8)) => conn.answer(0, Err(ErrorBody::new(ErrorCode::Invalid, "the line isn't UTF-8"))),
+            Ok(Some(Line::TooLarge)) => unread(&conn, tx, 0, ErrorCode::TooLarge, "the line is over 1 MiB"),
+            Ok(Some(Line::NotUtf8)) => unread(&conn, tx, 0, ErrorCode::Invalid, "the line isn't UTF-8"),
             Ok(Some(Line::Text(text))) => handle_line(&conn, shared, tx, &text, &mut sender),
             Err(_) => break,
         }
     }
     conn.open.store(false, Ordering::SeqCst);
     let _ = tx.send(Incoming::Closed { conn: conn.id });
+}
+
+// The engine hears of it first: the line may have been a piece of what the connection was sending.
+fn unread(conn: &Conn, tx: &mpsc::Sender<Incoming>, id: u64, code: ErrorCode, why: &str) {
+    let _ = tx.send(Incoming::Unread { conn: conn.id });
+    conn.answer(id, Err(ErrorBody::new(code, why)));
 }
 
 fn handle_line(
@@ -350,8 +358,7 @@ fn handle_line(
         Err(e) => {
             let id =
                 serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("id")?.as_u64()).unwrap_or(0);
-            conn.answer(id, Err(ErrorBody::new(ErrorCode::Invalid, format!("request: {e}"))));
-            return;
+            return unread(conn, tx, id, ErrorCode::Invalid, &format!("request: {e}"));
         }
     };
     if !shared.ready.load(Ordering::SeqCst) {

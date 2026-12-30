@@ -182,11 +182,13 @@ pub fn unheld_pr<'s>(state: &'s State, a: &Agent) -> Option<(&'s ProjectId, u64)
 
 /// The files a seat's turn is given: its card's, or on a review of one of our cards that card's. None on its closing turn.
 pub fn of_seat<'s>(state: &'s State, a: &Agent) -> Vec<&'s Attachments> {
-    if crate::agents::closing::ending_turn(a) {
-        return Vec::new();
-    }
-    let Some(card) = card_of(state, a) else { return Vec::new() };
-    of_run(state, reviewed(state, card).unwrap_or(card))
+    run_of(state, a).map(|run| of_run(state, run)).unwrap_or_default()
+}
+
+// The run whose files a seat's turn is given; none on its closing turn.
+fn run_of<'s>(state: &'s State, a: &Agent) -> Option<&'s Card> {
+    let card = card_of(state, a).filter(|_| !crate::agents::closing::ending_turn(a))?;
+    Some(reviewed(state, card).unwrap_or(card))
 }
 
 /// What a seat's prompt says of a card's files; nothing when it has none.
@@ -203,11 +205,16 @@ fn said(a: &Attachments) -> String {
 /// What a turn is told of the files it is given that `told`, what its prompt or session already says, doesn't: a
 /// resumed session or a saved prompt may name an earlier version.
 pub(crate) fn current(state: &State, a: &Agent, told: &str) -> String {
-    let sets = of_seat(state, a);
-    if sets.is_empty() && told.contains(LEAD) && !crate::agents::closing::ending_turn(a) {
-        return format!("\n{LEAD}there are none any more.\n");
-    }
-    sets.into_iter().map(said).filter(|s| !told.contains(s.as_str())).collect()
+    let Some(run) = run_of(state, a) else { return String::new() };
+    let named = |id: &CardId| {
+        let its = format!(" of {id}'s files, ");
+        told.lines().any(|line| line.starts_with(LEAD) && line.contains(&its))
+    };
+    let now = |id: &CardId| match of_card(state, id) {
+        Some(set) => Some(said(set)).filter(|s| !told.contains(s.as_str())),
+        None => named(id).then(|| format!("\n{LEAD}{id} has none any more.\n")),
+    };
+    carried::cards(run).filter_map(now).collect()
 }
 
 // Where a card's files are to a seat in a wall or a container, and to one without.

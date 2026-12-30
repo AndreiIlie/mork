@@ -70,19 +70,16 @@ impl Engine {
         card: &CardId,
         (path, data, last): (&str, &str, bool),
     ) -> Result<Value, ErrorBody> {
-        // Put back once the piece is taken: a refused one drops all its connection sent.
-        let earlier = self.attaching.remove(&conn);
         let id = rules::changeable(&self.state, card).map_err(refused)?.id.clone();
         let bytes = unbase64(data).ok_or_else(|| ErrorBody::new(ErrorCode::Invalid, "`data` isn't padded base64"))?;
-        // Another card's is dropped here, before the new one makes a folder of the same name.
-        let mut incoming = match earlier.filter(|i| i.card == id) {
-            Some(incoming) => incoming,
-            None => Incoming::new(&self.opts.home, &id, &conn.to_string())
-                .map_err(|e| refused(format!("nothing can be kept: {e}")))?,
-        };
-        let size = incoming.take(path, &bytes, last).map_err(refused)?;
-        self.attaching.insert(conn, incoming);
-        Ok(json!({"size": size}))
+        if self.attaching.get(&conn).is_none_or(|i| i.card != id) {
+            // Dropped first: it removes the folder of the same name that the new one makes.
+            self.attaching.remove(&conn);
+            let made = Incoming::new(&self.opts.home, &id, &conn.to_string());
+            self.attaching.insert(conn, made.map_err(|e| refused(format!("nothing can be kept: {e}")))?);
+        }
+        let Some(incoming) = self.attaching.get_mut(&conn) else { return Err(refused("nothing can be kept")) };
+        Ok(json!({"size": incoming.take(path, &bytes, last).map_err(refused)?}))
     }
 
     fn detach(&mut self, card: &CardId, names: &[String], from: &Sender) -> Result<Value, ErrorBody> {

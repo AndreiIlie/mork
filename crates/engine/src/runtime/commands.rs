@@ -74,11 +74,19 @@ impl Engine {
         match inc {
             Incoming::Request { conn, req, sender, job } => {
                 let id = req.id;
+                let piece = req.cmd.get("card.attach.file").is_some();
                 if let Some(result) = self.request(&conn, req, sender, job) {
+                    // Wherever a piece is refused, what came before it is only a part.
+                    if piece && result.is_err() {
+                        self.attaching.remove(&conn.id);
+                    }
                     conn.answer(id, result);
                 }
             }
             Incoming::Relayed { conn, req, by } => self.relayed(&conn, req, by),
+            Incoming::Unread { conn } => {
+                self.attaching.remove(&conn);
+            }
             Incoming::Closed { conn } => {
                 self.watchers.retain(|(c, _)| c.id != conn);
                 self.hook_closed(conn);

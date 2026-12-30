@@ -2100,7 +2100,7 @@ Sends the next bytes of one file that the same connection's `card.attach` will a
 `mork ctl card.attach` sends these itself.
 
 `path` starts with the item's top-level name, an empty folder's ends in `/`, `data` is padded base64, at most 512 KiB a piece from `mork ctl`, and `last` true finishes the file.
-Files come one after another; what a connection sent goes when it ends or a piece is refused.
+Files come one after another; what a connection sent goes when it ends, or when a piece or a line Mork can't read is refused.
 Answers `{"card.attach.file": {"size"}}`, the bytes held of that file so far.
 Refused as `card.attach` is.
 
