@@ -110,8 +110,9 @@ def calls(seat, since=0.0):
 
 
 def begin(seat, step):
-    """Begins a turn that does one thing and goes on until `go`. It returns how many turns the seat had."""
-    idle(seat)
+    """Begins a turn that does one thing and goes on until `go`. It returns how many turns the seat had. It begins on a
+    quiet card, so that Mork's reminder of a card where nothing moves doesn't begin another turn after a foreman's."""
+    common.quiet()
     count = len(turns(seat))
     tell(seat, step, run=[ran(step)], until=True)
     wait(f"{seat} to begin `{step}`", lambda: any(step in c["begun"] for c in calls(seat)))
@@ -119,8 +120,7 @@ def begin(seat, step):
 
 
 def goes_on(seat, count):
-    """Whether the turn that began after `count` others is still the seat's last, and runs. Asked before `go`: Mork may
-    begin one of its own after it, to carry on a card where nothing moves."""
+    """Whether the turn that began after `count` others is still the seat's last, and runs."""
     return len(turns(seat)) == count + 1 and not turns(seat)[count].get("settled")
 
 
@@ -183,14 +183,14 @@ def models_named(job):
     return [(a["name"], a["thinking"]) for a in active]
 
 
-def as_recorded(seat, since, what):
+def as_recorded(seat, since, what, account=anna):
     """Whether the seat's calls had the model and effort of its choice, and its records the usage of those calls."""
     had, chosen = calls(seat, since), agent(seat)["choice"]
     pairs = {(c["model"], c["effort"]) for c in had}
     check(f"{what}: Mistral is asked for Mistral 5 Flash at max, as Mork recorded", pairs == {CHOSEN}
           and (chosen["cli"], chosen["model"], chosen["effort"]) == ("vibe", "mistral-5-flash", "max"), (pairs, chosen))
     check(f"{what}: each request names the account's organization and workspace",
-          {tuple(c["tenant"]) for c in had} == {(anna.org, "ws-1")}, {tuple(c["tenant"]) for c in had})
+          {tuple(c["tenant"]) for c in had} == {(account.org, "ws-1")}, {tuple(c["tenant"]) for c in had})
     costs = [c for (d,) in rows("select data from events where kind = 'cost' order by rowid")
              if (c := json.loads(d))["agent"] == seat and c["at"] >= since * 1000]
     read = {k: sum(c.get("tokens", {}).get(k, 0) for c in costs) for k in ("input", "output")}
@@ -347,7 +347,7 @@ def gates():
         ("a spent month", "ready", lambda on: setattr(mistral, "used", 100 if on else 5)),
     ]
     for n, (what, auth, turned) in enumerate(shut):
-        idle(FOREMAN)
+        common.quiet()
         turned(True)
         read_again(auth)
         if auth == "ready":
@@ -419,14 +419,19 @@ def refusals():
     billed = mistral.seen("other", since, side="billing", account="beth")
     check("no turn begins on an account whose subscription wasn't checked first",
           not calls(RESEARCHER, since) or billed and billed[0]["at"] < calls(RESEARCHER, since)[0]["at"], began)
+    same = goes_on(FOREMAN, count)
     go(FOREMAN, "moved")
     did(FOREMAN, "moved", losing=True)
-    mine = {c["account"] for c in calls(FOREMAN, since) if "moved" in c["steps"]}
-    check("and the turn ends on the first account", mine == {"anna"}, mine)
+    # The other seat's report can bring the foreman another turn, which is on the new account.
+    ended = turns(FOREMAN)[count]["settled_ms"] / 1000
+    mine = [c["account"] for c in calls(FOREMAN, since) if c["at"] <= ended]
+    check("and the turn ends on the first account", same and ended_well(FOREMAN, count) and set(mine) == {"anna"}, mine)
     read_again("ready")
     finishes(RESEARCHER, "unchecked")
+    common.quiet()
+    since = time.time()
     does(FOREMAN, "on-beth")
-    as_recorded(FOREMAN, since, "after a change of account")
+    as_recorded(FOREMAN, since, "after a change of account", beth)
     named = [o for o in map(models_named, turns(FOREMAN) + turns(RESEARCHER)) if o and o[0] != CHOSEN]
     check("a session that lost its model or effort is given them again before its task", named
           and all(o[-1] == CHOSEN for o in named), named)
@@ -523,8 +528,7 @@ def in_container(seat, what):
 
 def left():
     scene("8. What the containers and Mork's home hold, and what Mistral was asked")
-    for seat in PLACES:
-        idle(seat)
+    common.quiet()
     for seat in PLACES:
         bare(seat, "at the end")
         found = in_container(seat, f"demo-(access|refresh)-|{HEAD}")
