@@ -62,7 +62,7 @@ impl Run {
         mork_sys::install_end_flag()?;
         let mut child =
             cmd.spawn().map_err(|e| if e.kind() == io::ErrorKind::NotFound { not_found(program) } else { e })?;
-        let ended = until_ended(&mut child);
+        let ended = wait_for_cli(&mut child);
         let left = end_rest();
         if left > 0 {
             return Err(io::Error::other(format!("{left} of the processes of `{program}` wouldn't end")));
@@ -72,24 +72,8 @@ impl Run {
     }
 }
 
-// Its end; none once the operator ended the sign-in and only a kill is left.
-fn until_ended(child: &mut Child) -> io::Result<Option<ExitStatus>> {
+fn wait_for_cli(child: &mut Child) -> io::Result<Option<ExitStatus>> {
     while !mork_sys::term_requested() {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
-        }
-        clock::sleep(EACH);
-    }
-    if let Some(status) = within(child, OWN_WAY)? {
-        return Ok(Some(status));
-    }
-    procs::signal_all(&started(), libc_sig::TERM);
-    within(child, AFTER_TERM)
-}
-
-fn within(child: &mut Child, limit: Duration) -> io::Result<Option<ExitStatus>> {
-    let since = clock::instant();
-    while clock::elapsed(since) < limit {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
@@ -107,6 +91,12 @@ fn started() -> Vec<i32> {
 
 // Kills what is left, pass after pass, as one that is killed may have started another meanwhile.
 fn end_rest() -> usize {
+    // A detached helper can outlive the CLI, so both grace periods cover the whole tree.
+    if mork_sys::term_requested() {
+        let left = procs::wait_until_gone(OWN_WAY, started);
+        procs::signal_all(&left, libc_sig::TERM);
+        let _ = procs::wait_until_gone(AFTER_TERM, started);
+    }
     let kill = || {
         let left = started();
         procs::signal_all(&left, libc_sig::KILL);
