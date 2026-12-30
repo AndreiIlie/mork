@@ -18,24 +18,33 @@ pub struct Worker {
     group: i32,
 }
 
+/// `command` as a shell runs it, its output and when it started appended to `log`.
+pub fn logged(kind: &str, log: &str, command: &str) -> [String; 3] {
+    let started = format!("echo 'mork: {kind} started at {}'", clock::now_ms());
+    ["sh".into(), "-c".into(), format!("exec >>{log} 2>&1; {started}; {command}")]
+}
+
 /// Starts `command`, a `kind` of worker, in `spec`'s wall under a guard leading its own group, its output appended
 /// to the clone's `log`, opened by the walled shell.
 pub fn start(home_root: &Path, spec: &JobSpec, kind: &str, log: &str, command: &str) -> io::Result<Worker> {
-    let started = format!("echo 'mork: {kind} started at {}'", clock::now_ms());
-    let script = format!("exec >>{log} 2>&1; {started}; {command}");
     let mut spec = spec.clone();
-    spec.argv = vec!["sh".into(), "-c".into(), script];
+    spec.argv = logged(kind, log, command).into();
     let argv = wall::argv_short(&spec);
     proclog::record(home_root, kind, &argv, &spec.cwd, true);
-    let mut cmd = launch::guard(&argv);
-    launch::without_git_env(&mut cmd);
-    let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    // Never 0: a signal to group 0 would reach the app's own group.
-    let group = i32::try_from(child.id()).unwrap_or(i32::MAX);
-    Ok(Worker { child, group })
+    Worker::run(&argv)
 }
 
 impl Worker {
+    /// Runs `argv` under a guard, which ends with the thread that calls this.
+    pub fn run(argv: &[String]) -> io::Result<Self> {
+        let mut cmd = launch::guard(argv);
+        launch::without_git_env(&mut cmd);
+        let child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+        // Never 0: a signal to group 0 would reach the app's own group.
+        let group = i32::try_from(child.id()).unwrap_or(i32::MAX);
+        Ok(Self { child, group })
+    }
+
     /// How it ended, once it has.
     pub fn exited(&mut self) -> Option<io::Result<ExitStatus>> {
         self.child.try_wait().transpose()

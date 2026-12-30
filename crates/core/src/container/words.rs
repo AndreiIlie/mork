@@ -15,8 +15,11 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
     if !holds(state, a) {
         return String::new();
     }
-    let ports: Vec<String> =
-        of_seat(state, a).map(|c| c.host_ports.iter().map(Ports::to_string).collect()).unwrap_or_default();
+    let card = card_of(state, &a.place).and_then(|c| state.cards.get(&c));
+    let opened = of_seat(state, a).map(|c| c.host_ports.clone()).unwrap_or_default();
+    // The preview's isn't the host's: the line on the preview says what answers there.
+    let given = card.and_then(|c| c.port).map_or(opened.clone(), |port| Ports::without(&opened, port));
+    let ports: Vec<String> = given.iter().map(Ports::to_string).collect();
     let local = if ports.is_empty() {
         "The host's loopback ports are closed.\n".to_owned()
     } else {
@@ -27,9 +30,7 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
             ports.join(", ")
         )
     };
-    let Some(c) = card_of(state, &a.place).and_then(|c| state.cards.get(&c)).filter(|c| clones::owns(c)) else {
-        return String::new();
-    };
+    let Some(c) = card.filter(|c| clones::owns(c)) else { return String::new() };
     format!("{INTRO}{}{NETWORK}{local}{REST}", clone_words(a, c, ctx))
 }
 
@@ -178,11 +179,11 @@ const NETWORK: &str = "\
 The container is on a network of its own. Every process in it, a script between your turns included, reaches the \
 internet, the host's private network and the host's address on it, over IPv4 and with no list of allowed sites. \
 Whatever a process here can read, it can send out. No other agent's container can be reached, and nothing outside \
-reaches a server you start here.\n";
+reaches a server you start here, but for a card's preview while the operator has it on.\n";
 
 const REST: &str = "\
-`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch`, \
-previews and `door file.get` don't: run checks and tests directly.\n\
+`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch` \
+and `door file.get` don't: run checks and tests directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
 `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
 Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \

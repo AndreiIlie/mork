@@ -194,12 +194,15 @@ pub fn guard(argv: &[impl AsRef<std::ffi::OsStr>]) -> Command {
     cmd
 }
 
-// M3.34: at the command's end or on SIGTERM, kills each live (non-zombie) child, pass after pass, till none is left; a
-// killed child's `setsid` descendants are adopted (M4.6) however deep (M5.22). 200 passes 20 ms apart, then its group.
-const GUARD: &str = "k() { n=0; while [ $n -lt 200 ]; do c=; { read -r c < /proc/$$/task/$$/children; } 2>/dev/null || :; \
+// INVARIANT: at the command's end or on SIGTERM (M3.34) it returns only once no child is left: it kills each live one, pass
+// after pass, a killed child's `setsid` descendants being adopted (M4.6) however deep (M5.22). A zombie of one thread has
+// passed its children on, while a first thread may be a zombie before the others end; those children are in the list from
+// the next pass on, so only the same list twice is the end. 200 passes 20 ms apart, then its group.
+const GUARD: &str = "k() { n=0; l=; while [ $n -lt 200 ]; do c=; { read -r c < /proc/$$/task/$$/children; } 2>/dev/null || :; \
     live=; for p in $c; do st=; { read -r st < /proc/$p/stat; } 2>/dev/null || continue; \
-    case \"$st\" in *') Z '*) ;; *) live=\"$live $p\";; esac; done; \
-    [ -z \"$live\" ] && return; kill -KILL $live 2>/dev/null; sleep 0.02; n=$((n+1)); done; }; \
+    set -- ${st##*) }; [ \"$1${18}\" = Z1 ] || live=\"$live $p\"; done; \
+    [ -z \"$live\" ] && [ \"$c\" = \"$l\" ] && return; l=$c; [ -z \"$live\" ] || kill -KILL $live 2>/dev/null; \
+    sleep 0.02; n=$((n+1)); done; }; \
     trap 'k; kill -KILL 0' TERM; exec 3<&0; \"$@\" <&3 3<&- & wait $!; s=$?; k; exit $s";
 
 struct Drain {

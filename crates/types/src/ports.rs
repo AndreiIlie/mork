@@ -30,6 +30,19 @@ impl Ports {
     pub fn each(all: &[Self]) -> BTreeSet<u16> {
         all.iter().flat_map(|r| r.from..=r.to).collect()
     }
+
+    /// These without `port`: a range that holds it is split.
+    pub fn without(all: &[Self], port: u16) -> Vec<Self> {
+        let parts = |r: &Self| {
+            if !(r.from..=r.to).contains(&port) {
+                return vec![*r];
+            }
+            let below = (r.from < port).then(|| Self { from: r.from, to: port - 1 });
+            let above = (port < r.to).then(|| Self { from: port + 1, to: r.to });
+            below.into_iter().chain(above).collect()
+        };
+        all.iter().flat_map(parts).collect()
+    }
 }
 
 impl fmt::Display for Ports {

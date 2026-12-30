@@ -385,7 +385,7 @@ pub struct ProjectConfig {
     #[serde(default)]
     pub npm_ci: Option<NpmCi>,
     /// A long-lived shell command each full card's clone serves its preview with (fac-196), run
-    /// after `install` in a wall of its own, `MORK_PORT` its card's port; none, no preview.
+    /// after `install` in a wall of its own or in its builder's container, `MORK_PORT` its card's port; none, no preview.
     #[serde(default)]
     pub preview: Option<String>,
     /// The whole suite's shell command; empty, the project has none.

@@ -141,9 +141,13 @@ A review of a card's branch or its PR also gets the reviewed card's current appr
 The default `[mork] port_range` is `"26000-26999"`, outside Linux's default ephemeral range.
 When assigning a preview or mock port, Mork skips live cards' preview and mock ports, the configured web port, every local tunnel port and ports it cannot bind on `127.0.0.1`.
 With `web_port = 0` it skips the port assigned by the OS.
+For a full card whose seats run in containers it also skips every port that any project lists in `host_ports`.
 The bound web bridge port and every configured tunnel port are excluded even when listed.
 Each bridged port appears at the same port on the turn's private loopback, alongside its own test servers.
-A seat in a Docker container (`container`, below) gets the `host_ports` of its project too, by another path and without the preview and mock ports.
+A seat in a Docker container (`container`, below) gets the `host_ports` of its project too, by another path and without the mock ports.
+While the preview of a card in containers runs, nothing reaches its port through `host_ports`, from a wall or a container of any project, even when a list names it, a later edit included.
+The protection lasts as long as the preview's own listener, with Mork away too; after that the port is a listed port like any other.
+The card's other seats reach the preview at `127.0.0.1:<port>` in their own containers by a path of its own, so for them that port always means the preview, whatever `host_ports` lists.
 
 The supervisor runs `mork wall-proxy <job folder>` for the lifetime of each walled turn with the lists saved in its job.
 The proxy named by `HTTPS_PROXY` and `HTTP_PROXY` accepts CONNECT for a listed host and port.
@@ -538,7 +542,7 @@ It is asked up to three times, 5 seconds apart; another account ends the turn at
 
 **How a turn runs.**
 Each seat's turns run in its own container, so several seats work at once.
-Its CLI starts there in its clone at `/work/<project>`, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT`, `MORK_CLONE` and Mork's settings for that CLI.
+Its CLI starts there in its clone at `/work/<project>`, as the image's user, with the container's environment, `MORK_AGENT`, `MORK_CARD`, `MORK_PROJECT`, `MORK_CLONE`, on a full card `MORK_PORT`, and Mork's settings for that CLI.
 Mork writes the turn's job folder as for any seat, and the container's Mini-Mork runs it from there: it has Docker start one process, `mork container-hold`, that starts the CLI, gives it its task once its account is checked, and records its output and its end in `~/.mork/turns/<job>/` of the container.
 A second process, `mork container-link`, brings that output to `out.jsonl` and `err.log` of the job folder and takes in what the Mini-Mork wrote to `in.jsonl`: the prompt, then each message delivered during the turn.
 A lost link, Mini-Mork or engine loses nothing: another goes on from what those files hold, and the CLI is never given a task or a message twice.
@@ -570,7 +574,8 @@ What a command changed is saved with its answer, so a repeat gets that answer an
 The same ID with other words is refused.
 A script's message to its own idle seat wakes it; one to its own stopped, paused or failed seat waits as news, and one to its own cut seat is read after `resume`.
 A command and its attached files are at most 2 MiB, the command itself at most 1 MiB, and a container has at most 64 requests open at once: one more waits its turn by trying again.
-From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
+From inside, `mork test`, `watch`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
+The card's builder may restart its card's preview from there while it is on.
 
 **How it ends.**
 The container, its network, its Mini-Mork and its folder go when the seat or its card's run ends, once Mork has compared its label, its mount and its ID; a completed standalone PR review stops its seat containers instead and keeps them without a Mini-Mork until the PR merges or closes.
@@ -1956,6 +1961,17 @@ With no `action` it starts the worker, or restarts it when it runs, so it serves
 On is kept on the card: the app's start, a reload's included, starts again each worker turned on, until it is stopped or its card closes, lands or is done, which forgets it.
 A worker that exits on its own stays down until started again.
 Report and review cards serve none.
+
+For a full card whose seats run in Docker containers, the command runs in the builder's container, in its clone at `/work/<project>`, and never on the host.
+It gets the container's own environment with `MORK_PORT`, `MORK_CARD` and `MORK_PROJECT`, and may listen on the container's loopback alone.
+Mork opens the port on the host's `127.0.0.1` and passes its connections on as they are, WebSockets included, up to 128 at once.
+It takes no turn or slot, so it runs beside the builder's turns and Mork's checks in the same clone: have Git ignore what it writes, or their results count for nothing.
+Stopping it ends only what the command started.
+It is refused until the builder's container has its clone and its first install is done, when another program uses its port on the host, and while another command starts it; `stop` cancels that one.
+A start that takes over 60 seconds fails.
+It ends with Mork, or with the container's Mini-Mork, and starts again once both are back.
+When it ends on its own, or its container stops, it stays down until started again, and Mork's log says why; a container that replaces a lost one gets it again by itself.
+
 Each call that turns it on, and each restart by its builder, says so in the card's room and its DMs, with its link, as a Mork announcement.
 Answers `{"preview": {"card", "on", "running", "url", "log"}}`, `url` being `http://<card>.localhost:<port>/`, the card's own host name, so its login cookie is its own.
 Refused for a card whose project names no `preview`, one that isn't live, isn't full or is still starting, an action that isn't one of the three, or a worker that couldn't start, with why.

@@ -30,12 +30,22 @@ fn home() -> Result<Home, i32> {
     })
 }
 
+// What a container's own `mork` runs there itself: any other word goes to Mork on the host.
+const OWN: [&str; 7] = [
+    "container-idle",
+    "container-hold",
+    "container-link",
+    "container-work",
+    "container-preview",
+    "claude-agent-hook",
+    "version",
+];
+
 /// Runs the command line; returns the exit code.
 pub fn run(args: &[String]) -> i32 {
     let rest = args.get(2..).unwrap_or(&[]);
     let sub = args.get(1).map(String::as_str);
-    let own = ["container-idle", "container-hold", "container-link", "container-work", "claude-agent-hook", "version"];
-    if jobs::mini::inside() && !sub.is_some_and(|s| own.contains(&s)) {
+    if jobs::mini::inside() && !sub.is_some_and(|s| OWN.contains(&s)) {
         return crate::relay::from_container(args.get(1..).unwrap_or(&[]));
     }
     match sub {
@@ -54,6 +64,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("container-idle") => jobs::mini::serve::idle(rest),
         Some("container-hold") => jobs::mini::hold::main(rest),
         Some("container-link") => jobs::mini::link::main(rest),
+        Some("container-preview") => jobs::mini::preview_hold::main(rest),
         Some("container-work") => jobs::container_work::main(rest),
         Some("container-build") => match rest.first() {
             Some(folder) => jobs::container_build::main(Path::new(folder)),

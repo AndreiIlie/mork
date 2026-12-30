@@ -60,6 +60,14 @@ pub struct Reach {
     pub port: u16,
 }
 
+/// The line that `mork container-preview` sends its Mini-Mork instead of a [`Sent`], for the preview's start `preview`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub preview: u64,
+    /// The browser's connection that this one carries; none on the connection that lasts as long as the preview.
+    pub carries: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum File {

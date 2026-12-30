@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use mork_types::card::Card;
-use mork_types::config::Cli;
+use mork_types::config::{Cli, Ports};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::Said;
 use mork_types::state::{Agent, Fresh, MessageKind, Sender};
@@ -87,9 +87,10 @@ pub fn speaker<'a>(state: &'a State, name: &str) -> Option<&'a AgentKey> {
 /// Why a command can't come from a container, and what to do instead.
 pub fn refused_inside(cmd: &Command) -> Option<&'static str> {
     Some(match host_only(cmd)? {
+        // Whose it is decides, as on the host.
+        HostOnly::Preview => return None,
         HostOnly::Slot => NO_SLOT,
         HostOnly::Watch => "`watch` doesn't reach a container: ask again with `status` or `history`",
-        HostOnly::Preview => "a container has no preview: run the page's own server in it and look at it there",
         HostOnly::Images => {
             "images don't leave a container yet: send the message without them and describe what they show"
         }
@@ -207,7 +208,7 @@ fn create(p: &mut Poster<'_>, card: &Card, key: &AgentKey, made: Made, candidate
         project: card.project.clone(),
         docker,
         image,
-        host_ports: ctx.config.projects.get(&card.project).map(|x| x.host_ports.clone()).unwrap_or_default(),
+        host_ports: opened(card, key, candidate, ctx),
         image_id: None,
         id: None,
         protocol: None,
@@ -221,6 +222,18 @@ fn create(p: &mut Poster<'_>, card: &Card, key: &AgentKey, made: Made, candidate
         candidate,
     };
     put(p, c);
+}
+
+// The project's ports on the container's loopback. The card's preview port leads its other seats to the preview, and stays
+// free for the preview's own server in the builder's container.
+fn opened(card: &Card, key: &AgentKey, candidate: Option<i64>, ctx: Ctx<'_>) -> Vec<Ports> {
+    let given = ctx.config.projects.get(&card.project).map(|x| x.host_ports.clone()).unwrap_or_default();
+    let Some(port) = card.port.filter(|_| candidate.is_none()) else { return given };
+    let mut ports = Ports::without(&given, port);
+    if *key != clones::builder(&card.id) {
+        ports.push(Ports { from: port, to: port });
+    }
+    ports
 }
 
 /// Keeps what a container's Mini-Mork said of it.
@@ -272,8 +285,8 @@ pub(crate) fn said(state: &State, name: &str, said: &Said, ctx: Ctx<'_>) -> Deci
             );
             p.post(card.as_str(), Sender::Engine, Some("operator"), MessageKind::Engine, "", &text);
         }
-        // A request is its caller's command, and never comes here.
-        Said::Retired { .. } | Said::Asked { .. } => return d,
+        // A request is its caller's command, and a preview's news the engine's own: neither comes here.
+        Said::Retired { .. } | Said::Asked { .. } | Said::PreviewUp { .. } | Said::PreviewDown { .. } => return d,
     }
     if state.containers.get(name) != Some(&c) {
         put(&mut p, c);

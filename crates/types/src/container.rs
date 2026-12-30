@@ -18,7 +18,8 @@ pub struct Container {
     pub docker: String,
     /// The image as the project's section named it.
     pub image: String,
-    /// The project's `host_ports` when it was named: they open on its own loopback at each of its starts.
+    /// What opens on its own loopback at each of its starts: the project's `host_ports` when it was named, and its card's
+    /// preview port, which the builder's own container leaves free instead.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub host_ports: Vec<Ports>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

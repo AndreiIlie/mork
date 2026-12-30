@@ -196,8 +196,10 @@ impl Engine {
                 return self.door_request(conn, id, super::door::Asked { target, op, params, from, job });
             }
             Command::DoorHelp { target } => self.door_help(target.as_deref()),
-            Command::Preview { card, action } => self.preview_cmd(card, action, false, from),
-            Command::Demo { card } => self.preview_cmd(card, None, true, from),
+            Command::Preview { card, action } => {
+                return self.preview_request(conn, id, card, action, false, from);
+            }
+            Command::Demo { card } => return self.preview_request(conn, id, card, None, true, from),
             other => self.carried(conn, other, from, job.as_ref()),
         })
     }

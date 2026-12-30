@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Seek};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -84,6 +84,25 @@ impl PortEdit {
     }
 }
 
+/// A listener on the host's loopback that nothing of a seat reaches by its port, as long as the port's byte is held.
+// INVARIANT: the fields are dropped in this order, so the byte is let go only once the listener is closed.
+pub(super) struct Guarded {
+    pub listener: TcpListener,
+    _byte: File,
+}
+
+/// Opens `port` as one that no wall's or container's `host_ports` leads to. A port already in use is an error, and what
+/// serves it loses no connection.
+pub(super) fn listen(file: &Path, port: u16) -> io::Result<Guarded> {
+    let list = OpenOptions::new().read(true).write(true).open(file)?;
+    // Under an edit no connect is under way or begins, so none reaches the listener before the byte refuses it.
+    lock_for_edit(&list)?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+    let byte = File::open(file.with_file_name(TUNNELS))?;
+    mork_sys::hold_byte(&byte, port)?;
+    Ok(Guarded { listener, _byte: byte })
+}
+
 pub(super) fn connect(file: &Path, addr: SocketAddr) -> io::Result<Option<TcpStream>> {
     let start = clock::instant();
     while clock::elapsed(start) < LIMIT {
@@ -116,7 +135,7 @@ fn attempt(list: &File, addr: &SocketAddr, start: Instant) -> io::Result<Option<
 
 fn permit(file: &Path, port: u16) -> io::Result<Option<File>> {
     let (guard, ports) = locked_ports(file)?;
-    // A removed tunnel may still own its port. New tunnels can only open on a currently reserved port.
+    // A card's preview in a container owns its port, and a removed tunnel may still own one. New tunnels can only open on a currently reserved port.
     let free = !ports.contains(&port) && mork_sys::byte_is_free(&File::open(file.with_file_name(TUNNELS))?, port)?;
     Ok(free.then_some(guard))
 }

@@ -4,16 +4,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use mork_types::config::Ports;
-use mork_types::mini;
-use mork_types::relay::{Line, MAX_BODY, Reach, Said, Sent};
+use mork_types::mini::{self, Peer};
+use mork_types::relay::{Held, Line, MAX_BODY, Reach, Said, Sent};
 
-use super::{ports, write_line};
+use super::preview::{self, Previews};
+use super::{Folder, ports, write_line};
 use crate::clock;
 use crate::jobs::docker_attach::rootless;
 use crate::lock::Lock;
@@ -21,7 +21,7 @@ use crate::relay::is_request_id;
 
 // How many requests of one container are open at once.
 const MOST: usize = 64;
-// How many of its connections to the host's ports are.
+// How many of its connections to the host's ports are, or to its card's preview.
 const MOST_PORTS: usize = 256;
 // How long a caller has to send its line, and to take each answer.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -53,13 +53,14 @@ impl Calls {
 struct Reached {
     id: String,
     ports: BTreeSet<u16>,
+    preview: Option<Peer>,
 }
 
 // One of a limited number of places, given back when dropped.
-struct Place(Arc<AtomicUsize>);
+pub(super) struct Place(Arc<AtomicUsize>);
 
 impl Place {
-    fn take(count: &Arc<AtomicUsize>, most: usize) -> Option<Self> {
+    pub fn take(count: &Arc<AtomicUsize>, most: usize) -> Option<Self> {
         let place = Self(Arc::clone(count));
         (count.fetch_add(1, Ordering::SeqCst) < most).then_some(place)
     }
@@ -74,7 +75,8 @@ impl Drop for Place {
 pub(super) struct Callers {
     calls: Lock<Calls>,
     reached: Lock<Option<Reached>>,
-    reserved: PathBuf,
+    folder: Folder,
+    previews: Arc<Previews>,
     // Connections in all, the requests among them, and those to ports.
     all: Arc<AtomicUsize>,
     requests: Arc<AtomicUsize>,
@@ -82,12 +84,12 @@ pub(super) struct Callers {
 }
 
 impl Callers {
-    /// `reserved` is the file of the ports Mork protects.
-    pub fn new(reserved: PathBuf) -> Self {
+    pub fn new(folder: Folder, previews: Arc<Previews>) -> Self {
         Self {
             calls: Lock::default(),
             reached: Lock::default(),
-            reserved,
+            folder,
+            previews,
             all: Arc::default(),
             requests: Arc::default(),
             carried: Arc::default(),
@@ -103,7 +105,7 @@ impl Callers {
                     continue;
                 };
                 // One too many is closed unanswered: its caller tries again.
-                let Some(place) = Place::take(&callers.all, MOST + MOST_PORTS) else { continue };
+                let Some(place) = Place::take(&callers.all, MOST + MOST_PORTS + preview::MOST) else { continue };
                 let callers = Arc::clone(&callers);
                 std::thread::spawn(move || {
                     let _place = place;
@@ -113,9 +115,17 @@ impl Callers {
         });
     }
 
-    /// Connection `conn` takes the requests of container `id` from now on, which reaches `host_ports` alone.
-    pub fn serve(&self, conn: usize, id: String, host_ports: &[Ports], out: &Arc<Lock<UnixStream>>) {
-        *self.reached.lock() = Some(Reached { id, ports: Ports::each(host_ports) });
+    /// Connection `conn` takes the requests of container `id` from now on, which reaches `host_ports` and its card's
+    /// `preview` alone.
+    pub fn serve(
+        &self,
+        conn: usize,
+        id: String,
+        host_ports: &[Ports],
+        preview: Option<Peer>,
+        out: &Arc<Lock<UnixStream>>,
+    ) {
+        *self.reached.lock() = Some(Reached { id, ports: Ports::each(host_ports), preview });
         let mut calls = self.calls.lock();
         if calls.served.as_ref().is_some_and(|s| s.conn != conn) {
             calls.end();
@@ -150,6 +160,12 @@ impl Callers {
         if let Some(Ok(Reach { port })) = line.as_deref().map(serde_json::from_slice) {
             return if ours == Some(true) { self.reach(stream, port) } else { Ok(()) };
         }
+        if let Some(Ok(held)) = line.as_deref().map(serde_json::from_slice::<Held>) {
+            if ours == Some(true) {
+                self.previews.held(held, stream);
+            }
+            return Ok(());
+        }
         let Some(_place) = Place::take(&self.requests, MOST) else { return Ok(()) };
         let sent = match line.as_deref().map(serde_json::from_slice::<Sent>) {
             Some(Ok(sent)) if is_request_id(&sent.id) => sent,
@@ -181,11 +197,17 @@ impl Callers {
 
     // Closed without a word when the port isn't the project's now, is protected, or one connection too many.
     fn reach(&self, stream: UnixStream, port: u16) -> io::Result<()> {
-        if !self.reached.lock().as_ref().is_some_and(|r| r.ports.contains(&port)) {
-            return Ok(());
+        let (given, peer) = match self.reached.lock().as_ref() {
+            Some(r) => (r.ports.contains(&port), r.preview.clone().filter(|p| p.port == port)),
+            None => return Ok(()),
+        };
+        // The card's own preview, whatever the project lists: never that port of the host.
+        if let Some(peer) = peer {
+            let Some(_place) = Place::take(&self.carried, MOST_PORTS) else { return Ok(()) };
+            return ports::reach_preview(stream, &self.folder.peers_of(&peer.container));
         }
-        let Some(_place) = Place::take(&self.carried, MOST_PORTS) else { return Ok(()) };
-        ports::reach(stream, port, &self.reserved)
+        let Some(_place) = Place::take(&self.carried, MOST_PORTS).filter(|_| given) else { return Ok(()) };
+        ports::reach(stream, port, &self.folder.reserved())
     }
 
     // None while no engine has said which container is served.

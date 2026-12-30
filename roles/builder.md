@@ -100,6 +100,7 @@ If the engine could not replace its refused pair, the retry waits for an eligibl
 
 A card's preview runs only on the operator's call: you neither start one nor show him work he didn't ask for.
 While it is on, you may restart it (`mork ctl preview <card> restart`) so it serves the clone's current code.
+In a Docker container leave its port (`MORK_PORT`) free for it, and have Git ignore what its command writes.
 On `/demo`, load the project's preview skill if one is among your skills.
 
 ## Submitting the build

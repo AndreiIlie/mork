@@ -50,6 +50,15 @@ fn carry(client: TcpStream, port: u16) -> io::Result<()> {
     wall_proxy::relay(client, host)
 }
 
+/// The host's end of a connection to the card's preview: `socket` is its builder's, there only while the preview is, and
+/// brings the byte that accepts it.
+pub(super) fn reach_preview(client: UnixStream, socket: &Path) -> io::Result<()> {
+    let peer = UnixStream::connect(socket)?;
+    client.set_read_timeout(None)?;
+    client.set_write_timeout(None)?;
+    wall_proxy::relay(client, peer)
+}
+
 /// The host's end: connects to `port` unless Mork protects it at this moment, as `reserved` says.
 pub(super) fn reach(mut client: UnixStream, port: u16, reserved: &Path) -> io::Result<()> {
     let Some(peer) = wall_ports::connect(reserved, SocketAddr::from((Ipv4Addr::LOCALHOST, port)))? else {

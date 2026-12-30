@@ -79,6 +79,9 @@ impl Engine {
         if let Some(place) = &cwd {
             env.insert("MORK_CLONE".into(), place.clone());
         }
+        if let Some(port) = card.port {
+            env.insert("MORK_PORT".into(), port.to_string());
+        }
         job.spec.container = Some(InContainer { name: c.name.clone(), env, cwd });
         Ok((job, session))
     }

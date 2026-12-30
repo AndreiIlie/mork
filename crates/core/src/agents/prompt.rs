@@ -52,8 +52,8 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         place_words(state, &a.place),
         recipient_line(state, a)
     );
-    let boxed = crate::sandbox::of_seat(state, a).is_some() || crate::container::holds(state, a);
-    let preview = crate::lifecycle::preview::line(state, a, ctx.config).filter(|_| !boxed);
+    let sandboxed = crate::sandbox::of_seat(state, a).is_some();
+    let preview = crate::lifecycle::preview::line(state, a, ctx.config).filter(|_| !sandboxed);
     let mock = crate::lifecycle::mock::line(state, a);
     for line in [super::fresh::line(a), super::children::line(state, a), preview, mock].into_iter().flatten() {
         let _ = writeln!(out, "{line}");

@@ -1,8 +1,11 @@
 //! Starting a card (4.3): refused with nothing made, or recorded `starting` first; then the fetch, the clone and
 //! `install`, the board's status, and the mode's first turn.
 
+use std::collections::BTreeSet;
+
 use mork_types::action::ActionStatus;
 use mork_types::card::{BoardCard, Card, Mode, Stage};
+use mork_types::config::Ports;
 use mork_types::reply::Role;
 use mork_types::state::Agent;
 use mork_types::work::Purpose;
@@ -67,11 +70,22 @@ pub fn port_range(configured: &str) -> Option<std::ops::RangeInclusive<u16>> {
 }
 
 pub(crate) fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
-    let mut used: std::collections::BTreeSet<_> = live_card_ports(p.state).map(|(port, _)| port).collect();
+    port_beside(p, ctx, &Default::default())
+}
+
+// No other card's or project's `host_ports` may lead to the preview of a card in containers.
+fn contained_port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
+    let shared = ctx.config.projects.values().flat_map(|x| Ports::each(&x.host_ports)).collect();
+    port_beside(p, ctx, &shared)
+}
+
+fn port_beside(p: &Poster<'_>, ctx: Ctx<'_>, shared: &BTreeSet<u16>) -> Option<u16> {
+    let mut used: BTreeSet<_> = live_card_ports(p.state).map(|(port, _)| port).collect();
     used.extend(p.live_card_ports());
     used.extend(ctx.config.mork.web_port);
     used.extend(ctx.config.tunnels.values().map(|t| t.port));
-    port_range(&ctx.config.mork.port_range)?.find(|n| !used.contains(n) && !ctx.unavailable_ports.contains(n))
+    let taken = |n: &u16| used.contains(n) || shared.contains(n) || ctx.unavailable_ports.contains(n);
+    port_range(&ctx.config.mork.port_range)?.find(|n| !taken(n))
 }
 
 // Refusal must precede the fetch, clone and first turn of a new run.
@@ -106,8 +120,12 @@ fn start_in(
     }
     super::stops::stop_owed(p, id, ctx);
     c.acceptance = bc.acceptance.clone();
-    // Nothing in a container serves a preview, so its card takes none of the host's ports.
-    c.port = if owns { None } else { port(p, ctx) };
+    // A report's containers serve no preview, so its card takes none of the host's ports.
+    c.port = match (owns, mode) {
+        (false, _) => port(p, ctx),
+        (true, Mode::Full) => contained_port(p, ctx),
+        (true, _) => None,
+    };
     if let Some(prior) = prior.as_ref().filter(|x| x.mode != Mode::Review && mode != Mode::Review) {
         continued(&mut c, prior);
         crate::attachments::displaced(p, prior, &c.project);

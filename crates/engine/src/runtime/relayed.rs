@@ -135,6 +135,19 @@ impl Engine {
         self.commit_answering(d, now)
     }
 
+    /// Whose command is being decided, when it was relayed: for one that is committed only later.
+    pub(super) fn relay_by(&self) -> Option<Relayed> {
+        self.relay.by.clone()
+    }
+
+    /// As [`Engine::commit_answering`], for a command that `by` relayed some time ago.
+    pub(super) fn commit_relayed(&mut self, by: Option<Relayed>, d: Decision, now: i64) -> Decision {
+        let before = std::mem::replace(&mut self.relay.by, by);
+        let d = self.commit_answering(d, now);
+        self.relay.by = before;
+        d
+    }
+
     pub(super) fn commit_answering(&mut self, mut d: Decision, now: i64) -> Decision {
         let answer = d.answer.clone().unwrap_or_else(|| Ok(json!({})));
         // Refused and without effect: a repeat is judged anew.

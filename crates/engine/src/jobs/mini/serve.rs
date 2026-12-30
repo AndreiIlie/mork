@@ -11,6 +11,7 @@ use mork_types::mini::{Ask, PROTOCOL, Said};
 
 use super::callers::Callers;
 use super::keep::Keeper;
+use super::preview::Previews;
 use super::turn::Turn;
 use super::{Folder, ports, read_line, write_line};
 use crate::clock;
@@ -60,7 +61,8 @@ fn serve(folder: Folder) -> io::Result<()> {
     if !mork_sys::try_lock_exclusive(&lock)? {
         return Ok(()); // another Mini-Mork keeps this container
     }
-    let callers = Arc::new(Callers::new(folder.reserved()));
+    let previews = Arc::new(Previews::new(folder.reserved(), folder.peers()));
+    let callers = Arc::new(Callers::new(folder.clone(), Arc::clone(&previews)));
     let calls = bound(&folder.calls())?;
     // Every user of the container calls there, each another user of the host. The folder above is the owner's alone.
     mork_sys::chmod(&folder.calls(), 0o666)?;
@@ -73,18 +75,19 @@ fn serve(folder: Folder) -> io::Result<()> {
             clock::sleep(Duration::from_millis(100));
             continue;
         };
-        let (keeper, callers) = (Arc::clone(&keeper), Arc::clone(&callers));
+        let (keeper, callers, previews) = (Arc::clone(&keeper), Arc::clone(&callers), Arc::clone(&previews));
         std::thread::spawn(move || {
-            if let Err(e) = answer(stream, n, &keeper, &callers) {
+            if let Err(e) = answer(stream, n, &keeper, &callers, &previews) {
                 eprintln!("mini: a connection ended: {e}");
             }
             callers.left(n);
+            previews.left(n);
         });
     }
     Ok(())
 }
 
-fn bound(socket: &Path) -> io::Result<UnixListener> {
+pub(super) fn bound(socket: &Path) -> io::Result<UnixListener> {
     match std::fs::remove_file(socket) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
@@ -92,7 +95,13 @@ fn bound(socket: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(socket)
 }
 
-fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers) -> io::Result<()> {
+fn answer(
+    stream: UnixStream,
+    n: usize,
+    keeper: &Arc<Keeper>,
+    callers: &Callers,
+    previews: &Arc<Previews>,
+) -> io::Result<()> {
     let mut lines = BufReader::new(stream.try_clone()?);
     let out = Arc::new(Lock::new(stream));
     let say = |said: &Said| write_line(&mut out.lock(), said);
@@ -120,7 +129,9 @@ fn answer(stream: UnixStream, n: usize, keeper: &Arc<Keeper>, callers: &Callers)
                 let turn = Turn::new(keeper, *run);
                 std::thread::spawn(move || turn.follow());
             }
-            Ask::Serve { id, host_ports } => callers.serve(n, id, &host_ports, &out),
+            Ask::Serve { id, host_ports, preview } => callers.serve(n, id, &host_ports, preview, &out),
+            Ask::Preview(ask) => previews.start(n, *ask, keeper, &out),
+            Ask::PreviewStop { n } => previews.stop(n, &out),
             Ask::Answer { n, said } => callers.answered(n, said),
             Ask::Stop(c) => {
                 let said = keeper.stop(&c);

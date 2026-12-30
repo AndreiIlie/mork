@@ -244,8 +244,12 @@ impl Engine {
     pub(super) fn container_heard(&mut self, name: String, heard: Heard) {
         let heard = match heard {
             Heard::Findings { job, read } => return self.findings_read(job, read),
+            Heard::Said(said) if self.preview_heard(&said) => return,
             Heard::Said(said) => Ok(said),
-            Heard::Lost(why) => Err(why),
+            Heard::Lost(why) => {
+                self.preview_lost(&name);
+                Err(why)
+            }
         };
         let Some(link) = self.links.open.get_mut(&name) else { return };
         let said = match heard {
@@ -288,13 +292,14 @@ impl Engine {
         self.links.open.get(name).is_some_and(|link| link.ask(ask))
     }
 
-    // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take, and which ports
-    // of the host the project gives now.
+    // Its scripts speak between turns too, so its Mini-Mork is told at once whose requests to take, which ports of the
+    // host the project gives now, and where its card's preview is.
     fn serve_calls(&self, name: &str) {
         let (Some(c), Some(link)) = (self.state.containers.get(name), self.links.open.get(name)) else { return };
         let Some(id) = c.id.clone() else { return };
         let host_ports = self.ctx.config.projects.get(&c.project).map(|p| p.host_ports.clone()).unwrap_or_default();
-        link.ask(Ask::Serve { id, host_ports });
+        let preview = self.state.cards.get(&c.card).and_then(|card| self.preview_peer(card, c));
+        link.ask(Ask::Serve { id, host_ports, preview });
     }
 
     /// The configuration changed: every Mini-Mork reached now is told its project's ports. Another is once it greets.
@@ -304,9 +309,17 @@ impl Engine {
         }
     }
 
-    /// A container the operator gave up on: its Mini-Mork ends, and Docker and the folder keep theirs.
+    /// A container the operator gave up on: its Mini-Mork ends, and Docker and the folder keep theirs. A builder's new one
+    /// is where its card's other seats find the preview from now on.
     pub(super) fn containers_changed(&self, changes: &[Change]) {
         for c in changes {
+            if let Change::PutContainer(c) = c
+                && c.phase == Phase::Creating
+                && c.agent == mork_core::container::clones::builder(&c.card)
+            {
+                let others = self.state.containers.values().filter(|o| o.card == c.card && o.agent != c.agent);
+                others.for_each(|o| self.serve_calls(&o.name));
+            }
             let Change::RemoveContainer { name } = c else { continue };
             let left = Folder::of(&self.opts.home, name).ok().filter(|f| f.dir().exists());
             if let Some(folder) = left {

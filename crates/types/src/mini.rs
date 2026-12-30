@@ -13,7 +13,7 @@ use crate::relay;
 
 /// The protocol a Mini-Mork of this build speaks. It covers what both keep in a turn's job folder too: its files' names, a
 /// delivered message, `claim.json`, `exit.json` and `container-turn.json`; and the login file a turn is handed.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 
 /// The protocols this build's engine speaks.
 pub const PROTOCOLS: &[u32] = &[PROTOCOL];
@@ -31,6 +31,26 @@ pub struct Run {
     pub live: Option<Live>,
     /// The folder of the container it starts in, or the image's own.
     pub cwd: Option<String>,
+}
+
+/// A card's preview, as its builder's Mini-Mork runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preview {
+    /// The engine's own number for this start: what is said of it names it.
+    pub n: u64,
+    pub container: Recorded,
+    pub port: u16,
+    /// Run by `sh`.
+    pub command: String,
+    pub cwd: String,
+    pub env: BTreeMap<String, String>,
+}
+
+/// Where another seat of the card finds its preview: `port` on its own loopback leads to container `container`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    pub port: u16,
+    pub container: String,
 }
 
 /// What a container's removal keeps first: its builder's unfinished work, for the project's records.
@@ -65,6 +85,13 @@ pub enum Ask {
     Serve {
         id: String,
         host_ports: Vec<Ports>,
+        preview: Option<Peer>,
+    },
+    /// Start the card's preview, ending the one before it. It ends with this connection.
+    Preview(Box<Preview>),
+    /// End the card's preview.
+    PreviewStop {
+        n: u64,
     },
     /// What the caller of request `n` is told.
     Answer {
@@ -138,6 +165,15 @@ pub enum Said {
     },
     Retired {
         found: bool,
+    },
+    /// The preview's command was started.
+    PreviewUp {
+        n: u64,
+    },
+    /// The preview ended or never began, with why, or its stop is done: its port is closed.
+    PreviewDown {
+        n: u64,
+        words: String,
     },
     /// A process of the container sent a request: `n` is the Mini-Mork's own number for this try of it.
     Asked {

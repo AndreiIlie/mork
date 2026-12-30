@@ -179,9 +179,18 @@ where
     for<'a> &'a B: Read + Write,
 {
     // Borrow both streams instead of cloning them so each relayed connection holds two descriptors, not four.
+    relay_between(&a, &b)
+}
+
+/// As [`relay`], between streams that others may end too.
+pub(super) fn relay_between<A: Duplex, B: Duplex>(a: &A, b: &B) -> io::Result<()>
+where
+    for<'a> &'a A: Read + Write,
+    for<'a> &'a B: Read + Write,
+{
     thread::scope(|scope| {
-        let worker = thread::Builder::new().spawn_scoped(scope, || copy(&a, &b))?;
-        copy(&b, &a);
+        let worker = thread::Builder::new().spawn_scoped(scope, || copy(a, b))?;
+        copy(b, a);
         worker.join().map_err(|_| io::Error::other("relay stopped"))
     })
 }

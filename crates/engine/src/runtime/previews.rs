@@ -1,5 +1,7 @@
-// Preview workers (fac-196) run once the operator turned them on (fac-222) and end when he turns them off or the card is
+// Preview workers on the host (fac-196) run once the operator turned them on (fac-222) and end when he turns them off or the card is
 // no longer live. Kept in memory, so an app's start starts again each he turned on.
+
+mod container;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +13,7 @@ use mork_types::state::Sender;
 use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
 
+use self::container::Contained;
 use super::Engine;
 use crate::jobs::preview::{self as worker, Worker};
 use crate::{clock, random};
@@ -20,13 +23,15 @@ use crate::{clock, random};
 pub struct Previews {
     running: BTreeMap<CardId, Worker>,
     down: BTreeSet<CardId>,
+    contained: Contained,
 }
 
 impl Engine {
     /// Ends the workers of cards that serve none now, marks down those that exited, and starts
     /// the rest of those that should run.
     pub(super) fn previews_tick(&mut self) {
-        let wanted: BTreeMap<CardId, (String, u16)> = preview::wanted(&self.state, &self.ctx.config)
+        self.contained_previews_tick();
+        let wanted: BTreeMap<CardId, (String, u16)> = preview::wanted(&self.state, &self.ctx.config, false)
             .into_iter()
             .map(|(id, cmd, port)| (id, (cmd.to_owned(), port)))
             .collect();
@@ -58,6 +63,7 @@ impl Engine {
     /// Ends every worker: the app stops or execs another build, whose start starts them again.
     pub(super) fn previews_end(&mut self) {
         self.previews.running.clear();
+        self.contained_previews_end();
     }
 
     /// `preview <card> [action]`, or `demo <card>` (`demo`): the operator's call decided, the worker

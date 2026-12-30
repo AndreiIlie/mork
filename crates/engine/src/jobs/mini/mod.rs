@@ -24,6 +24,8 @@ mod keep;
 pub mod link;
 mod login;
 mod ports;
+mod preview;
+pub mod preview_hold;
 mod record;
 pub mod serve;
 mod skills;
@@ -143,6 +145,14 @@ impl Folder {
     /// Where the host keeps the job of saving what the container still holds, before its removal.
     pub fn keeping(&self) -> PathBuf {
         self.dir.join("host/keep")
+    }
+    // Where the Mini-Morks of the card's other seats reach the preview of this container.
+    fn peers(&self) -> PathBuf {
+        self.dir.join("host/peer.sock")
+    }
+    // That socket of container `name`, whose folder is beside this one.
+    fn peers_of(&self, name: &str) -> PathBuf {
+        self.dir.with_file_name(name).join("host/peer.sock")
     }
     fn calls(&self) -> PathBuf {
         self.agent().join(CALLS)
