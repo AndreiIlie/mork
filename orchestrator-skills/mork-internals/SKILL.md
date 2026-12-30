@@ -25,7 +25,7 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   A pool signs in, or in again once its sign-in expired, with `mork login claude <name>`, interactive: ask the operator to run it when Usage or main says a pool needs it.
   While it is open Mork doesn't renew that pool's login, so one left unfinished is ended with Ctrl-C.
   A seat's pool is the engine's choice or the operator's `pick --account`: never pick one, nor offer to.
-- **Seat CLIs:** `claude`, `codex` and `agy`.
+- **Seat CLIs:** `claude`, `codex`, `agy` and `vibe`.
   After a CLI upgrade, run a turn of a seat on it and check that it ends and `mork ctl usage` still reads its pool.
 - **Machine load:** every job runs in `mork_work.slice`, its CPU and IO weights and `memory_high` set in `[slice]`.
   Check a project's `test` command before blaming the machine.

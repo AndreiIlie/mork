@@ -1649,7 +1649,7 @@ A rating is a number from 1.0 to 5.9 with at most one decimal: its whole number 
 Whoever spawns a child rates it; the instance's guideline, a skill in the operator's configured skills folder, says how.
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
 The engine leaves out every pair the seat's wall doesn't keep: `agy` and `vibe` require a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
-A seat in a container runs `claude`, `codex` or `agy` whatever its `wall` is.
+A seat in a container runs `claude`, `codex`, `agy` or `vibe` whatever its `wall` is.
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 A researcher on an auto look-back is an exception when its triggering pool has a priced, scored and otherwise eligible pair closed only by the five-hour window.
 The engine creates the child and keeps its first task owed until a pair on that pool opens.
@@ -1894,7 +1894,7 @@ Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and
 On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
 The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
-A seat in a container runs `claude`, `codex` or `agy` whatever its `wall` is.
+A seat in a container runs `claude`, `codex`, `agy` or `vibe` whatever its `wall` is.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` is operator-only (orchestrators are refused it); it names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool, and is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.
