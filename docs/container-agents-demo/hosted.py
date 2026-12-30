@@ -746,9 +746,9 @@ def nothing_left(made):
           ran and all(j["spec"].get("container") for j in ran))
     check("for those cards the host ran nothing, neither a candidate's Git nor a command of the projects",
           nothing_on_the_host(), sorted(set(host_jobs())))
-    made = [j for what, j in work() if common.apart(what, j)]
-    check(f"the {len(made)} candidates' containers are gone",
-          made and within("them to go", lambda: not common.candidates_left()), common.candidates_left())
+    candidates = [j for what, j in work() if common.apart(what, j)]
+    check(f"the {len(candidates)} candidates' containers are gone",
+          candidates and within("them to go", lambda: not common.candidates_left()), common.candidates_left())
     branches = lambda project: {c["branch"] for c in entities("card") if (c["mode"], c["project"]) == ("full", project)}
     pushed = [commit for forge in made for branch in branches(forge.project) for commit in forge.pushed(branch)]
     unproven = [commit for commit in pushed if commit not in passed_rounds()]

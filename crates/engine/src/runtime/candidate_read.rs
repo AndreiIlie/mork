@@ -112,7 +112,9 @@ impl Worktree {
     // the tree is the commit's own.
     fn import_apart(&self, m: &Made, mir: &Path, purpose: &Purpose, bundle: &Path) -> Result<(), String> {
         let Purpose::Candidate { card, head, on, pushed, .. } = purpose else { return Err("not a candidate".into()) };
-        let (Some(commit), Some(tree)) = (&m.commit, &m.tree) else { return Ok(()) };
+        let (Some(commit), Some(tree)) = (&m.commit, &m.tree) else {
+            return Err("its candidate named no commit or tree".into());
+        };
         let given: Vec<&str> = [Some(head), Some(on), pushed.as_ref()].into_iter().flatten().map(Sha::as_str).collect();
         if bundle.is_file() {
             let name = format!("refs/heads/{}", self.card.branch.as_deref().unwrap_or(card.as_str()));
