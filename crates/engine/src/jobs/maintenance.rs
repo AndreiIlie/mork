@@ -25,6 +25,7 @@ pub enum Op<'a> {
     RenewClaude(&'a str),
     RenewCodex,
     RenewAgy,
+    RenewVibe,
     ReadCodex,
     ReadAgy,
     ReadVibe,
@@ -97,7 +98,7 @@ impl Op<'_> {
             Self::RenewClaude(_) => Cli::Claude,
             Self::RenewCodex | Self::ReadCodex => Cli::Codex,
             Self::RenewAgy | Self::ReadAgy => Cli::Agy,
-            Self::ReadVibe => Cli::Vibe,
+            Self::RenewVibe | Self::ReadVibe => Cli::Vibe,
             Self::SignIn(account) => account.cli(),
         }
     }
@@ -108,7 +109,7 @@ impl Op<'_> {
             Self::RenewCodex | Self::ReadCodex => cli::codex::app_server(),
             // Its usage read is the one command that renews an ended login and asks no model.
             Self::RenewAgy | Self::ReadAgy => ["agy", "usage", "--json"].map(str::to_owned).to_vec(),
-            Self::ReadVibe => cli::vibe::argv(),
+            Self::RenewVibe | Self::ReadVibe => cli::vibe::argv(),
             Self::SignIn(account) => account.argv().iter().map(|a| (*a).to_owned()).collect(),
         }
     }

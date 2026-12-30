@@ -24,6 +24,7 @@ use crate::jobs::mini::Folder;
 use crate::jobs::renewal;
 use crate::login_files::{self, Stamp};
 use crate::paths::Home;
+use crate::vibe_login;
 
 // Claude renews a login only once less than this is left of its access, and a running Codex reads its file again only
 // then. No turn starts on less.
@@ -101,15 +102,15 @@ fn ends_within(ends_ms: Option<i64>, ms: i64) -> bool {
 
 fn lead(pool: &Pool) -> i64 {
     match pool {
-        Pool::Claude(_) => DUE_MS,
+        Pool::Claude(_) | Pool::Vibe => DUE_MS,
         Pool::Codex => CODEX_LEAD_MS,
         Pool::Agy => agy_renewal::LEAD_MS,
     }
 }
 
-// Whether the pool's login ends within `ms`. agy starts on a login that doesn't say when, and Mork must know.
+// Whether the pool's login ends within `ms`. Mork must know when agy's and Vibe's do.
 fn short(pool: &Pool, login: &Login, ms: i64) -> bool {
-    ends_within(login.ends_ms, ms) || *pool == Pool::Agy && login.ends_ms.is_none()
+    ends_within(login.ends_ms, ms) || matches!(pool, Pool::Agy | Pool::Vibe) && login.ends_ms.is_none()
 }
 
 fn cut(pool: &Pool) -> Duration {
@@ -117,6 +118,7 @@ fn cut(pool: &Pool) -> Duration {
         Pool::Claude(_) => renewal::CLAUDE_CUT,
         Pool::Codex => renewal::CODEX_CUT,
         Pool::Agy => renewal::AGY_CUT,
+        Pool::Vibe => renewal::VIBE_CUT,
     }
 }
 
@@ -210,6 +212,9 @@ impl Engine {
         let dir = Folder::of(&self.opts.home, &t.container).map_err(words)?.login();
         // After a restart the copy itself says which account its turn began on.
         let kept = Handed::read(&dir, t.pool.cli()).filter(|h| h.mork.job == t.job.as_str());
+        if kept.is_none() && t.pool == Pool::Vibe {
+            self.billed(login.as_ref().map(|l| l.account.as_str()))?;
+        }
         let same = match (&kept, &login) {
             (None, None) => return Err(format!("{} has no usable sign-in on this host", t.pool)),
             (Some(k), Some(l)) => l.still(&t.pool, &k.mork),
@@ -248,7 +253,7 @@ impl Engine {
             return false;
         };
         let refused = self.known_refused(&pool);
-        if !refused && !due(login.ends_ms) {
+        if !refused && !short(&pool, &login, DUE_MS) {
             // What Mork knew of a refusal went with its last run, and its first read tells it again.
             return pool != Pool::Codex || !self.limits_read.codex_first_due();
         }
@@ -400,6 +405,11 @@ impl Engine {
             Pool::Agy => {
                 let Some(held) = agy_login::Trusted::try_begin(&home).transpose() else { return };
                 let run = run(Op::RenewAgy);
+                Box::new(move || held.and_then(|login| login.renew(&home, &run)))
+            }
+            Pool::Vibe => {
+                let Some(held) = vibe_login::Trusted::try_begin(&home).transpose() else { return };
+                let run = run(Op::RenewVibe);
                 Box::new(move || held.and_then(|login| login.renew(&home, &run)))
             }
         };

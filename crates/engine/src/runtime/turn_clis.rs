@@ -14,6 +14,13 @@ impl Engine {
             .ok_or_else(|| "vibe pool has no verified account identity".to_owned())
     }
 
+    /// Refuses a login of another `account` than the one whose Pro and PAYG Mork checked: no Vibe turn begins on it.
+    pub(in crate::runtime) fn billed(&self, account: Option<&str>) -> Result<(), String> {
+        let verified = self.verified_vibe_identity()?.key();
+        let same = account.is_none_or(|a| a == verified);
+        same.then_some(()).ok_or_else(|| "Vibe's login changed since its subscription was checked".into())
+    }
+
     pub(super) fn vibe_turn(
         &self,
         plan: &TurnPlan,

@@ -5,8 +5,9 @@ use std::io;
 use std::path::Path;
 
 use mork_types::usage::VibeIdentity;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
+use crate::jobs::{maintenance::Run, renewal};
 use crate::{login_files, paths::Home, seat_homes};
 
 const LOCK: &str = "vibe/token.lock";
@@ -24,6 +25,9 @@ const SPEC: login_files::PrivateLogin = login_files::PrivateLogin {
 };
 const ENTRY_KEY: &str = "cli-oidc:v1:tokens";
 const AUTH_MECHANISM_BYTES: &[u8] = b"{\"version\":1,\"mechanism\":\"oidc\",\"source\":\"explicit\"}\n";
+
+// What a container's login has in place of the access token, which Vibe wants filled in and never sends.
+const NO_ACCESS: &str = "kept-by-mork-on-the-host";
 
 /// Vibe's state folder inside a home, which holds its OIDC token store.
 pub const STATE: &str = ".vibe";
@@ -134,6 +138,56 @@ pub fn parse_bundle(bytes: &[u8]) -> Option<OidcBundle> {
     })
 }
 
+// The store, and the entry that holds the sign-in.
+fn entry(bytes: &[u8]) -> Option<(Map<String, Value>, Map<String, Value>)> {
+    let store: Map<String, Value> = serde_json::from_slice(bytes).ok()?;
+    let entry = serde_json::from_str(store.get("entries")?.get(ENTRY_KEY)?.as_str()?).ok()?;
+    Some((store, entry))
+}
+
+fn store_of(entry: &Map<String, Value>) -> Map<String, Value> {
+    let entries = json!({ENTRY_KEY: Value::from(entry.clone()).to_string()});
+    Map::from_iter([("version".to_owned(), 1.into()), ("entries".to_owned(), entries)])
+}
+
+/// What a container's turn gets of the shared login: a store whose one usable credential is the ID token, the account it
+/// is of, and when it ends, in epoch milliseconds.
+pub struct Reduced {
+    pub store: Map<String, Value>,
+    pub identity: VibeIdentity,
+    pub ends_ms: Option<i64>,
+}
+
+/// Reduces a usable login that names its organization and workspace.
+pub fn reduced(bytes: &[u8]) -> Option<Reduced> {
+    let bundle = parse_bundle(bytes)?;
+    let tenant = bundle.tenant?;
+    let identity = VibeIdentity {
+        account_id: bundle.subject.clone(),
+        organization_id: tenant.organization_id.clone(),
+        workspace_id: tenant.workspace_id.clone(),
+    };
+    let (_, whole) = entry(bytes).filter(|_| identity.is_valid())?;
+    let ends = whole.get("id_token_expires_at").and_then(Value::as_f64).filter(|at| at.is_finite());
+    let kept = json!({
+        "version": 1,
+        "issuer": bundle.issuer,
+        "client_id": bundle.client_id,
+        "audience": bundle.audience,
+        "subject": bundle.subject,
+        "access_token": NO_ACCESS,
+        "refresh_token": null,
+        "id_token": bundle.id_token,
+        "expires_at": ends,
+        "id_token_expires_at": ends,
+        "nonce": null,
+        "session_id": whole.get("session_id"),
+        "tenant": {"selection": "", "organization_id": tenant.organization_id, "workspace_id": tenant.workspace_id},
+    });
+    let ends_ms = ends.and_then(|at| format!("{:.0}", at * 1000.0).parse().ok());
+    Some(Reduced { store: store_of(kept.as_object()?), identity, ends_ms })
+}
+
 /// Whether `bytes` is a usable Vibe file-mode OIDC token store with access, refresh, and ID tokens.
 pub fn usable(bytes: &[u8]) -> bool {
     parse_bundle(bytes).is_some()
@@ -159,7 +213,7 @@ pub fn secret_tokens(bytes: &[u8]) -> Vec<String> {
     for raw in entries.values().filter_map(Value::as_str) {
         let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) else { continue };
         for key in ["access_token", "refresh_token", "id_token"] {
-            if let Some(val) = obj.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            if let Some(val) = obj.get(key).and_then(Value::as_str).filter(|s| !s.is_empty() && *s != NO_ACCESS) {
                 out.push(val.to_owned());
             }
         }
@@ -236,6 +290,28 @@ impl Trusted {
     /// The shared login as the run found it.
     pub fn stamp(&self) -> Option<login_files::Stamp> {
         self.0.stamp()
+    }
+
+    /// Has `run` renew the login on the copy, marked as ended, and publishes what it left once its tokens changed.
+    pub fn renew(self, home: &Home, run: &Run) -> io::Result<()> {
+        let seed = self.0.seed().and_then(|b| Some((parse_bundle(b)?, entry(b)?.1, secret_tokens(b))));
+        let (had, mut aged, tokens) = seed.ok_or_else(|| io::Error::other("it isn't a usable Vibe login"))?;
+        aged.insert("expires_at".into(), json!(0.0));
+        let copy = login_files::Destination::new(&home.login_home(), Path::new(TOKEN))?;
+        copy.replace(&serde_json::to_vec(&store_of(&aged))?)?;
+        let ended = renewal::vibe(run);
+        let left = self.0.read_copy()?.filter(|c| secret_tokens(c) != tokens);
+        // However it ended: the refresh token it had may be spent.
+        let Some(now) = left.as_deref().and_then(parse_bundle) else {
+            return ended.and(Err(io::Error::other("Vibe left no new access")));
+        };
+        if (&now.subject, &now.tenant) != (&had.subject, &had.tenant) {
+            return Err(io::Error::other("Vibe left the login of another account, organization or workspace"));
+        }
+        match self.0.settle(true)?.holds {
+            true => Ok(()),
+            false => Err(io::Error::other("the login changed meanwhile")),
+        }
     }
 
     /// As [`login_files::Trusted::settle`].

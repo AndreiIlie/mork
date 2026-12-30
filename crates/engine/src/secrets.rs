@@ -212,6 +212,7 @@ impl Secrets {
                     self.add(kind, &v);
                 }
             }
+            self.add_vibe(login_files::regular(&dir, &Path::new("agent/login").join(login_files::VIBE_HANDED)));
         }
     }
 

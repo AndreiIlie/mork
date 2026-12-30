@@ -11,7 +11,7 @@ use mork_types::state::{LoginAccount, SameAccount};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::{agy_login, claude_accounts, encoding, files, login_files};
+use crate::{agy_login, claude_accounts, encoding, files, login_files, vibe_login};
 
 // Everything else stays on the host: the refresh token, and other sign-ins the same file may hold.
 const CLAUDE_FIELDS: [&str; 5] = ["accessToken", "expiresAt", "scopes", "subscriptionType", "rateLimitTier"];
@@ -25,6 +25,7 @@ pub enum Pool {
     Claude(String),
     Codex,
     Agy,
+    Vibe,
 }
 
 /// A pool's login on the host, without what no container gets.
@@ -51,7 +52,7 @@ pub struct Turn {
     pub job: String,
     pub pool: String,
     /// The organization and account, as [`claude_accounts::identity`] gives them; Codex's account and user; the line of
-    /// agy's login.
+    /// agy's login; the key of Vibe's account, organization and workspace.
     pub account: String,
     /// The digest of the email that agy's login names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -64,18 +65,19 @@ impl fmt::Display for Pool {
             Self::Claude(name) => write!(f, "Claude pool `{name}`"),
             Self::Codex => f.write_str("Codex"),
             Self::Agy => f.write_str("agy"),
+            Self::Vibe => f.write_str("Vibe"),
         }
     }
 }
 
 impl Pool {
-    /// The pool that a CLI's turn runs on; none for a CLI that no container runs, or for Claude without an account.
+    /// The pool that a CLI's turn runs on; none for Claude without an account.
     pub fn of(cli: Cli, account: Option<&str>) -> Option<Self> {
         match cli {
             Cli::Claude => Some(Self::Claude(account?.to_owned())),
             Cli::Codex => Some(Self::Codex),
             Cli::Agy => Some(Self::Agy),
-            Cli::Vibe => None,
+            Cli::Vibe => Some(Self::Vibe),
         }
     }
 
@@ -84,6 +86,7 @@ impl Pool {
             Self::Claude(_) => Cli::Claude,
             Self::Codex => Cli::Codex,
             Self::Agy => Cli::Agy,
+            Self::Vibe => Cli::Vibe,
         }
     }
 
@@ -91,7 +94,7 @@ impl Pool {
     pub fn account(&self) -> Option<&str> {
         match self {
             Self::Claude(name) => Some(name),
-            Self::Codex | Self::Agy => None,
+            Self::Codex | Self::Agy | Self::Vibe => None,
         }
     }
 
@@ -101,6 +104,7 @@ impl Pool {
             Self::Claude(name) => format!("mork login claude {name}"),
             Self::Codex => "mork login codex".into(),
             Self::Agy => "mork login agy".into(),
+            Self::Vibe => "mork login vibe".into(),
         }
     }
 
@@ -112,6 +116,7 @@ impl Pool {
                 .into(),
             Self::Codex => vec![login_files::CODEX.into()],
             Self::Agy => vec![login_files::AGY.into()],
+            Self::Vibe => vec![login_files::VIBE.into()],
         }
     }
 }
@@ -123,6 +128,7 @@ impl Login {
             Pool::Claude(name) => Self::of_claude(logins, name),
             Pool::Codex => Self::codex(&login_files::read(logins, Path::new(login_files::CODEX)).ok()?),
             Pool::Agy => Self::of_agy(logins),
+            Pool::Vibe => Self::of_vibe(logins),
         }
     }
 
@@ -175,6 +181,11 @@ impl Login {
         Some(Self { access, account: line, email, ends_ms })
     }
 
+    fn of_vibe(logins: &Path) -> Option<Self> {
+        let login = vibe_login::reduced(&vibe_login::shared(logins).ok()??)?;
+        Some(Self { access: login.store, account: login.identity.key(), email: None, ends_ms: login.ends_ms })
+    }
+
     pub fn agy_account(&self) -> LoginAccount {
         LoginAccount { line: self.account.clone(), email: self.email.clone() }
     }
@@ -204,7 +215,7 @@ impl Login {
         // The image's user is another user of the host. The folder above is the owner's alone.
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?;
         // The seat's turn before this one may have run on another CLI.
-        for other in [Cli::Claude, Cli::Codex, Cli::Agy].into_iter().filter(|cli| *cli != pool.cli()) {
+        for other in [Cli::Claude, Cli::Codex, Cli::Agy, Cli::Vibe].into_iter().filter(|cli| *cli != pool.cli()) {
             gone(std::fs::remove_file(handed(dir, other)))?;
         }
         let bytes = serde_json::to_vec(&Handed { access: self.access.clone(), mork: turn.clone() })?;
@@ -216,6 +227,11 @@ impl Handed {
     /// The CLI's login in `dir`.
     pub fn read(dir: &Path, cli: Cli) -> Option<Self> {
         files::read_json(&handed(dir, cli)).ok().flatten()
+    }
+
+    /// The store that Vibe reads, without what Mork adds for itself.
+    pub fn vibe_store(&self) -> io::Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&self.access)?)
     }
 
     /// When agy's access in it ends, in epoch milliseconds.
@@ -234,7 +250,8 @@ pub fn handed_name(cli: Cli) -> &'static str {
     match cli {
         Cli::Codex => login_files::CODEX_HANDED,
         Cli::Agy => login_files::AGY_HANDED,
-        Cli::Claude | Cli::Vibe => login_files::CLAUDE_CREDENTIALS,
+        Cli::Vibe => login_files::VIBE_HANDED,
+        Cli::Claude => login_files::CLAUDE_CREDENTIALS,
     }
 }
 

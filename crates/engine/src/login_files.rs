@@ -22,6 +22,8 @@ pub const AGY: &str = "agy/antigravity-oauth-token";
 /// agy's login in the folder that a container's turn is handed.
 pub const AGY_HANDED: &str = "antigravity-oauth-token";
 pub const VIBE: &str = "vibe/oidc_tokens.json";
+/// Vibe's login in the folder that a container's turn is handed.
+pub const VIBE_HANDED: &str = "oidc_tokens.json";
 
 /// A token copy's inode, size and modification time.
 pub type Stamp = (u64, u64, i64, i64);

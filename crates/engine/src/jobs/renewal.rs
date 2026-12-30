@@ -10,15 +10,16 @@ use serde_json::Value;
 
 use super::launch::recv_line;
 use super::maintenance::{Cancel, Run, Started};
-use crate::clock;
+use crate::{cli, clock, random};
 
 /// Whether the login file has the result.
 pub type Kept<'a> = &'a (dyn Fn() -> bool + Sync);
 
-/// The longest a renewal by Claude, by Codex and by agy takes.
+/// The longest a renewal by Claude, by Codex, by agy and by Vibe takes.
 pub const CLAUDE_CUT: Duration = Duration::from_secs(45);
 pub const CODEX_CUT: Duration = Duration::from_secs(60);
 pub const AGY_CUT: Duration = Duration::from_secs(45);
+pub const VIBE_CUT: Duration = Duration::from_secs(45);
 
 // Claude gives up a renewal under way seconds after its input closes. Its own wait for the provider is about 30 s.
 const CLAUDE_WAITS: Duration = Duration::from_secs(40);
@@ -60,6 +61,15 @@ pub fn codex(run: &Run, greeting: &[&str], kept: Kept<'_>) -> io::Result<()> {
 /// Has agy renew the login in its home, whose access has ended, by asking for its usage.
 pub fn agy(run: &Run) -> io::Result<()> {
     run.read(&[], AGY_CUT, &Cancel::default()).map(drop)
+}
+
+/// Has Vibe renew the login in its home, marked as ended, by asking for its account.
+pub fn vibe(run: &Run) -> io::Result<()> {
+    let session = random::uuid()?;
+    run.exchange(&Cancel::default(), |stdin, rx, _| {
+        let mut stdin = stdin.ok_or_else(|| io::Error::other("missing vibe-app-server stdin"))?;
+        cli::vibe::account_exchange(&mut stdin, rx, &session, run.cwd(), VIBE_CUT).map(drop)
+    })
 }
 
 fn say(stdin: &mut Option<ChildStdin>, line: &str) {
