@@ -130,8 +130,8 @@ def cut(seat, count):
 
 
 def expiries(seat):
-    return [d for (d,) in rows("select data from events where kind = 'turn.expired' order by rowid")
-            if (d := json.loads(d))["agent"] == seat]
+    return [e for (d,) in rows("select data from events where kind = 'turn.expired' order by rowid")
+            if (e := json.loads(d))["agent"] == seat]
 
 
 def as_recorded(seat, since, what):
