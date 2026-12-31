@@ -413,7 +413,8 @@ pub(super) fn close_asks(p: &mut Poster<'_>, id: &str) {
 
 /// `action.retry`, `action.drop`, `action.done` (2.5.3).
 pub fn settle_held(state: &State, id: &str, how: &str, note: Option<&str>, ctx: Ctx<'_>) -> Decision {
-    let Some(mut a) = state.actions.get(id).cloned() else { return Decision::refused(format!("no action `{id}`")) };
+    let Some(held) = state.actions.get(id) else { return Decision::refused(format!("no action `{id}`")) };
+    let mut a = held.clone();
     if a.status != ActionStatus::Held {
         return Decision::refused(format!("{id} isn't held: it is {:?}", a.status).to_lowercase());
     }
@@ -443,12 +444,19 @@ pub fn settle_held(state: &State, id: &str, how: &str, note: Option<&str>, ctx: 
             }
             a.status = ActionStatus::Dropped;
             a.words = Some(DROPPED_BY_OPERATOR.to_owned());
+            p.journal("action.dropped", a.what.card().map(CardId::as_str), json!({"id": a.id, "words": a.words}));
             let left = json!({"left_in_docker": true});
             crate::sandbox::removed(&mut p, &a.what, &left);
             if let ActionWhat::RemoveContainer { card, name, .. } = &a.what {
                 crate::container::removed(&mut p, card, name, &left);
             }
             p.put_action(a);
+            if let ActionWhat::Comment { card, .. } | ActionWhat::ReplyComment { card, .. } = &held.what
+                && let Some(review) = p.card_ref(card).and_then(|c| c.review.as_ref())
+                && review.comments.contains(&held.id)
+            {
+                crate::reviews::results::done_once_posted(&mut p, card, ctx);
+            }
         }
         _ => done(&mut p, a, json!({"by_hand": note.unwrap_or("")}), ctx),
     }

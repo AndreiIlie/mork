@@ -136,11 +136,15 @@ fn landing_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Op
 }
 
 fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option<ErrorBody> {
+    if matches!(cmd, Command::Post { .. }) && !matches!(from, Sender::Operator | Sender::Orchestrator(_)) {
+        return Some(ErrorBody::new(ErrorCode::Buzz, "Only the operator or an orchestrator may use `post`."));
+    }
     orchestrator_buzz(from, cmd)
         .or_else(|| triage_buzz(state, from, cmd))
         .or_else(|| memory_buzz(state, from, cmd, ctx))
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
+        .or_else(|| answer_ack_buzz(state, from, cmd, ctx))
         .or_else(|| spawn_buzz(from, cmd))
         .or_else(|| preview_buzz(from, cmd))
         .or_else(|| run_buzz(from, cmd))
@@ -257,6 +261,19 @@ fn alarm_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> 
         format!(
             "Closing the alarm {ask} is the operator's, or an orchestrator's: no agent clears a card's alarm, its own seat's neither."
         ),
+    ))
+}
+
+fn answer_ack_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option<ErrorBody> {
+    let Command::Ack { ask } = cmd else { return None };
+    let a = state.asks.get(ask.as_str()).filter(|a| a.open && a.kind == mork_types::ask::AskKind::Answer)?;
+    let card = |id: &CardId| state.cards.get(id).cloned();
+    if crate::messages::asks::owns_ask(state, card, ctx.config.mork.project.as_ref(), a, Some(from)) {
+        return None;
+    }
+    Some(ErrorBody::new(
+        ErrorCode::Buzz,
+        format!("Only the operator or the orchestrator that owns {ask} may close it with `ack`."),
     ))
 }
 
