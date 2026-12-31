@@ -64,7 +64,8 @@ pub(crate) fn names_a_card(word: &str) -> bool {
 // The forms Mork creates, in any case: a board card's, a PR review's, a look-back's and a branch review's.
 fn is_id(word: &str) -> bool {
     let word = word.to_ascii_lowercase();
-    let numbered = |body: &str| body.rsplit_once('-').is_some_and(|(project, n)| valid_project_name(project) && digits(n));
+    let numbered =
+        |body: &str| body.rsplit_once('-').is_some_and(|(project, n)| valid_project_name(project) && digits(n));
     valid_board_id(&word)
         || word.strip_prefix("pr-").is_some_and(numbered)
         || word.strip_prefix("lookback-").is_some_and(numbered)
