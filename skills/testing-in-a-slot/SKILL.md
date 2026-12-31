@@ -16,7 +16,8 @@ Mork runs any configured checks and suite itself after the last `built`: in the 
   A `--run` command, `--full` or not, has 10 minutes from its launch, the queue not counted and a reload of Mork not starting it again: past that it is stopped with everything it started and `mork test` exits 124, saying it timed out.
   A timeout is no pass: read the output for a test that failed but left something running, or narrow the command, before running it again.
 - **One file's tests:** `mork test --file <path>…`, where the project has a one-file command.
-- **JavaScript tests:** set `TMPDIR` to a private folder under `/tmp` (`export TMPDIR=$(mktemp -d /tmp/proof.XXXXXXXX)`) and keep test copies and worktrees there. Jest skips `.git/` and Vite refuses to serve files from it.
+- **JavaScript tests:** set `TMPDIR` to a private folder under `/tmp` (`export TMPDIR=$(mktemp -d /tmp/proof.XXXXXXXX)`) and keep test copies and worktrees there.
+  Jest skips `.git/` and Vite refuses to serve files from it.
   Run a JavaScript proof saved under `.git/` from the clone's root with plain `node`, using `node:test` or `assert`: `mork test --run node .git/mork/review-proofs/round-<n>/<proof>.js`.
   A test run counts as proof only if its output shows the named tests ran.
 - **A Rust proof kept under `.git/`** runs from the clone's root with `TMPDIR` set to the absolute path of a scratch folder of your own in the clone: `TMPDIR=<your scratch folder> mork test --run sh .git/mork/review-proofs/round-<n>/<proof>.sh`.

@@ -49,7 +49,8 @@ description: "Use when you are a review card's blind reviewer with one topic of 
      A second implementation of a rule already in the code, even in another language or layer, is a finding unless the existing implementation cannot be reused.
      A necessary copy must be named in the change and live only as long as its need; for a migration, create and drop it inside that migration.
      Prove an unrequested mechanism or abstraction with a plainer form of the same behaviour, and a broken boundary with the rule or module layout it breaks.
-     A personal readability preference is never a finding. Give it in `hand.message` or file it as a smell note.
+     A personal readability preference is never a finding.
+     Give it in `hand.message` or file it as a smell note.
    - **Performance:** follow step 5.
    - **Money, permissions or data integrity:** where money, permissions, SQL, schema, stored data or security change, judge whether the change keeps them as agreed.
    - **Correctness on a colleague's change** covers whether it does what it means to and breaks nothing.
@@ -87,7 +88,8 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    A test that still passes is a finding.
    A saved proof that disables a fix does so in a scratch copy of its own (a worktree under your scratch folder), never by editing tracked files in place.
    It passes only on the named test's own failure, never on any nonzero exit: a runner that found no test or failed to start proves nothing.
-   For JavaScript tests, make a private scratch folder under `/tmp` (`mktemp -d /tmp/proof.XXXXXXXX`), set `TMPDIR` to it and keep test copies and worktrees there. Jest skips `.git/` and Vite refuses to serve files from it.
+   For JavaScript tests, make a private scratch folder under `/tmp` (`mktemp -d /tmp/proof.XXXXXXXX`), set `TMPDIR` to it and keep test copies and worktrees there.
+   Jest skips `.git/` and Vite refuses to serve files from it.
    For other tests, keep your scratch files and worktrees under `.git/mork/scratch-<seat>/` in the review clone, using your short seat name (for example, `.git/mork/scratch-reviewer-2/`).
    Clean up only your own scratch folder.
    Never remove another seat's scratch folder or its parent.
