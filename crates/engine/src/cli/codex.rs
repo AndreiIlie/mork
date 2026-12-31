@@ -100,7 +100,7 @@ pub(super) fn tool_item(st: &mut StreamState, it: &Value, completed: bool) {
     let raw = it.get("command").and_then(Value::as_str).filter(|c| !c.trim().is_empty());
     let (words, command) = match raw {
         Some(c) => super::command::display(c, None, &st.masks),
-        None => (step_words(it, &st.folder, &st.home), None),
+        None => (step_words(it, &st.folder, &st.home, &st.masks), None),
     };
     let words: String = words.chars().take(100).collect();
     // An item seen only complete starts and ends at once (fac-206).
@@ -143,7 +143,7 @@ pub(super) fn commentary(st: &mut StreamState, line: &str) {
 }
 
 // A tool item can arrive without a command. Its event fields then supply the step label.
-fn step_words(it: &Value, folder: &str, home: &str) -> String {
+fn step_words(it: &Value, folder: &str, home: &str, masks: &crate::secrets::Secrets) -> String {
     let field = |k: &str| it.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let kind = field("type").unwrap_or("");
     let words = match kind {
@@ -151,7 +151,7 @@ fn step_words(it: &Value, folder: &str, home: &str) -> String {
             let changes = it.get("changes").and_then(Value::as_array).into_iter().flatten();
             let paths: Vec<String> = changes
                 .filter_map(|x| x.get("path").and_then(Value::as_str))
-                .map(|p| super::claude::path_words(p, folder, home))
+                .map(|p| super::claude::path_words(&masks.mask(p), folder, home))
                 .collect();
             (!paths.is_empty()).then(|| format!("Changed {}", paths.join(", ")))
         }
@@ -161,7 +161,7 @@ fn step_words(it: &Value, folder: &str, home: &str) -> String {
         }
         _ => field("tool").map(str::to_owned),
     };
-    words.unwrap_or_else(|| kind.to_owned())
+    masks.mask(&words.unwrap_or_else(|| kind.to_owned()))
 }
 
 /// The words of an error event, or of its `error`.

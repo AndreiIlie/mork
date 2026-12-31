@@ -83,6 +83,8 @@ struct Kept {
     over: bool,
     // The findings that it brings out once it ended, and how much of them the link has sent.
     pack: Option<(File, u64)>,
+    // The last check of the container failed: nothing goes on there before another passes, though it may run.
+    unchecked: bool,
 }
 
 impl Turn {
@@ -157,7 +159,9 @@ impl Turn {
             }
         };
         let verify = self.run.live.is_none() && mork_core::container::verify::is_key(&self.run.container.agent);
-        Ok(Kept { out, err, at, saved: None, heard: clock::instant(), fed, feed, verify, over: false, pack: None })
+        let heard = clock::instant();
+        let (saved, over, pack, unchecked) = (None, false, None, false);
+        Ok(Kept { out, err, at, saved, heard, fed, feed, verify, over, pack, unchecked })
     }
 
     // What the input that was handed on already says: each CLI's lines name the message they bring in their own way.
@@ -254,35 +258,47 @@ impl Turn {
             return Ok(Ok(End::Unstarted));
         }
         let docker = match self.keeper.standing(&self.run.container) {
-            Standing::Runs(d) => d,
+            Standing::Runs(d) if !kept.unchecked => d,
             Standing::Unknown(why) => return Ok(Err(why)),
             Standing::Gone(words) => return Ok(Ok(self.lost(words, true))),
-            Standing::Stopped(d) => match self.keeper.ready(&self.run.container) {
-                said @ Said::Ready { .. } => {
-                    self.keeper.say(&said);
-                    self.keeper.watch(&self.run.container.docker, self.run.container.id.clone().unwrap_or_default());
-                    d
+            Standing::Runs(d) | Standing::Stopped(d) => {
+                let tried = self.readied();
+                kept.unchecked = tried.is_err();
+                match tried {
+                    Ok(()) => d,
+                    Err(end) => return Ok(end),
                 }
-                Said::Failed { words, gone: true } => return Ok(Ok(self.lost(words, true))),
-                Said::Failed { words, gone: false } => {
-                    // Its CLI ended with the container, unless it is only Docker that is away again.
-                    return Ok(match self.keeper.standing(&self.run.container) {
-                        Standing::Unknown(_) => Err(words),
-                        Standing::Gone(why) => Ok(self.lost(why, true)),
-                        _ => {
-                            let what = format!("Docker stopped the container, and it can't be started again: {words}");
-                            Ok(self.lost_in(what, Some("its container can't be started")))
-                        }
-                    });
-                }
-                _ => return Ok(Err("the container's check gave no answer".into())),
-            },
+            }
         };
         match self.started(&docker)? {
             Ok(None) => self.linked(&docker, kept),
             Ok(Some(end)) => Ok(Ok(end)),
             Err(why) => Ok(Err(why)),
         }
+    }
+
+    // Has a container that stopped checked and started again, or says what came of the try.
+    fn readied(&self) -> Result<(), Result<End, String>> {
+        let said = self.keeper.ready(&self.run.container, |said| {
+            if matches!(said, Said::Ready { .. }) {
+                self.keeper.say(said);
+            }
+        });
+        Err(match said {
+            Said::Ready { .. } => return Ok(()),
+            Said::Failed { words, gone: true } => Ok(self.lost(words, true)),
+            Said::Failed { words, gone: false } => match self.keeper.standing(&self.run.container) {
+                // Docker is away again, or the check of a container that runs again failed: both are asked again.
+                Standing::Unknown(_) | Standing::Runs(_) => Err(words),
+                Standing::Gone(why) => Ok(self.lost(why, true)),
+                // Its CLI ended with the container.
+                Standing::Stopped(_) => {
+                    let what = format!("Docker stopped the container, and it can't be started again: {words}");
+                    Ok(self.lost_in(what, Some("its container can't be started")))
+                }
+            },
+            _ => Err("the container's check gave no answer".into()),
+        })
     }
 
     // Starts the holder unless Docker has already. None once it may run.

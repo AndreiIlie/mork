@@ -104,8 +104,29 @@ pub fn run(args: &[String]) -> i32 {
         // over the operator's ssh alias with the box's own tools, nothing of Mork's installed there.
         Some("door-dispatch") => jobs::door_dispatch::main(rest),
         Some("live-probe") => mork_app::live::probe(rest),
-        _ => with_home(sub, args, rest),
+        _ => not_run(sub, rest).unwrap_or_else(|| with_home(sub, args, rest)),
     }
+}
+
+const LIVE_CHECK: &str = "mork live-check
+Checks the walls and the real Claude and Codex in a scratch home, spending quota on their turns.";
+
+const INSTALL: &str = "mork install [--path]
+Writes the desktop launcher, creating or repairing the `~/.local/bin/mork` shortcut it uses.
+With `--path`, only points the shortcut at this build.";
+
+// The exit code of a command that takes effect at once and wasn't asked to: its help, or arguments it doesn't take.
+fn not_run(sub: Option<&str>, rest: &[String]) -> Option<i32> {
+    let (help, taken) = match sub? {
+        "live-check" => (LIVE_CHECK, rest.is_empty()),
+        "install" => (INSTALL, rest.is_empty() || rest == ["--path"]),
+        _ => return None,
+    };
+    if rest.iter().any(|a| a == "--help") {
+        println!("{help}");
+        return Some(0);
+    }
+    (!taken).then(|| usage(help))
 }
 
 fn with_home(sub: Option<&str>, args: &[String], rest: &[String]) -> i32 {

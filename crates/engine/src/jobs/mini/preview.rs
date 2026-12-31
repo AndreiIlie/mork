@@ -289,13 +289,14 @@ impl Previews {
 }
 
 fn usable(keeper: &Arc<Keeper>, ask: &Preview) -> io::Result<DockerClient> {
-    match keeper.ready(&ask.container) {
-        Said::Failed { words, .. } => return Err(io::Error::other(words)),
+    let said = keeper.ready(&ask.container, |said| {
         // As for a turn that has it started: its seat is told that its scripts ended.
-        said @ Said::Ready { started: true, .. } => {
-            keeper.say(&said);
-            keeper.watch(&ask.container.docker, ask.container.id.clone().unwrap_or_default());
+        if matches!(said, Said::Ready { started: true, .. }) {
+            keeper.say(said);
         }
+    });
+    match said {
+        Said::Failed { words, .. } => return Err(io::Error::other(words)),
         Said::Ready { .. } => {}
         _ => return Err(io::Error::other("its container was never started")),
     }

@@ -22,7 +22,7 @@ const DELIVERABLES_MAX: usize = 30;
 const DELIVERABLE_CHARS_MAX: usize = 200;
 
 fn live(state: &State, card: &CardId) -> Result<Card, String> {
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = super::id_exact_or_lowercase(state, card);
     match state.cards.get(&id) {
         Some(c) if c.stage.is_live() => Ok(c.clone()),
         Some(c) => Err(format!("{id} is {}: its plan no longer moves", c.stage.as_str())),

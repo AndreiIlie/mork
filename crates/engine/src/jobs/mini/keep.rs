@@ -4,7 +4,6 @@
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use mork_types::mini::{Recorded, Said};
@@ -26,11 +25,18 @@ pub(super) struct Keeper {
     pub name: String,
     pub(super) folder: Folder,
     // One step at a time, whichever connection asked.
-    step: Lock<()>,
-    // The latest watch: an older one says nothing more.
-    watch: AtomicU64,
+    step: Lock<Watch>,
     // The engine's latest connection, where a turn's news goes: a turn outlives the one that asked for it.
     engine: Lock<Option<Arc<Lock<UnixStream>>>>,
+}
+
+// What is known of the container's end.
+#[derive(Default)]
+struct Watch {
+    // It was found ready, and its stop since is still to be told.
+    untold: bool,
+    // A thread waits for its end: one for all who ask, since Docker answers that wait only at the end.
+    waits: bool,
 }
 
 /// How a container was found by a turn that runs in it.
@@ -73,7 +79,7 @@ fn connect(docker: &str, patience: Duration) -> Result<DockerClient, String> {
 
 impl Keeper {
     pub fn new(folder: Folder, name: String) -> Self {
-        Self { name, folder, step: Lock::new(()), watch: AtomicU64::new(0), engine: Lock::new(None) }
+        Self { name, folder, step: Lock::default(), engine: Lock::new(None) }
     }
 
     /// Where the container's running turn has its login, on the host.
@@ -110,28 +116,38 @@ impl Keeper {
         }
     }
 
-    pub fn ready(&self, c: &Recorded) -> Said {
-        let _step = self.step.lock();
-        self.readied(c).unwrap_or_else(|e| Said::Failed { words: e.words, gone: e.gone })
+    /// Checks the container, started first unless it runs, and watches it from then on. `tell` has the answer before the
+    /// engine can hear that it stopped again.
+    pub fn ready(self: &Arc<Self>, c: &Recorded, tell: impl FnOnce(&Said)) -> Said {
+        let mut step = self.step.lock();
+        let said = self.readied(c, &mut step).unwrap_or_else(|e| Said::Failed { words: e.words, gone: e.gone });
+        tell(&said);
+        if let (Said::Ready { .. }, Some(id)) = (&said, &c.id) {
+            self.watch(&mut step, &c.docker, id);
+        }
+        said
     }
 
-    fn readied(&self, c: &Recorded) -> Result<Said, Unusable> {
+    fn readied(&self, c: &Recorded, watch: &mut Watch) -> Result<Said, Unusable> {
         let docker = connect(&c.docker, PATIENCE)?;
         rootless::check(&docker)??;
         let Some(id) = &c.id else { return self.made(&docker, c) };
         let gone = || Unusable { words: format!("Docker no longer has the container {}", self.name), gone: true };
         let found = docker.find(id)?.ok_or_else(gone)?;
         self.own(&found)?;
-        let started = !found.state.running;
-        if started {
-            docker.start_container(id)?;
+        let ran = found.state.running;
+        if !ran {
+            // Once it runs again, the thread that waits for its end can't see that it stopped.
+            self.say_stopped(watch);
         }
+        let started = !ran && docker.start_container(id)?;
         // Once work may be in it, only the start just made is waited for.
-        let checked = self.checked(&docker, id, started || !c.live);
-        if checked.is_err() {
+        let checked = self.checked(&docker, id, !ran || !c.live);
+        // One that ran already may hold a turn or scripts, which end only for a limit known to be broken.
+        if matches!(checked, Ok(Err(_))) || (started && checked.is_err()) {
             docker.stop_container(id)?;
         }
-        let since = checked?;
+        let since = checked??;
         let left = self.uncleaned(&docker, id, false);
         Ok(Said::Ready { started, since, left })
     }
@@ -180,7 +196,8 @@ impl Keeper {
         Err(Unusable { words: format!("Docker's container {} isn't the one Mork made", self.name), gone: true })
     }
 
-    fn checked(&self, docker: &DockerClient, id: &str, wait: bool) -> Result<String, Unusable> {
+    // Since when it runs. The inner error is a limit that it was found to break.
+    fn checked(&self, docker: &DockerClient, id: &str, wait: bool) -> Result<Result<String, String>, Unusable> {
         let start = clock::instant();
         loop {
             let found = docker.find(id)?.ok_or_else(|| "it vanished while it started".to_owned())?;
@@ -200,7 +217,7 @@ impl Keeper {
             if !wait || text(StreamKind::Stdout).lines().any(|l| l == serve::RUNS) {
                 let pid =
                     i32::try_from(found.state.pid).map_err(|_| format!("invalid container pid {}", found.state.pid))?;
-                return Ok(rootless::limited(pid, id).map(|()| found.state.started_at)?);
+                return Ok(rootless::limited(pid, id)?.map(|()| found.state.started_at));
             }
             if clock::elapsed(start) > RUNS_WITHIN {
                 return Err(Unusable::from("Mork's build said nothing in the image within 10 s".to_owned()));
@@ -209,32 +226,42 @@ impl Keeper {
         }
     }
 
-    /// Tells the engine once when the container stops. Docker not answering says nothing of it.
-    pub fn watch(self: &Arc<Self>, docker: &str, id: String) {
-        let mine = self.watch.fetch_add(1, Ordering::SeqCst) + 1;
-        let (keeper, docker) = (Arc::clone(self), docker.to_owned());
+    // Tells the engine once when the container stops.
+    fn watch(self: &Arc<Self>, watch: &mut Watch, docker: &str, id: &str) {
+        watch.untold = true;
+        if std::mem::replace(&mut watch.waits, true) {
+            return;
+        }
+        let (keeper, docker, id) = (Arc::clone(self), docker.to_owned(), id.to_owned());
         std::thread::spawn(move || {
-            while keeper.watch.load(Ordering::SeqCst) == mine {
-                let Ok(d) = connect(&docker, PATIENCE) else { continue };
-                let _ = d.wait_container(&id);
-                let step = keeper.step.lock();
-                let stopped = match d.find(&id) {
-                    Ok(found) => found.is_none_or(|f| !f.state.running),
-                    Err(_) => false,
-                };
-                if stopped && keeper.watch.load(Ordering::SeqCst) == mine {
-                    keeper.say(&Said::Stopped);
-                    return;
-                }
-                drop(step);
+            while !keeper.ended(&docker, &id) {
                 clock::sleep(PAUSE);
             }
         });
     }
 
+    // Waits for the container's end, and tells it. False when it runs, as again after a stop, or Docker doesn't say.
+    fn ended(&self, docker: &str, id: &str) -> bool {
+        let Ok(docker) = connect(docker, PATIENCE) else { return false };
+        let _ = docker.wait_container(id);
+        let mut watch = self.step.lock();
+        let ended = docker.find(id).is_ok_and(|found| found.is_none_or(|f| !f.state.running));
+        if ended {
+            self.say_stopped(&mut watch);
+            watch.waits = false;
+        }
+        ended
+    }
+
+    fn say_stopped(&self, watch: &mut Watch) {
+        if std::mem::take(&mut watch.untold) {
+            self.say(&Said::Stopped);
+        }
+    }
+
     pub fn stop(&self, c: &Recorded) -> Said {
-        let _step = self.step.lock();
-        self.watch.fetch_add(1, Ordering::SeqCst);
+        let mut step = self.step.lock();
+        step.untold = false;
         match self.stopped(c) {
             Ok(()) => Said::Parked,
             Err(e) => Said::Failed { words: e.words, gone: e.gone },
@@ -253,7 +280,7 @@ impl Keeper {
         let noted = self.noted().map_err(|e| e.to_string())?.is_some();
         if noted && !found.state.running {
             docker.start_container(id)?;
-            self.checked(&docker, id, true)?;
+            self.checked(&docker, id, true)??;
         }
         let left = if noted { self.uncleaned(&docker, id, true) } else { None };
         if noted || found.state.running {
@@ -263,8 +290,8 @@ impl Keeper {
     }
 
     pub fn retire(&self, c: &Recorded) -> Said {
-        let _step = self.step.lock();
-        self.watch.fetch_add(1, Ordering::SeqCst);
+        let mut step = self.step.lock();
+        step.untold = false;
         match self.retired(c) {
             Ok(found) => Said::Retired { found },
             Err(e) => Said::Failed { words: e.words, gone: false },

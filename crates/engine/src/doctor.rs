@@ -11,6 +11,7 @@ use crate::builds;
 use crate::jobs::context::wall_unavailable;
 use crate::jobs::procs;
 use crate::paths::Home;
+use crate::runtime::upkeep::jobs_in_use;
 use crate::store::{Store, StoreError};
 
 /// What doctor knows of the state's jobs: settled or not, and when.
@@ -85,7 +86,10 @@ pub fn from_file(home: &Home, findings: &mut Vec<String>) -> (Option<JobsSeen>, 
 pub fn findings(home: &Home, jobs: Option<&JobsSeen>, state: Option<&State>, now: i64, tmp: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(jobs) = jobs {
-        job_folders(home, jobs, now, &mut out);
+        // Without a readable state we cannot know which folders are still needed.
+        if let Some(state) = state {
+            job_folders(home, jobs, state, now, &mut out);
+        }
         job_processes(jobs, &mut out);
     }
     if let Some(p) = builds::pin(home)
@@ -145,11 +149,12 @@ fn orphan_clones(home: &Home, state: &State, out: &mut Vec<String>) {
     }
 }
 
-fn job_folders(home: &Home, jobs: &JobsSeen, now: i64, out: &mut Vec<String>) {
+fn job_folders(home: &Home, jobs: &JobsSeen, state: &State, now: i64, out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(home.jobs()) else { return };
+    let in_use = jobs_in_use(home, state);
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        if name.starts_with('.') || in_use.contains(&name) {
             continue;
         }
         match jobs.get(&name) {

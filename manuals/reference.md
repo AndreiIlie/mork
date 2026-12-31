@@ -12,6 +12,13 @@ Boolean flags such as `status --jobs` take no value; JSON commands use `true` or
 Arrays preserve spaces, commas and empty items: `mork ctl card.change ex-550 --labels '["Review, then merge","Ready"]'`.
 An argument beginning with `[` is read as an array and rejected if malformed or containing non-string items.
 The same field syntax works in the window's `/` commands.
+A last required `true` or `false` takes one word, and a word after it is refused.
+
+In the window, a `/` command whose first word is a card's ID acts on that card, and one without acts on the room it is typed in.
+An ID typed exactly wins, then the one card that matches in any case; several such cards are named and nothing is sent.
+A first word that looks like a card's ID but isn't one (`pr-`, `branch-` or `lookback-` with the rest wrong, or letters, a hyphen and a digit that don't form a valid card ID, as in `utf-8x` or `pr-bad`) is refused.
+A valid `<letters>-<n>` form such as `utf-8` is read as a card ID, not refused as malformed.
+To send either as text, name the field: `/say --text "utf-8 is wrong"`, `/close --why "utf-8x is fixed"`.
 
 ## Configuration
 
@@ -1468,7 +1475,7 @@ A commit once pinned is never pinned by itself again, so a pin moved back by han
 
 Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
 It also removes unused pre-rename `factory` builds without counting them toward those two newest complete builds.
-It also keeps the two newest daily backups and prunes settled job folders older than three days.
+It also keeps the two newest daily backups and prunes settled job folders older than three days, except one holding a file still needed: an image for a live seat's unread message, a turn that can run again or an open ask, or the commits of an unfinished take.
 The daily sweep removes unused homes and seat I/O for ended, non-retiring seats, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
 It keeps the home and seat I/O of each kept review foreman or reviewer whose started session still has a warm prompt cache, even when the completed review card is unloaded after restart.
 It keeps review proof folders for later rounds and clones still needed by normal cleanup.
@@ -1488,6 +1495,7 @@ For the orchestrators: every pin, manual or automatic, also points `~/.local/bin
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.
 `mork install` writes the desktop launcher to use that same shortcut.
 It keeps an existing working shortcut and uses the invoking build to create or repair a missing or dangling shortcut.
+`mork install --help` and `mork live-check --help` print help and do nothing else, and any argument either doesn't take is refused before it acts.
 As with installation, an existing file that is not a link to a Mork build is not replaced: the pin or reload is refused before anything moves.
 The existing pin and reload records finish an interrupted shortcut update at the next start.
 
@@ -1859,7 +1867,7 @@ A stopped or cut turn runs again with a note saying it was cut off before it fin
 An agent with news it hasn't read is woken for it, once any turn run again has ended.
 A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
-Resuming one agent closes that agent's `cut` asks and no other agent's.
+Resuming one agent closes that agent's `cut` asks and its `error` asks that say its container can't be used, and no other agent's.
 A card stopped while merging steps out while it is stopped, and is verified again.
 A cut verification or merge-queue run resumes on the same candidate commit in a fresh clone.
 A card is resumed only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.
@@ -2086,13 +2094,17 @@ Example: `mork ctl review.merge web 42 --difficulty 4.0`
 Opens a review card for a branch of a project's origin that has no PR: `branch-<project>-<branch>`, the branch's name made an id's.
 Two branches whose names make the same id (`feature/reader` and `feature-reader`) share it, and the card is reused only for the branch it stores.
 
-Its diff is against the project's base, its clone at the branch's tip as the card's fetch reads it.
+Its diff is against the project's base.
+The review clone holds the candidate built from the fetched branch and base tips.
+If the tips diverge, Mork merges the base into the branch for review.
+A conflict stops the run before the round.
+If either tip contains the other, the candidate is the branch tip.
 It is verified as a PR's review card is.
 Its round starts from changes since its last reviewed source head and traces fixes and merged base changes into affected callers and dependents.
 Its verdict and findings are reported to the operator once its round and any configured suite ended; with no PR, nothing is posted.
 Completed reviews close automatically, retaining open findings and reviewer seats for a later request.
 It only reports: nothing lands the branch.
-Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
+Asked again while the card is live, after a fix, the card repeats these steps with the newly fetched tips, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
 In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.

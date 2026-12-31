@@ -44,6 +44,8 @@ struct Link {
     // A `ready` was sent and not answered: since when, or since when none could be sent.
     asked: bool,
     waiting: Option<std::time::Instant>,
+    // Since when every `ready` was lost with its connection: a new connection or another `ready` doesn't end that.
+    unanswered: Option<std::time::Instant>,
     // The last end logged: the same one again isn't.
     logged: String,
 }
@@ -74,6 +76,7 @@ impl Link {
             ended: Arc::clone(&ended),
             asked: false,
             waiting: None,
+            unanswered: None,
             logged: String::new(),
         };
         std::thread::spawn(move || {
@@ -167,6 +170,10 @@ impl Engine {
             })
             .collect();
         self.follow_containers(&wanted);
+        let ready = |name: &str| wants.iter().any(|w| matches!(w, Want::Ready(n) if n == name));
+        for (_, link) in self.links.open.iter_mut().filter(|(name, _)| !ready(name)) {
+            link.unanswered = None;
+        }
         for want in wants {
             match want {
                 Want::Name(agent) => {
@@ -255,20 +262,23 @@ impl Engine {
         let said = match heard {
             Ok(said) => {
                 if !matches!(said, Said::Hello { .. } | Said::Stopped | Said::Away { .. }) {
-                    link.asked = false;
+                    (link.asked, link.unanswered) = (false, None);
                 }
                 said
             }
             Err(why) => {
-                link.asked = false;
-                if link.waiting.is_none_or(|since| clock::elapsed(since) < UNREACHED) {
+                if std::mem::take(&mut link.asked) {
+                    link.unanswered.get_or_insert_with(clock::instant);
+                }
+                let since = link.unanswered.or(link.waiting);
+                if since.is_none_or(|since| clock::elapsed(since) < UNREACHED) {
                     if link.logged != why {
                         link.logged.clone_from(&why);
                         self.log(&format!("{name}: {why}"));
                     }
                     return;
                 }
-                link.waiting = None;
+                (link.waiting, link.unanswered) = (None, None);
                 Said::Failed { words: why, gone: false }
             }
         };

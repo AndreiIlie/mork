@@ -114,7 +114,7 @@ fn built(folder: &Path) -> Result<bool, String> {
     if started.state.running {
         // Nothing of the commit has gone in yet.
         let pid = i32::try_from(started.state.pid).map_err(|_| format!("invalid pid {}", started.state.pid))?;
-        rootless::limited(pid, &started.id)?;
+        rootless::limited(pid, &started.id)??;
     }
     followed(&docker, &order, attached, source)
 }

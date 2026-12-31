@@ -14,6 +14,7 @@ use mork_types::work::ActionFailure;
 use mork_types::{Command, JobId};
 use serde_json::{Value, json};
 
+use super::composer::{self, Composed};
 use super::{Engine, Phase};
 use crate::jobs::folder::JobDir;
 use crate::sockets::{Conn, Incoming};
@@ -81,6 +82,13 @@ impl Engine {
                         self.attaching.remove(&conn.id);
                     }
                     conn.answer(id, result);
+                }
+            }
+            Incoming::Composer { conn, req, sender, job } => {
+                let id = req.id;
+                match composer::read(&self.state, req) {
+                    Composed::Command(req) => self.incoming(Incoming::Request { conn, req, sender, job }),
+                    Composed::Answer(answer) => conn.answer(id, answer),
                 }
             }
             Incoming::Relayed { conn, req, by } => self.relayed(&conn, req, by),

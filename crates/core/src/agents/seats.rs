@@ -14,7 +14,7 @@ use crate::state::{Change, State};
 
 /// `dm`: opens a DM between the operator and one of a card's agents (3.3).
 pub(super) fn dm(state: &State, card: &CardId, r: Role, ctx: Ctx<'_>) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = crate::lifecycle::id_exact_or_lowercase(state, card);
     let card = id.as_str();
     if !places::CARD_ROLES.contains(&r) {
         return Decision::refused(format!(

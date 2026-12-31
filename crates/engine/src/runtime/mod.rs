@@ -14,6 +14,7 @@ mod candidate_read;
 mod chat;
 mod codex_resets;
 mod commands;
+mod composer;
 mod container_files;
 mod container_findings;
 mod container_keep;

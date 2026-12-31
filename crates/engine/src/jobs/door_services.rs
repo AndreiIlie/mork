@@ -134,7 +134,8 @@ fn run_bytes(
     watch: &Watch<'_>,
 ) -> (Ran, Vec<u8>) {
     let b = bounded::Bounds { max_out: max, max_err: 16 * 1024, timeout: left(deadline) };
-    match bounded::run_watched(None, "door", &bounded::Run { argv, env: Some(env), cwd: None, stdin }, b, watch) {
+    let watch = Watch { drain_stderr: true, ..*watch };
+    match bounded::run_watched(None, "door", &bounded::Run { argv, env: Some(env), cwd: None, stdin }, b, &watch) {
         Ok(c) => {
             let ran = Ran {
                 exit: c.exit,
@@ -281,7 +282,7 @@ fn sql(
             }
         }
     };
-    let watch = Watch { cut: Some(&cut), stop: None, hold: Some((door_mysql::FIRST.len(), &first)) };
+    let watch = Watch { cut: Some(&cut), hold: Some((door_mysql::FIRST.len(), &first)), ..Watch::default() };
     let room = door_mysql::SESSION_ROOM + door_mysql::PROFILE_ROOM;
     let mut ran = helper(&argv, &stdin, &env, max.saturating_add(room), deadline, &watch);
     ran.stopped = stopped.get();
@@ -353,13 +354,19 @@ fn http(pair: &Pair, at: &At<'_>, plan: &Plan, max: usize, deadline: Instant, r:
     let Plan::Http { origin, token_path, scope, path, .. } = plan else { return Ran::default() };
     let env = env();
     let seconds = || left(deadline).as_secs().max(1);
+    let run_curl = |config: &str, limit| {
+        let mut ran = helper(&door_http::argv(), config.as_bytes(), &env, limit, deadline, &Watch::default());
+        // Curl's whole-second timer can expire before the dispatcher cuts the process.
+        ran.timed_out |= ran.exit == Some(28);
+        ran
+    };
     let config = door_http::token(origin, token_path, scope.as_deref(), &pair.name, &pair.secret, at, seconds());
-    let got = helper(&door_http::argv(), config.as_bytes(), &env, 64 * 1024, deadline, &Watch::default());
+    let got = run_curl(&config, 64 * 1024);
     let (body, status) = door_http::answer(&got.stdout);
     for t in door_http::tokens_of(body) {
         r.add(&t);
     }
-    let token = door_http::token_of(body).filter(|_| got.exit == Some(0) && status == Some(200));
+    let token = door_http::token_of(body).filter(|_| !got.timed_out && got.exit == Some(0) && status == Some(200));
     let Some(token) = token else {
         let said = door_http::refusal(body);
         let why = format!("OAuth2 token request failed (HTTP {status:?}): {} {said}", got.stderr.trim());
@@ -368,8 +375,7 @@ fn http(pair: &Pair, at: &At<'_>, plan: &Plan, max: usize, deadline: Instant, r:
     };
     r.add(&token);
     let config = door_http::get(origin, path, &token, at, seconds());
-    let mut ran =
-        helper(&door_http::argv(), config.as_bytes(), &env, max.saturating_add(8), deadline, &Watch::default());
+    let mut ran = run_curl(&config, max.saturating_add(8));
     let (body, status) = door_http::answer(&ran.stdout);
     let body = body.to_owned();
     if ran.exit == Some(0) && !status.is_some_and(|s| (200..300).contains(&s)) {

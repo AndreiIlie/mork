@@ -89,7 +89,7 @@ impl Engine {
             return self.commit_decided(d, now).answer.unwrap_or_else(|| Ok(json!({})));
         }
         let action = Action::parse(action.as_deref()).map_err(|e| ErrorBody::new(ErrorCode::Invalid, e))?;
-        let id = CardId::new(card.as_str().to_lowercase());
+        let id = mork_core::lifecycle::id_exact_or_lowercase(&self.state, &card);
         let (command, port) = self
             .state
             .cards

@@ -1,35 +1,33 @@
-// Local composer actions answer on the WebSocket without reaching the operator socket.
+// A line typed in the web composer, read with the state at hand: a card it names is one the state knows.
 
+use std::collections::BTreeSet;
+
+use mork_core::state::State;
 use mork_types::Command;
 use mork_types::catalog::{CATALOG, slash_fields};
 use mork_types::input::{self, Parsed};
-use mork_types::protocol::{ComposerAction, ComposerRequest, ErrorBody, ErrorCode, MAX_LINE};
-use serde_json::json;
+use mork_types::protocol::{ComposerAction, ComposerRequest, ErrorBody, ErrorCode, Request};
+use serde_json::{Value, json};
 
-pub(super) enum Destination {
-    Socket(String),
-    Browser(String),
+pub(super) enum Composed {
+    /// A command, to run as any other request of the connection's.
+    Command(Request),
+    /// What the window does itself, or why nothing is sent.
+    Answer(Result<Value, ErrorBody>),
 }
 
-pub(super) fn route(text: String) -> Destination {
-    let Ok(req) = serde_json::from_str::<ComposerRequest>(&text) else { return Destination::Socket(text) };
+pub(super) fn read(state: &State, req: ComposerRequest) -> Composed {
     let draft = req.composer;
-    let id = req.id;
-    let refuse = |code, message: String| {
-        Destination::Browser(json!({"id": id, "err": ErrorBody::new(code, message)}).to_string())
-    };
-    let parsed = input::submission(&draft.text, &draft.images, &draft.context, draft.now)
+    let refuse = |code, message: String| Composed::Answer(Err(ErrorBody::new(code, message)));
+    let cards = |word: &str| spelled(state, word);
+    let parsed = input::submission(&draft.text, &draft.images, &draft.context, draft.now, &cards)
         .unwrap_or_else(|note| Parsed::Note(note.into()));
     let action = match parsed {
         Parsed::Send(Command::Watch { .. }) => {
             return refuse(ErrorCode::Refused, "Use `mork ctl watch` in a terminal to watch a place.".into());
         }
         Parsed::Send(cmd) => {
-            let line = json!({"id": id, "cmd": whole(cmd)}).to_string();
-            if line.len() > MAX_LINE {
-                return refuse(ErrorCode::TooLarge, "the line is over 1 MiB".into());
-            }
-            return Destination::Socket(line);
+            return Composed::Command(Request { id: req.id, cmd: json!(whole(cmd)), sent_as: None });
         }
         Parsed::Open(card) => {
             if let Some(note) = input::open_refusal(&card) {
@@ -40,9 +38,16 @@ pub(super) fn route(text: String) -> Destination {
         Parsed::Help => ComposerAction::Help { commands: help() },
         Parsed::Usage(_) => ComposerAction::Usage,
         Parsed::Note(message) => return refuse(ErrorCode::Invalid, message),
-        Parsed::Nothing => return Destination::Browser(json!({"id": id, "ok": {}}).to_string()),
+        Parsed::Nothing => return Composed::Answer(Ok(json!({}))),
     };
-    Destination::Browser(json!({"id": id, "ok": {"composer": action}}).to_string())
+    Composed::Answer(Ok(json!({"composer": action})))
+}
+
+// The known cards with this ID in any case, each once: a run and its board card share one.
+fn spelled(state: &State, word: &str) -> Vec<String> {
+    let known = state.board.keys().chain(state.cards.keys()).chain(state.unloaded.cards.keys());
+    let same: BTreeSet<&str> = known.map(|id| id.as_str()).filter(|id| id.eq_ignore_ascii_case(word)).collect();
+    same.into_iter().map(str::to_owned).collect()
 }
 
 // The window merges a typed history's page into its view, which draws whole messages (fac-897).

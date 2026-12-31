@@ -117,12 +117,9 @@ fn answer(
                 // Docker may take long, and the container's requests are answered meanwhile.
                 let (keeper, out) = (Arc::clone(keeper), Arc::clone(&out));
                 std::thread::spawn(move || {
-                    let said = keeper.ready(&c);
-                    let runs = matches!(said, Said::Ready { .. });
-                    let told = write_line(&mut out.lock(), &said).is_ok();
-                    if let Some(id) = c.id.filter(|_| runs && told) {
-                        keeper.watch(&c.docker, id);
-                    }
+                    keeper.ready(&c, |said| {
+                        let _ = write_line(&mut out.lock(), said);
+                    });
                 });
             }
             Ask::Run(run) => {

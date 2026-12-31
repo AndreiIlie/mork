@@ -209,8 +209,8 @@ impl DockerClient {
         Ok(created.id)
     }
 
-    /// Starts a created container via `POST /containers/{id}/start`.
-    pub fn start_container(&self, id: &str) -> Result<(), AttachError> {
+    /// Starts a created container via `POST /containers/{id}/start`; false when it ran already.
+    pub fn start_container(&self, id: &str) -> Result<bool, AttachError> {
         let id = validate_container_id(id)?;
         let resp = request(
             &self.socket,
@@ -220,7 +220,11 @@ impl DockerClient {
             MAX_JSON_BODY,
             Some(CONTROL_TIMEOUT),
         )?;
-        if matches!(resp.status, 204 | 304) { Ok(()) } else { Err(docker_http_error(resp.status, &resp.body)) }
+        match resp.status {
+            204 => Ok(true),
+            304 => Ok(false),
+            status => Err(docker_http_error(status, &resp.body)),
+        }
     }
 
     /// Opens a live hijacked attach connection (`stream=1&stdin=1&stdout=1&stderr=1`, never `logs=1`).
