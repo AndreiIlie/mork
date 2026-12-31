@@ -400,8 +400,8 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
 // The merge queue's held run stays the card's failed job until `/resume` runs it: another job of
 // the card (a diagnostic turn's bundle) ending, failing, cut or stopped doesn't answer it (fac-10).
 fn keeps_held_run(c: &Card, purpose: &Purpose) -> bool {
-    // Never the card's failed job itself: it is owed again for as long as the seat needs it.
-    if matches!(purpose, Purpose::SeatClone { .. }) {
+    // Seat clones and checks are owed apart, so neither writes or clears `failed_job`.
+    if matches!(purpose, Purpose::SeatClone { .. } | Purpose::Check { .. }) {
         return true;
     }
     crate::queue::order::is_train(c.failed_job.as_ref()) && !crate::queue::order::is_train(Some(purpose))
