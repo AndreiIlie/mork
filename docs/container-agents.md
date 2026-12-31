@@ -939,7 +939,7 @@ What else Mistral accepts it for, such as making an API key, isn't known: find o
 It can read the file, copy the token and send it anywhere: outbound access is open.
 Mork removes the file after the turn, and a copy goes on working until it ends or the provider revokes it.
 Treat everything that runs there as able to act as that account: what the agents run, what the repository's scripts and packages do, and what the image brings.
-What a turn's commands print stays in Mork's job folder as it was printed, for three days, and with Codex in those of the seat's later turns too: it tells a resumed thread's past again.
+What a turn's commands print stays in Mork's job folder as it was printed, normally for three days and longer while something still needs a file from that job, and with Codex in those of the seat's later turns too: it tells a resumed thread's past again.
 
 **A review finding's script runs in other seats' containers.**
 A reviewer writes it, and the foreman and the builder that fixes the finding run it as themselves, each in its own container, where its own access token can be read.
