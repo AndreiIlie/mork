@@ -9,7 +9,11 @@ description: "Use when the base moved under a card (a join), or when a candidate
 Our card's branch enters verification once its head's checks pass or when none are configured.
 The operator can request verification of an eligible PR or a branch with `review`, `review.merge` or `review.branch`.
 No `/merge` is waited for.
-Each is verified on a candidate of its own as it comes, `merging` while it runs, none waiting for another: only its suite waits for a test slot.
+Each entry goes straight to verification on its own candidate, in `merging`.
+Suites and candidate checks need a test slot.
+Only a PR review card running candidate checks without a suite is exempt.
+This covers reviews of a colleague's PR and reviews of our card's PR at a head no verification passed.
+A full card's own candidate checks still need a slot even when its PR is open.
 A new head the poller reads on a pull request or branch under review starts verification again on the same card.
 A running PR review keeps its round when the new head has the same diff against the same destination commit and produces the same candidate tree.
 Our card's new head takes it out, and passing its checks puts it back.

@@ -288,8 +288,8 @@ pub fn run(home: &Home, bin: &Path, a: &Action, r: &Redactor, stop: &AtomicBool)
     keep_session(&d, answered.as_ref());
     let read = matches!(e.plan, Plan::Sql { .. });
     let result = match answered {
-        None if read && captured.is_ok() => unanswered(home, bin, (&e, &req, &d), captured, stop, r),
-        _ => interpret(&e, captured, &d, r),
+        None if read && captured.is_ok() => unanswered(home, bin, (a, &e, &req, &d), captured, stop, r),
+        _ => interpret(a, &e, captured, &d, r),
     }?;
     let _ = durable(&d.join("receipt.json"), &result.to_string());
     Ok(result)
@@ -300,7 +300,7 @@ pub fn run(home: &Home, bin: &Path, a: &Action, r: &Redactor, stop: &AtomicBool)
 fn unanswered(
     home: &Home,
     bin: &Path,
-    (e, req, d): (&Envelope, &DispatchRequest, &Path),
+    (a, e, req, d): (&Action, &Envelope, &DispatchRequest, &Path),
     captured: std::io::Result<Captured>,
     stop: Option<&AtomicBool>,
     r: &Redactor,
@@ -317,7 +317,7 @@ fn unanswered(
         return Ok(v);
     }
     let unkilled = session.filter(|_| stopped == Some(false));
-    interpret(e, captured, d, r).map_err(|f| match (f, unkilled) {
+    interpret(a, e, captured, d, r).map_err(|f| match (f, unkilled) {
         (ActionFailure::Gone { words }, Some(session)) => {
             ActionFailure::Unstopped { words: format!("{words}; {}", killed(stopped)), session }
         }
@@ -349,6 +349,7 @@ fn keep_store(home: &Home, id: &str) {
 
 const LOST: &str = "its ssh connection ended with no conclusive result: it may have run there";
 const CUT_AT_BOUND: &str = "its query was cut at its deadline or cap";
+const TIMED_OUT: &str = "it passed its deadline";
 
 // A query cut while it ran, still running on its server, is no plain result: the operator is asked.
 fn unstopped(ran: &mork_types::door_plan::Ran) -> bool {
@@ -357,6 +358,7 @@ fn unstopped(ran: &mork_types::door_plan::Ran) -> bool {
 
 // `Guard` when nothing ran (the dispatcher's word, or no transport); else its outcome is unknown.
 fn interpret(
+    a: &Action,
     e: &Envelope,
     captured: std::io::Result<Captured>,
     d: &Path,
@@ -364,7 +366,7 @@ fn interpret(
 ) -> Result<Value, ActionFailure> {
     let c = captured.map_err(|err| guard(format!("its transport didn't start: {err}")))?;
     if c.timed_out {
-        return Err(unknown("it passed its deadline"));
+        return Err(unknown(TIMED_OUT));
     }
     match answer_of(&c) {
         Some(DispatchAnswer { refused: Some(why), .. }) => {
@@ -373,6 +375,9 @@ fn interpret(
         Some(DispatchAnswer { ran: Some(ran), .. }) if ran.lost => Err(unknown(LOST)),
         Some(a @ DispatchAnswer { ran: Some(_), .. }) if a.ran.as_ref().is_some_and(unstopped) => {
             Err(still_running(UNSTOPPED, session_of(d, Some(&a))))
+        }
+        Some(DispatchAnswer { ran: Some(ran), .. }) if ran.timed_out && mork_core::door::reads::read(a) => {
+            Err(unknown(TIMED_OUT))
         }
         Some(DispatchAnswer { ran: Some(ran), .. }) => Ok(super::output::shape(&e.plan, &ran, &e.bounds, r)),
         _ => {
@@ -414,6 +419,9 @@ pub fn found(home: &Home, bin: &Path, a: &Action, r: &Redactor) -> Found {
     match answer {
         Some(DispatchAnswer { ran: Some(ran), .. }) if ran.lost => held(LOST),
         Some(DispatchAnswer { ran: Some(ran), .. }) if unstopped(&ran) => held(CUT_AT_BOUND),
+        Some(DispatchAnswer { ran: Some(ran), .. }) if ran.timed_out && mork_core::door::reads::read(a) => {
+            held(TIMED_OUT)
+        }
         Some(DispatchAnswer { ran: Some(ran), .. }) => {
             let v = super::output::shape(&e.plan, &ran, &e.bounds, r);
             let _ = durable(&d.join("receipt.json"), &v.to_string());
