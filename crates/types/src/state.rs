@@ -130,8 +130,7 @@ pub enum AgentStatus {
     Error {
         words: String,
     },
-    /// Cut twice in a row, or lost in a container: a `cut` ask, and nothing more runs until a `resume`,
-    /// whatever message reaches it (1.4.6.4).
+    /// A cut or lost turn holds the seat until `resume`, even when a message arrives.
     Cut,
     /// Its turn was stopped (4.13.7).
     Stopped,
@@ -212,8 +211,6 @@ pub struct Agent {
     /// with its news reads them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_reports: Option<HeldReports>,
-    /// Cuts in a row.
-    pub cuts: u32,
     pub paused: bool,
     /// The last prompt it was given, for a retry.
     pub last_prompt: Option<String>,
@@ -402,7 +399,7 @@ pub struct Job {
     pub superseded: Option<u32>,
     /// The job this one corrects (1.4.9.5).
     pub corrects: Option<JobId>,
-    /// The cut job this one retries.
+    /// The earlier job treated as the same logical turn for door calls.
     pub retry_of: Option<JobId>,
     /// Whether this turn's single automatic retry on agy's exact entity-404 error is already spent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

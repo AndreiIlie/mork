@@ -46,7 +46,7 @@ pub fn argv() -> Vec<String> {
     vec!["vibe-app-server".into(), "--disable-external-monitoring".into()]
 }
 
-/// Minimal per-seat `.vibe/config.toml` disabling MCP and connectors and setting `auto_compact_threshold` when positive.
+/// Per-seat `~/.mork/vibe/config.toml` disabling MCP and connectors and setting `auto_compact_threshold` when positive.
 pub fn seat_config_toml(context_cap: Option<u64>) -> String {
     let mut out = String::from("enable_mcp = false\nenable_connectors = false\n");
     if let Some(cap) = context_cap.filter(|c| *c > 0) {

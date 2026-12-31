@@ -1,6 +1,3 @@
-// What a job of no agent's turn found (section 4), read from its `io/` when it ended: a clone's copy files put in,
-// a bundle's status, the checks' report with its findings located.
-
 use std::path::Path;
 
 use mork_core::decide::{Event, JobEnd};

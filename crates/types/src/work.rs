@@ -194,15 +194,10 @@ pub struct CheckRun {
     /// The diagnostic tail for exit 1 with no reported findings, or for a plain command that didn't pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_output: Option<String>,
-    /// What supplied the checks: their folder's commit, or a container's image ID and the command run in it.
+    /// The container's image ID and the checks command, separated by a space.
     pub folder_commit: String,
-    /// Whether the checks folder had uncommitted changes.
-    pub folder_dirty: bool,
     /// Each finding's place in the clone, located (4.8.2): the path read, or why not.
     pub located: Vec<Result<String, String>>,
-    /// The checks folder moved while they ran (4.7.7, M3.12).
-    #[serde(default)]
-    pub folder_moved: bool,
     /// Why a run in a container counts for nothing: its clone wasn't the head alone before or after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void: Option<String>,

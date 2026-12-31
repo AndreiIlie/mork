@@ -4,7 +4,7 @@
 use mork_types::CardId;
 use mork_types::suites::Told;
 
-use super::suite_log::BESIDE;
+use super::suite_log::{BESIDE, COPIES};
 use crate::post::Poster;
 
 // A delivery of a failure's news: its log's line naming the receiving card's copy.
@@ -17,8 +17,11 @@ pub(crate) fn send(p: &mut Poster<'_>, from: &CardId, told: Told) {
     }
 }
 
-// The copy as its seat finds it: a container has only a copy of its card's `work/` folder.
+// Only logs from a separate verification container arrive through the card's inputs.
 fn seen(path: &str) -> String {
+    if path.starts_with(COPIES) {
+        return path.to_owned();
+    }
     let from = path.rfind(&format!("{BESIDE}/"));
     from.map_or_else(|| path.to_owned(), |at| format!("/run/mork/inputs/{}", &path[at..]))
 }

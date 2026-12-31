@@ -253,7 +253,6 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     }
     let Some(Landing::Test(mut k)) = c.landing.clone() else { return };
     let (Some(commit), Some(tree)) = (k.commit.clone(), k.tree.clone()) else { return };
-    // Checks that can't be trusted first: with their folder dirty nothing ran at all (4.7.2).
     let checks = run.checks.as_ref().map(|r| verdict(r, c.project.as_str(), ctx));
     let Some(mut c) = in_container(p, c, &k, purpose, &run, checks.as_ref(), ctx) else { return };
     let checks_tied = run.checks.as_ref().and_then(contained::checks_tied);

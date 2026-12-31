@@ -110,7 +110,7 @@ pub fn new_run(p: &mut Poster<'_>, id: &CardId) {
         }
         a.paused = false;
         if cut {
-            (a.status, a.cuts) = (AgentStatus::Idle, 0);
+            a.status = AgentStatus::Idle;
         }
         p.put_agent(a);
     }

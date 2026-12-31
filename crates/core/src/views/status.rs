@@ -82,8 +82,7 @@ fn error_words(a: &mork_types::state::Agent) -> String {
     use mork_types::state::AgentStatus;
     match &a.status {
         AgentStatus::Error { words } => words.clone(),
-        AgentStatus::Cut if a.cuts < 2 => "its last turn was lost".into(),
-        AgentStatus::Cut => "cut twice in a row".into(),
+        AgentStatus::Cut => "its last turn was lost".into(),
         AgentStatus::Idle | AgentStatus::Working { .. } | AgentStatus::Stopped | AgentStatus::Waiting { .. } => {
             String::new()
         }

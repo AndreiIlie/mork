@@ -307,7 +307,6 @@ impl<'a> Poster<'a> {
         a.build_wake = build && owed && (!pending || a.build_wake);
         if matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped) {
             a.status = AgentStatus::Idle;
-            a.cuts = 0;
             // A paused card's agents wait for its `resume` (4.13.2), and so does a seat whose container is gone.
             let card = crate::messages::places::card_of(self.state, &a.place).and_then(|c| self.card(&c));
             if !card.is_some_and(|c| c.paused) && !crate::container::gone(self.state, &a) {

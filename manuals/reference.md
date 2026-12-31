@@ -351,7 +351,7 @@ Plain checks fail on any ordinary non-zero exit (including silent runs, 134 and 
 Legacy table checks that write no valid report also hold behind a red ask with the command's last lines, as do settings that no container can run them under any more.
 A container made before plain checks were added runs an older `mork` binary that refuses a plain checks order, so replace that container before switching its project to a plain command.
 `resume` tries again: they are never skipped and never run on the host.
-For a run in the builder's container the failed suite's whole log is copied to `.git/mork/suite-logs/<job>.out` in that clone.
+When an install or suite fails during verification in the builder's container, Mork copies its whole log to `.git/mork/suite-logs/<job>.out` in that clone.
 The window shows no live counts for it.
 
 Mork never merges a newer base into such a card before it is published: its builder gets a join, and the new commit is checked and tested from the start.
@@ -647,7 +647,7 @@ To stop using it, unset the variable and restart the engine fully.
 
 In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex, agy and Vibe seats, defaulting to `200000`.
 Valid values are `0` (omits the compaction overrides) or `100000` through `1000000` inclusive.
-When active, the cap is passed to Claude via `--autocompact`, to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and to Vibe as `auto_compact_threshold` in the seat's `.vibe/config.toml`, or a container's `.mork/vibe/config.toml` (for models without a catalog threshold of their own).
+When active, the cap is passed to Claude via `--autocompact`, to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and to Vibe as `auto_compact_threshold` in `~/.mork/vibe/config.toml` inside the seat's container (for models without a catalog threshold of their own).
 For Codex, it sets `model_auto_compact_token_limit` on the full active context (`model_auto_compact_token_limit_scope` set to `total`).
 The raw `model_context_window` is the cap multiplied by `10/9` and rounded up because Codex limits the compaction threshold to 90% of the raw window.
 Codex still enforces each model's maximum window.
@@ -955,7 +955,7 @@ These kinds locate the recorded facts; their data records changes, not a reconst
 - `cost`: a turn's `agent`, `session`, `cli`, `model`, `effort` and `at`; its dollar `delta` and session `total` in millionths of a dollar, or `unknown: true` and zero `delta` when dollars are unknown.
   When usage was reported, `tokens` holds the turn's disjoint `input` (uncached), `cache_read`, `cache_write` and `output` shares; output includes reasoning.
   Claude includes subagents.
-  Codex app-server includes every reported thread, children priced at the turn's own model; `codex exec` reports only its parent thread.
+  Codex app-server includes every reported thread, children priced at the turn's own model.
   Codex, agy and Vibe dollars estimate standard API list prices.
   Subscription quota is reported separately.
   Older lines retain their dollars and contribute no tokens; a running session first seen by this accounting contributes its whole token total on that next line.
@@ -1320,7 +1320,7 @@ A commit once pinned is never pinned by itself again, so a pin moved back by han
 Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
 It also removes unused pre-rename `factory` builds without counting them toward those two newest complete builds.
 It also keeps the two newest daily backups and prunes settled job folders older than three days, except one holding a file still needed: an image that an open ask shows, or the commits of an unfinished take.
-The daily sweep removes the home and `io/` folders that older builds gave seats on the host, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
+The daily sweep removes work folders of ended cards with settled jobs and orphaned clones of ended cards with no live or retiring seat or unsettled job.
 It keeps review proof folders for later rounds and clones still needed by normal cleanup.
 
 Example: `mork ctl build 3f2a9c1`
@@ -1710,7 +1710,16 @@ Example: `mork ctl stop --card ex-120`; a builder stops its child with `mork ctl
 
 Resumes a stopped card, or one agent: exactly one of `card` and `agent`.
 
-A stopped or cut turn runs again with a note saying it was cut off before it finished (check whether its outward steps already happened), except a turn that served only a superseded review round, which is not run again; a failed one's agent is owed a fresh turn instead, as a message would give it: its prompt made from the card as it stands, with the failed turn's news and all since, each read once; a session's first turn run again in that session, as one after a usage limit, and each retry of that one, is asked only to go on with the prompt that began the session when that saved session holds it word for word since any compaction, with a foreman's or builder's standing sections, each unless that prompt sent it as it now stands and no later prompt may have sent it otherwise, the reply's reminder and its images' paths, and is sent that whole prompt again otherwise, the reply contract's replacement added when it changed since, its images taken from the latest try holding them; a later turn run again is always sent whole; once any try of a request was cut, each later one keeps that note; cancelled actions run; the card's `error`, `cut`, `checks`, `stuck` and `blocked` asks close, each live seat whose open `blocked` ask closes is woken for a turn when none is already running or owed, and its failed job runs again: a held run of its verification or its merge queue is retried only this way.
+A stopped or cut turn runs again with a note to check whether its outward steps already happened.
+This excludes closing turns and turns that served only a superseded review round.
+Each retry sends the whole stored request without images, even for the first turn of a session.
+Later tries keep the cut note.
+Mork includes the current reply contract if the schema changed. For builders and foremen it also repeats standing sections the session may have lost.
+After a failed turn, the agent gets a fresh turn as it would on receiving a message, with the card as it stands, the failed turn's news and all news since, each read once.
+
+Resuming a card runs cancelled actions and closes its `error`, `cut`, `checks`, `stuck` and `blocked` asks.
+Each live seat whose open `blocked` ask closes wakes for a turn when none is already running or owed.
+The card's failed job runs again. Only `resume` retries a held verification or merge queue run.
 An agent with news it hasn't read is woken for it, once any turn run again has ended.
 A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.

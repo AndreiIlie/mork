@@ -1,4 +1,4 @@
-//! A turn's end, applied once (2.4): its job settled, its reply checked and applied, a cut retried, a failure raised or
+//! A turn's end, applied once (2.4): its job settled, its reply checked and applied, a cut held, a failure raised or
 //! waiting on its limit, and the wake a request during it is owed.
 
 use mork_types::ask::{AskKind, Color};
@@ -202,7 +202,7 @@ fn launched_cli(a: &Agent, session: &SessionSeen) -> Option<mork_types::config::
 }
 
 fn retry_immediately(p: &mut Poster<'_>, a: &mut Agent, job: &Job, words: &str, entity_not_found: bool) -> Settlement {
-    a.owed = Some(retry_of(p.state, a, job, false, entity_not_found));
+    a.owed = Some(retry_of(p.state, a, job, entity_not_found));
     (a.status, a.not_before) = (AgentStatus::Idle, None);
     Settlement::Failed { words: words.to_owned() }
 }
@@ -218,7 +218,7 @@ fn in_error(a: &mut Agent, words: &str) {
 }
 
 fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, pool: Option<String>, ctx: Ctx<'_>) {
-    a.owed = Some(retry_of(p.state, a, job, false, false));
+    a.owed = Some(retry_of(p.state, a, job, false));
     let moved = pool
         .as_deref()
         .is_none_or(|pool| super::models::turn_elsewhere(a, ctx, pool) || super::choice::after_limit(p, a, ctx, true));
@@ -276,7 +276,6 @@ fn wake_after(a: &mut Agent, woken: bool) {
         (None, AgentStatus::Idle | AgentStatus::Error { .. }) if woken => {
             // As a request arriving now would (`Poster::wake`): the error is answered by it.
             a.status = AgentStatus::Idle;
-            a.cuts = 0;
             a.owed = Some(Owed::Wake);
             a.wake_after = false;
         }
@@ -292,7 +291,7 @@ fn wake_after(a: &mut Agent, woken: bool) {
 
 // `reported`: the turn's own stream told the limit, not only a stored reading.
 fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, session: &SessionSeen, ctx: Ctx<'_>) {
-    a.owed = Some(retry_of(p.state, a, job, false, false));
+    a.owed = Some(retry_of(p.state, a, job, false));
     let hit = session
         .rejected_pool
         .clone()
@@ -311,11 +310,11 @@ fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, sess
 
 // A retry keeps its turn's head and news (M4.2) and what it corrected, and runs its request again: an opening one's
 // first try's, named, its cut note kept once any try was cut (fac-626); a correction its own prompt.
-fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool, entity_not_found: bool) -> Owed {
+fn retry_of(state: &State, a: &Agent, job: &Job, entity_not_found: bool) -> Owed {
     let request = job.corrects.is_none().then(|| super::turns::request_of(state, job));
     let opening = request.filter(|r| r.opening);
     let (had_cut, had_enf, _) = super::turns::retry_notes(job.request_text());
-    let cut = cut || (opening.is_some() && had_cut);
+    let cut = opening.is_some() && had_cut;
     let entity_not_found = entity_not_found || (opening.is_some() && had_enf);
     let entity_not_found_retried = entity_not_found || job.entity_not_found_retried;
     let prompt = request.unwrap_or(job).request_text();
@@ -331,30 +330,21 @@ fn retry_of(state: &State, a: &Agent, job: &Job, cut: bool, entity_not_found: bo
     }
 }
 
-// A cut turn is retried once, on its own, unless paused; a second cut in a row, or the first loss in a
-// container, raises a `cut` ask and runs nothing more (1.4.6.4).
 fn cut(p: &mut Poster<'_>, a: &mut Agent, job: &Job, lost: Option<&str>) -> Settlement {
-    a.cuts += 1;
-    if lost.is_some() || job.spec.container.is_some() || a.cuts >= 2 {
-        a.status = AgentStatus::Cut;
-        a.owed = None;
-        let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());
-        let text = match lost {
-            Some(what) => {
-                p.journal("turn.lost", Some(place.as_str()), json!({"job": job.id.as_str(), "what": what}));
-                let new = crate::container::anew(p, a);
-                format!("{}'s turn was lost: {what}. Nothing more runs until `resume --agent {}`.{new}", a.key, a.key)
-            }
-            None if a.cuts < 2 => format!("{}'s turn was cut; nothing more runs until it is resumed.", a.key),
-            None => format!("{}'s turn was cut twice in a row; nothing more runs until it is resumed.", a.key),
-        };
-        let mut r = crate::messages::asks::Raise::new(&place, AskKind::Cut, Color::Red, text);
-        r.agent = Some(a.key.clone());
-        crate::messages::asks::raise(p, r);
-    } else {
-        a.status = AgentStatus::Idle;
-        a.owed = Some(retry_of(p.state, a, job, true, false));
-    }
+    a.status = AgentStatus::Cut;
+    a.owed = None;
+    let place = crate::messages::places::card_of(p.state, &a.place).map_or(a.place.to_string(), |c| c.to_string());
+    let text = match lost {
+        Some(what) => {
+            p.journal("turn.lost", Some(place.as_str()), json!({"job": job.id.as_str(), "what": what}));
+            let new = crate::container::anew(p, a);
+            format!("{}'s turn was lost: {what}. Nothing more runs until `resume --agent {}`.{new}", a.key, a.key)
+        }
+        None => format!("{}'s turn was cut; nothing more runs until it is resumed.", a.key),
+    };
+    let mut r = crate::messages::asks::Raise::new(&place, AskKind::Cut, Color::Red, text);
+    r.agent = Some(a.key.clone());
+    crate::messages::asks::raise(p, r);
     Settlement::Cut
 }
 
@@ -398,7 +388,6 @@ fn apply_reply(
             if !super::closing::running(p, &a.key) {
                 a.status = AgentStatus::Idle;
             }
-            a.cuts = 0;
             p.put_agent(a.clone());
             let gate = crate::lifecycle::replies::raises_gate(p, &who, &r);
             let round = super::children::job_round(p, &who, job);

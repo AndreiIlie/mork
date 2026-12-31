@@ -278,7 +278,6 @@ pub(crate) fn send_return_request(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>
     let again = "Once its gates pass again, it is verified again and enters the merge queue at its back.";
     let ask = format!("{text}\n\nSet it right as your role says; it goes through its gates again. {again}");
     let headline = "Returned from verification".to_owned();
-    // A failed suite's request names its log's copy in the card's clone (fac-164).
     let told = match tip {
         Some(tip) => Told::Fix {
             card: id.clone(),

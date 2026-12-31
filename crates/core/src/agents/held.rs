@@ -53,7 +53,7 @@ fn release_one(p: &mut Poster<'_>, mut f: Agent) {
         return;
     }
     let live = card.is_none_or(|c| c.stage.is_live());
-    // A stop, a hold or a second cut waits for its resume, whose replayed turn ends before the news.
+    // A stop, a hold or a cut waits for its resume, whose replayed turn ends before the news.
     let stays = f.paused || matches!(f.status, AgentStatus::Error { .. } | AgentStatus::Cut | AgentStatus::Stopped);
     if live && held.waking && (waking(&f) || stays) {
         return;

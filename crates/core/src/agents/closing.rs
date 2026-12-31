@@ -34,7 +34,6 @@ pub fn retire(p: &mut Poster<'_>, key: &AgentKey, remove: bool, config: &Config)
     a.owed = Some(Owed::Lesson);
     a.paused = false;
     a.wake_after = false;
-    a.cuts = 0;
     ready(&mut a);
     let card = crate::messages::places::card_of(p.state, &a.place);
     p.journal("closing.owed", card.as_ref().map(CardId::as_str), json!({"agent": key, "remove": remove}));
@@ -139,7 +138,6 @@ pub fn resume(p: &mut Poster<'_>, id: &CardId) {
             // A request the closing turn held is owed now; that turn, or a correction of it, is not.
             a.owed = a.wake_after.then_some(Owed::Wake);
             a.wake_after = false;
-            a.cuts = 0;
             if matches!(a.status, AgentStatus::Waiting { .. }) {
                 super::seats::end_wait(&mut a);
             }
@@ -169,8 +167,7 @@ fn ready(a: &mut Agent) {
     }
 }
 
-/// A closing turn settled: asked again after a limit's reset, a first cut or a refused reply; else
-/// its feedback filed, and its seat goes or stays.
+/// Settles a closing turn, keeping it owed for an account retry or a correction of a refused reply.
 pub(super) fn ended(p: &mut Poster<'_>, mut a: Agent, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Settlement {
     // Its card's round began meanwhile (fac-275): whatever this turn ends as, nothing of it is applied.
     if a.retiring.as_ref().is_some_and(|r| r.resumed) {
@@ -225,17 +222,10 @@ fn stopped(a: &mut Agent, job: &Job) {
     }
 }
 
-// A limit reached waits for its reset, and a first cut runs once more (1.4.6.4): the closing turn
-// is owed again, asked anew.
 fn again(p: &mut Poster<'_>, a: &mut Agent, job: &Job, end: &JobEnd, ctx: Ctx<'_>) -> Option<Settlement> {
     let how = match end {
         JobEnd::Failed { words } => waits(p, a, job, words, &SessionSeen::default(), ctx)?,
         JobEnd::Finished { reply: Err(words), session, .. } => waits(p, a, job, words, session, ctx)?,
-        JobEnd::Cut { lost: None, .. } if a.cuts == 0 && job.spec.container.is_none() => {
-            a.cuts = 1;
-            a.status = AgentStatus::Idle;
-            Settlement::Cut
-        }
         JobEnd::Cut { .. } | JobEnd::Stopped | JobEnd::Finished { reply: Ok(_), .. } => return None,
     };
     a.owed = Some(Owed::Lesson);

@@ -158,7 +158,7 @@ pub struct TurnPlan {
     pub specification_bytes: usize,
     pub resume: bool,
     pub corrects: Option<JobId>,
-    /// A cut turn's retry: the cut job it runs again, the same logical turn to the door.
+    /// The earlier job treated as the same logical turn for door calls, if any.
     pub retry_of: Option<JobId>,
     /// Whether this retry's single automatic agy entity-404 allowance is already spent.
     pub entity_not_found_retried: bool,
@@ -302,7 +302,7 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     if a.session.is_none() {
         a.session = session.map(SessionId::new);
     }
-    // Its first turn names its `io/` folder, kept for the seat's lifetime (fac-654).
+    // Reservations use the first job ID to distinguish seats that have already launched.
     a.io.get_or_insert_with(|| job.id.as_str().to_owned());
     let mut job = job.clone();
     job.chosen_by = a.choice.as_ref().map(|c| c.by.clone());

@@ -22,7 +22,6 @@ pub fn new_agent(who: &Who) -> Agent {
         completion_wake: false,
         build_wake: false,
         held_reports: None,
-        cuts: 0,
         paused: false,
         last_prompt: None,
         not_before: None,

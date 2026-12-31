@@ -414,8 +414,8 @@ When blocked, state what you need in `message`, set `ask` to true and end `block
 One correction is allowed; a second refusal is the turn's error.
 A topic reviewer's first valid `review-fail` without a finding gets one confirmation prompt, including when it follows a malformed reply.
 The reviewer adds the findings or repeats the empty failure to confirm it.
-A cut turn runs once more, checking first what it already did.
-A second cut in a row, or a turn lost in a container, raises a red `cut` ask, and the seat runs nothing until it or its card is resumed.
+A cut or lost turn raises a red `cut` ask, and the seat runs nothing until it or its card is resumed.
+A cut closing turn ends without a retry or an ask.
 A message to a cut seat waits as news and never restarts it.
 A failed turn raises an error ask; a message or `resume` runs it again.
 A researcher's or reviewer's turn its provider refuses for a content policy raises no error ask.

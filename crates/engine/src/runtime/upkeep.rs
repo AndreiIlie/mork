@@ -91,10 +91,6 @@ impl Engine {
             let _ = std::fs::remove_dir_all(home.job(id));
         }
         let users = ArtifactUsers::new(&self.state);
-        // Older builds' seats had folders here, with copies of the logins in them.
-        for path in [home.homes(), home.seat_ios()].iter().flat_map(|root| files::child_dirs(root)).flatten() {
-            let _ = std::fs::remove_dir_all(path);
-        }
         let state = &self.state;
         // A card that can't be read keeps its folders until it can.
         let unsettled = |card: &CardId| match state.cards.get(card) {

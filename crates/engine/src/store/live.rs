@@ -195,7 +195,7 @@ impl Store {
             Some(Owed::Continue { of, .. }) => Some(of.clone()),
             _ => None,
         }));
-        // The jobs a loaded one corrects or retries: what its logical turn is (fac-1); a short retry's request.
+        // Corrections and retries need their logical turn and the first job of a retried opening request.
         while !wanted.is_empty() {
             for id in std::mem::take(&mut wanted) {
                 if tried.insert(id.clone()) && !s.jobs.contains_key(&id) {

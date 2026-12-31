@@ -152,7 +152,7 @@ fn drop_queued(state: &State, a: &mut Agent, n: u32, running: Option<&Job>, only
 
 /// Clears what a seat keeps of a turn that is never replayed; its session and its choices stay.
 pub(crate) fn forget(a: &mut Agent) {
-    (a.last_prompt, a.not_before, a.cuts) = (None, None, 0);
+    (a.last_prompt, a.not_before) = (None, None);
     (a.confirm_empty_review, a.confirm_outward) = (None, None);
 }
 

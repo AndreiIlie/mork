@@ -347,12 +347,6 @@ pub(crate) fn verdict(run: &CheckRun, project: &str, ctx: Ctx<'_>) -> Result<Fou
     if run.is_plain() {
         return crate::queue::run_faults::plain(run, project, ctx);
     }
-    if run.folder_dirty {
-        return Err("the checks folder has uncommitted changes".into());
-    }
-    if run.folder_moved {
-        return Err("the checks folder moved while they ran".into());
-    }
     match report_verdict(run.exit, run.report.as_ref(), &run.located) {
         Ok(0) => Ok(Found::Passed),
         Ok(n) => Ok(Found::Findings(n)),

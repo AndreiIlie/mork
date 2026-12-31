@@ -66,7 +66,7 @@ pub(crate) fn opened(p: &mut Poster<'_>, rc: &Card) {
     let stopped = |a: &Agent| a.paused && matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped);
     let Some(mut a) = p.agent(&foreman(&rc.id)).filter(|a| waits(rc) && stopped(a)) else { return };
     if !super::gone(p.state, &a) {
-        (a.status, a.paused, a.cuts) = (AgentStatus::Idle, false, 0);
+        (a.status, a.paused) = (AgentStatus::Idle, false);
         p.put_agent(a);
     }
 }

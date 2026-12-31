@@ -80,7 +80,7 @@ Mini-Mork feeds each CLI through `crates/engine/src/jobs/feed.rs` and the driver
 - **Claude Code:** stages mid-turn messages on live `stream-json` stdin with `shouldQuery: false`, fail-closed `PreToolUse` hooks (`onFailure: "block"`), and `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME=1`.
 - **Codex:** steers active turns over the Codex app-server JSON-RPC stream.
 - **Antigravity (`agy`):** queues messages for the next turn while parsing the structured event stream.
-- **Mistral Vibe (`vibe`):** drives `vibe-app-server` turns over stdio JSON-RPC with pre-turn OIDC, session, model and explicit `max` reasoning verification, live `turn/steer` and `turn/interrupt`, and JSON Patch stream projection (`crates/engine/src/cli/vibe_stream.rs`).
+- **Mistral Vibe (`vibe`):** drives `vibe-app-server` turns over stdio JSON-RPC with pre-turn OIDC, session, model and explicit `max` reasoning verification, live `turn/steer`, and JSON Patch stream projection (`crates/engine/src/cli/vibe_stream.rs`).
 
 Mini-Mork can outlive an engine restart. If a link or Mini-Mork dies, its replacement can reconnect to the holder using the recorded input and output offsets. A container that stopped can still have a complete reply. If the end of the turn was lost, Mork raises a `cut` ask and waits for `resume`. Reload checks the target's Mini-Mork protocols against the containers it must keep.
 

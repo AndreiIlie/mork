@@ -1,4 +1,4 @@
-//! CLI credentials shared between seat homes. Host-side operations stay under the opened directory.
+//! Shared CLI credentials and the files handed to container turns. Host-side operations stay under the opened directory.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, Permissions};

@@ -199,7 +199,7 @@ pub struct ReplyMessage {
     #[serde(default)]
     pub kind: Option<Intent>,
     pub text: String,
-    /// Files of the seat's `io/` folder carried with the message into its recipient's turn (fac-278, fac-654).
+    /// Reply schema 14 keeps this field. A message naming any image is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
 }

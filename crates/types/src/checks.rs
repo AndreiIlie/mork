@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::ids::Sha;
 
 /// `checks`: a shell command run exactly as written, or the older table whose command takes `--base` and `--json`,
-/// writes a report and comes from a checks folder.
+/// writes a report and runs in the clone alongside the project files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checks {
     Plain(String),
@@ -33,7 +33,7 @@ impl Checks {
         matches!(self, Self::Plain(_))
     }
 
-    /// What a run of them made now is credited to, before its folder's commit or its image is known.
+    /// The settings a checks pass must match, before the container image is known.
     pub fn by(&self) -> ChecksBy {
         ChecksBy {
             plain: self.is_plain(),
@@ -171,7 +171,7 @@ pub struct ChecksBy {
     /// The older form's folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
-    /// The ID of the image its container was made from; none for a run on the host.
+    /// The container image ID when known. Historical host runs have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
 }

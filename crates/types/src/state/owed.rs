@@ -39,7 +39,7 @@ impl LoginAccount {
 pub enum Owed {
     /// News woke it.
     Wake,
-    /// A cut turn's one retry: the cut note, then the cut prompt (1.4.6.4).
+    /// The stored request to run again in full, including any retry notes.
     Retry {
         prompt: String,
         resume: bool,
@@ -51,11 +51,10 @@ pub enum Owed {
         /// The seq the retried turn's news reached, kept: the retry is given what it was (fac-51).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         seen: Option<u64>,
-        /// The job whose prompt carries the request it runs again (fac-626): a session holding that prompt word
-        /// for word is asked to continue it instead.
+        /// The first job of an opening request, used to recover its original reply contract.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request: Option<JobId>,
-        /// The cut job it runs again: the same logical turn to the door. None for any other retry.
+        /// The earlier job treated as the same logical turn for door calls, if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         retries: Option<JobId>,
         /// Whether this turn's single automatic retry on agy's exact entity-404 error is already spent.

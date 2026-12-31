@@ -56,19 +56,11 @@ impl Home {
     pub fn job(&self, id: &str) -> PathBuf {
         self.jobs().join(id)
     }
-    /// The folders that older builds gave their seats for files.
-    pub fn seat_ios(&self) -> PathBuf {
-        self.root.join("io")
-    }
     pub fn boards(&self) -> PathBuf {
         self.root.join("boards")
     }
     pub fn tools(&self) -> PathBuf {
         self.root.join("tools")
-    }
-    /// The homes that older builds gave their seats.
-    pub fn homes(&self) -> PathBuf {
-        self.root.join("homes")
     }
     pub fn login_home(&self) -> PathBuf {
         self.root.join("login-home")

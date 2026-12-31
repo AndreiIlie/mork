@@ -189,7 +189,7 @@ impl Engine {
         (place, card)
     }
 
-    // The first of the corrections and cut retries a job continues: the dedup scope.
+    // Linked retries and corrections share the first job’s scope for duplicate calls.
     fn logical_turn(&self, job: Option<&JobId>) -> Option<JobId> {
         let mut at = job?.clone();
         for _ in 0..64 {

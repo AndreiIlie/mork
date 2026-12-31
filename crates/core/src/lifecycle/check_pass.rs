@@ -1,5 +1,4 @@
-//! When a recorded pass of the checks still counts: on its own commit, with the command, the checks folder's commit or the
-//! container's image that a run would have now.
+//! A recorded checks pass counts for the same commit, checks settings and container image.
 
 use mork_types::Sha;
 use mork_types::card::Card;

@@ -150,7 +150,6 @@ pub fn resumed(state: &State, a: &mut Agent) {
             (a.owed, a.wake_after) = (Some(Owed::Wake), false);
         }
     }
-    a.cuts = 0;
 }
 
 // The turn runs again first; a wake queued behind it follows once that ends.
