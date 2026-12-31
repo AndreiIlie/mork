@@ -11,7 +11,9 @@ The operator can request verification of an eligible PR or a branch with `review
 No `/merge` is waited for.
 Each entry goes straight to verification on its own candidate, in `merging`.
 Suites and candidate checks need a test slot.
-Only checks run without a suite on a PR candidate, ours or a colleague's, are exempt.
+Only a PR review card running candidate checks without a suite is exempt.
+This covers reviews of a colleague's PR and reviews of our card's PR at a head no verification passed.
+A full card's own candidate checks still need a slot even when its PR is open.
 A new head the poller reads on a pull request or branch under review starts verification again on the same card.
 A running PR review keeps its round when the new head has the same diff against the same destination commit and produces the same candidate tree.
 Our card's new head takes it out, and passing its checks puts it back.
