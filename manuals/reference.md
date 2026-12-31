@@ -16,8 +16,9 @@ A last required `true` or `false` takes one word, and a word after it is refused
 
 In the window, a `/` command whose first word is a card's ID acts on that card, and one without acts on the room it is typed in.
 An ID typed exactly wins, then the one card that matches in any case; several such cards are named and nothing is sent.
-A first word that looks like a card's ID but isn't one (`pr-`, `branch-` or `lookback-` with the rest wrong, or letters, a hyphen and a digit, as in `utf-8`) is refused.
-To send such a word as text, name the field: `/say --text "utf-8 is wrong"`, `/close --why "utf-8 is fixed"`.
+A first word that looks like a card's ID but isn't one (`pr-`, `branch-` or `lookback-` with the rest wrong, or letters, a hyphen and a digit that don't form a valid card ID, as in `utf-8x` or `pr-bad`) is refused.
+A valid `<letters>-<n>` form such as `utf-8` is read as a card ID, not refused as malformed.
+To send either as text, name the field: `/say --text "utf-8 is wrong"`, `/close --why "utf-8x is fixed"`.
 
 ## Configuration
 

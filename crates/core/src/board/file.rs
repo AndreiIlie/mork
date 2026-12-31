@@ -154,8 +154,5 @@ pub fn next_id(prefix: &str, ids: &[String]) -> String {
 /// A card's id: letters, a dash, a number, and sub-numbers (`EX-583.1`). It names the card's
 /// clone, room and record, so nothing else is taken (R14).
 pub fn valid_id(id: &str) -> bool {
-    let Some((prefix, rest)) = id.split_once('-') else { return false };
-    !prefix.is_empty()
-        && prefix.bytes().all(|b| b.is_ascii_alphabetic())
-        && rest.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    mork_types::target::valid_board_id(id)
 }

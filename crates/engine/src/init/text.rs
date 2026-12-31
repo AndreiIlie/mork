@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use mork_types::config::Cli;
+pub(super) use mork_types::target::valid_prefix;
 use serde::Serialize;
 
 use super::detect::Tools;
@@ -62,19 +63,11 @@ pub(super) fn global(tools: &Tools, bin_tools: &Path, assets: Option<&Path>, aut
 
 pub(super) fn name(root: &Path, given: Option<&str>) -> Result<String, String> {
     let name = given.or_else(|| root.file_name()?.to_str()).unwrap_or("");
-    if !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    {
+    if mork_types::target::valid_project_name(name) {
         Ok(name.into())
     } else {
         Err("pass --name with a project name using letters, digits, dots, underscores or dashes".into())
     }
-}
-
-pub(super) fn valid_prefix(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
 pub(super) fn prefix(name: &str, given: Option<&str>) -> Result<String, String> {
