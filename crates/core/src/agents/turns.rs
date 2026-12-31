@@ -333,8 +333,12 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     };
     let agent = &switched;
     let mut a = agent.clone();
+    let mut p = crate::post::Poster::for_ctx(state, ctx);
+    if let Some(s) = switch {
+        super::models::switch_line(&mut p, agent, &s);
+    }
     if matches!(a.owed, Some(Owed::Wake)) {
-        consume_news(&mut a, state.next_seq);
+        consume_news(&mut a, p.next_seq);
     }
     super::closing::launched(&mut a);
     super::prompt::held::launched(&mut a, job);
@@ -378,12 +382,8 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     job.after_expiry = super::expiry::goes_on(agent).is_some();
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
-    let mut p = crate::post::Poster::for_ctx(state, ctx);
     d.changes.push(Change::PutJob(Box::new(job)));
     d.changes.push(Change::PutAgent(a));
-    if let Some(s) = switch {
-        super::models::switch_line(&mut p, agent, &s);
-    }
     crate::sandbox::launched(&mut p, agent);
     crate::container::launched(&mut p, agent);
     p.finish(&mut d);
