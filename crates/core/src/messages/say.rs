@@ -54,7 +54,7 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
     if delivery == Some(Delivery::Now)
         && let Some(e) = crate::decide::buzz::stopping(state, from, Some(&who.key), true)
     {
-        return crate::decide::buzz::buzzed(from, cmd, e);
+        return crate::decide::buzz::buzzed(state, from, cmd, e);
     }
     let label = who.key.as_str().rsplit('/').find(|p| *p != "dm").unwrap_or("");
     let mut p = Poster::for_ctx(state, ctx);

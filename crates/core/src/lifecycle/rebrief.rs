@@ -16,7 +16,7 @@ use crate::state::State;
 /// `brief <card> [words]`, past the buzz: withdraws the card's submission and asks its specification's holder for a
 /// new plan, carrying the words.
 pub(super) fn back(state: &State, from: &Sender, card: &CardId, words: Option<&str>, ctx: Ctx<'_>) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = super::id_exact_or_lowercase(state, card);
     let Some(c) = state.cards.get(&id).cloned() else { return Decision::refused(format!("no card `{card}`")) };
     if let Err(why) = briefable(state, &c) {
         return Decision::refused(why);

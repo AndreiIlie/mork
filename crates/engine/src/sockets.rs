@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 
-use mork_types::protocol::{Answer, ErrorBody, ErrorCode, Frame, Hello, HelloLine, MAX_LINE, Request};
+use mork_types::protocol::{Answer, ComposerRequest, ErrorBody, ErrorCode, Frame, Hello, HelloLine, MAX_LINE, Request};
 use mork_types::state::Sender;
 
 use crate::access::Access;
@@ -171,6 +171,13 @@ pub enum Incoming {
     Request {
         conn: Arc<Conn>,
         req: Request,
+        sender: Option<Sender>,
+        job: Option<mork_types::JobId>,
+    },
+    /// A line typed in the web composer, which the engine reads as a command or answers itself.
+    Composer {
+        conn: Arc<Conn>,
+        req: ComposerRequest,
         sender: Option<Sender>,
         job: Option<mork_types::JobId>,
     },
@@ -353,8 +360,8 @@ fn handle_line(
     text: &str,
     sender: &mut Option<Option<(Sender, Option<mork_types::JobId>)>>,
 ) {
-    let req: Request = match serde_json::from_str(text) {
-        Ok(r) => r,
+    let asked = match asked(text, conn.origin) {
+        Ok(a) => a,
         Err(e) => {
             let id =
                 serde_json::from_str::<serde_json::Value>(text).ok().and_then(|v| v.get("id")?.as_u64()).unwrap_or(0);
@@ -362,12 +369,30 @@ fn handle_line(
         }
     };
     if !shared.ready.load(Ordering::SeqCst) {
-        conn.answer(req.id, Err(ErrorBody::new(ErrorCode::Recovering, "Mork is recovering")));
+        let (Asked::Command(Request { id, .. }) | Asked::Composer(ComposerRequest { id, .. })) = asked;
+        conn.answer(id, Err(ErrorBody::new(ErrorCode::Recovering, "Mork is recovering")));
         return;
     }
     let who = sender.get_or_insert_with(|| identify(conn, &shared.jobs_dir)).clone();
     let (sender, job) = who.map_or((None, None), |(s, j)| (Some(s), j));
-    let _ = tx.send(Incoming::Request { conn: Arc::clone(conn), req, sender, job });
+    let conn = Arc::clone(conn);
+    let _ = tx.send(match asked {
+        Asked::Command(req) => Incoming::Request { conn, req, sender, job },
+        Asked::Composer(req) => Incoming::Composer { conn, req, sender, job },
+    });
+}
+
+enum Asked {
+    Command(Request),
+    Composer(ComposerRequest),
+}
+
+// The web bridge comes in on the operator's socket: only there is a composer's line read.
+fn asked(text: &str, origin: Origin) -> serde_json::Result<Asked> {
+    serde_json::from_str(text).map(Asked::Command).or_else(|e| match origin {
+        Origin::Operator => serde_json::from_str(text).map(Asked::Composer).map_err(|_| e),
+        Origin::Agent => Err(e),
+    })
 }
 
 // The sender, known once per connection: the socket says the operator unless the peer runs in an

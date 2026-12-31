@@ -68,14 +68,15 @@ pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Dec
 }
 
 fn card(state: &State, id: &str) -> Result<Card, Decision> {
-    state
-        .cards
-        .get(&CardId::new(id.to_lowercase()))
-        .cloned()
-        .ok_or_else(|| Decision::refused(format!("no card `{id}`")))
+    card_exact_or_lowercase(state, id).cloned().ok_or_else(|| Decision::refused(format!("no card `{id}`")))
 }
 
 /// Finds the loaded card with this spelling, falling back to lowercase if it is absent.
 pub fn card_exact_or_lowercase<'a>(state: &'a State, id: &str) -> Option<&'a Card> {
     state.cards.get(id).or_else(|| state.cards.get(id.to_lowercase().as_str()))
+}
+
+/// The ID of the card [`card_exact_or_lowercase`] finds, or the lowercase one when none is loaded.
+pub fn id_exact_or_lowercase(state: &State, id: &str) -> CardId {
+    card_exact_or_lowercase(state, id).map_or_else(|| CardId::new(id.to_lowercase()), |c| c.id.clone())
 }

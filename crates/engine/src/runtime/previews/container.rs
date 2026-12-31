@@ -91,7 +91,7 @@ impl Engine {
         demo: bool,
         from: Sender,
     ) -> Option<Answer> {
-        let id = CardId::new(card.as_str().to_lowercase());
+        let id = mork_core::lifecycle::id_exact_or_lowercase(&self.state, &card);
         if !self.state.cards.get(&id).is_some_and(clones::owns) {
             return Some(self.preview_cmd(card, action, demo, from));
         }

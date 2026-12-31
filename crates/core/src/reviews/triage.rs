@@ -117,7 +117,7 @@ pub(super) fn answer(
     builder: &[String],
     ctx: Ctx<'_>,
 ) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = crate::lifecycle::id_exact_or_lowercase(state, card);
     let Some(mut c) = state.cards.get(&id).cloned() else {
         return Decision::refused(format!("no card `{card}`"));
     };
