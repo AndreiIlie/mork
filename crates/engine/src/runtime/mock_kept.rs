@@ -5,7 +5,7 @@ use std::path::Path;
 
 use mork_types::CardId;
 
-use super::handoff::{preserve_folder, recorded};
+use super::handoff::{preserve_with_modes, recorded};
 use crate::paths::Home;
 
 // Where older builds' seats made a card's mock in its clone.
@@ -22,7 +22,7 @@ pub(super) fn keep(home: &Home, card: &CardId, run: u32, clone: &Path) -> Result
     if reused && let Some(kept) = recorded(&to).map_err(failed)? {
         return Ok(Some(kept.files.len()));
     }
-    let kept = preserve_folder(clone, FOLDER, &to).map_err(failed)?;
+    let kept = preserve_with_modes(clone, FOLDER, &to).map_err(failed)?;
     if kept.is_some() {
         crate::files::write_whole(&marker(&to, RUN), run.to_string().as_bytes()).map_err(failed)?;
     }

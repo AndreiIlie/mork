@@ -3,7 +3,7 @@
 
 use std::fs::{File, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use mork_core::memory::HANDOFF;
@@ -26,10 +26,11 @@ impl Engine {
 // files it lacks are added to it. None when nothing is recorded aside.
 fn set_aside(aside: &Path, clone: &Path) -> io::Result<Option<Copied>> {
     if recorded(aside)?.is_none() {
-        return preserve(clone, aside).and_then(|_| recorded(aside));
+        return preserve_with_modes(clone, HANDOFF, aside).and_then(|_| recorded(aside));
     }
     let more = aside.with_file_name(format!("{}.more", aside.file_name().unwrap_or_default().to_string_lossy()));
-    let merged = preserve(clone, &more).and_then(|seen| seen.map_or(Ok(()), |m| add_to(aside, &more, m)));
+    let merged =
+        preserve_with_modes(clone, HANDOFF, &more).and_then(|seen| seen.map_or(Ok(()), |m| add_to(aside, &more, m)));
     let _ = unrecord(&more);
     merged?;
     recorded(aside)
@@ -48,7 +49,9 @@ pub fn settle_aside(aside: &Path, clone: &Path, to: &Path) -> io::Result<Option<
     for f in &kept.files {
         let dest = to.join(&f.path);
         std::fs::create_dir_all(dest.parent().unwrap_or(to))?;
-        std::fs::copy(aside.join(&f.path), dest)?;
+        let mut from = File::open(aside.join(&f.path))?;
+        let mode = from.metadata()?.permissions().mode();
+        write_record(&mut from, &dest, mode)?;
     }
     crate::files::write_whole(&manifest(to), &serde_json::to_vec(&kept).map_err(io::Error::other)?)?;
     Ok(Some(kept))
@@ -139,6 +142,16 @@ pub fn preserve(clone: &Path, to: &Path) -> io::Result<Option<Copied>> {
 
 /// `preserve` of the clone's `folder`: none there keeps an older copy in `to`, an empty one drops it.
 pub fn preserve_folder(clone: &Path, folder: &str, to: &Path) -> io::Result<Option<Copied>> {
+    copy_folder(clone, folder, to, write_record)
+}
+
+pub(super) fn preserve_with_modes(clone: &Path, folder: &str, to: &Path) -> io::Result<Option<Copied>> {
+    copy_folder(clone, folder, to, write_with_mode)
+}
+
+type Writer = fn(&mut File, &Path, u32) -> io::Result<u64>;
+
+fn copy_folder(clone: &Path, folder: &str, to: &Path, write: Writer) -> io::Result<Option<Copied>> {
     let root = match mork_sys::open_beneath(clone, Path::new(folder)) {
         Ok(root) => root,
         Err(e) if not_there(&e) => return Ok(None),
@@ -167,7 +180,7 @@ pub fn preserve_folder(clone: &Path, folder: &str, to: &Path) -> io::Result<Opti
                     Err(e) => return Err(e),
                 }
             } else {
-                kind.is_file() && copy(clone, &Path::new(folder).join(&rel), &rel, to, &mut copied)?
+                kind.is_file() && copy(clone, &Path::new(folder).join(&rel), &rel, to, &mut copied, write)?
             };
             if !kept {
                 copied.skipped.push(rel.to_string_lossy().into_owned());
@@ -183,8 +196,8 @@ pub fn preserve_folder(clone: &Path, folder: &str, to: &Path) -> io::Result<Opti
     Ok(Some(copied))
 }
 
-// The file as it is when opened, if still a regular one, streamed into the records.
-fn copy(clone: &Path, at: &Path, rel: &Path, to: &Path, copied: &mut Copied) -> io::Result<bool> {
+// A seat may have replaced the file since it was listed, so check the opened file.
+fn copy(clone: &Path, at: &Path, rel: &Path, to: &Path, copied: &mut Copied, write: Writer) -> io::Result<bool> {
     let mut from = match mork_sys::open_beneath(clone, at) {
         Ok(f) => f,
         Err(e) if not_there(&e) => return Ok(false),
@@ -198,10 +211,21 @@ fn copy(clone: &Path, at: &Path, rel: &Path, to: &Path, copied: &mut Copied) -> 
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut to_file = File::create_new(&dest)?;
-    let bytes = io::copy(&mut from, &mut to_file)?;
-    // The usable bits only, so a copy runs as its source did: setuid, setgid and sticky aren't carried.
-    to_file.set_permissions(Permissions::from_mode(meta.permissions().mode() & 0o777))?;
+    let bytes = write(&mut from, &dest, meta.permissions().mode())?;
     copied.files.push(HandoffFile { path: rel.to_string_lossy().into_owned(), bytes });
     Ok(true)
+}
+
+fn write_record(from: &mut File, dest: &Path, mode: u32) -> io::Result<u64> {
+    // Restoring a private source mode would mask readers granted access by the records folder's default ACL.
+    let mode = if mode & 0o111 != 0 { 0o755 } else { 0o644 };
+    let mut out = File::options().write(true).create_new(true).mode(mode).open(dest)?;
+    io::copy(from, &mut out)
+}
+
+fn write_with_mode(from: &mut File, dest: &Path, mode: u32) -> io::Result<u64> {
+    let mut out = File::create_new(dest)?;
+    let bytes = io::copy(from, &mut out)?;
+    out.set_permissions(Permissions::from_mode(mode & 0o777))?;
+    Ok(bytes)
 }
