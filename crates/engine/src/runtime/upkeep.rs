@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mork_core::agents::cache;
+use mork_core::agents::{cache, needed_images};
 use mork_core::maintenance::upkeep;
 use mork_core::messages::places;
 use mork_core::reviews::registry;
@@ -16,7 +16,7 @@ use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::config::Config;
 use mork_types::reply::Role;
 
-use super::{Engine, Phase};
+use super::{Engine, Phase, turn_images};
 use crate::paths::Home;
 use crate::store::{self, Store};
 use crate::{builds, clock, door, files};
@@ -89,8 +89,10 @@ impl Engine {
         }
         let _ = self.store.set_meta("last_prune", &now.to_string());
         let home = &self.opts.home;
-        for id in self.store.settled_before(now - upkeep::KEEP_JOBS).unwrap_or_default() {
-            let _ = std::fs::remove_dir_all(home.job(&id));
+        let in_use = jobs_in_use(home, &self.state);
+        let settled = self.store.settled_before(now - upkeep::KEEP_JOBS).unwrap_or_default();
+        for id in settled.iter().filter(|id| !in_use.contains(*id)) {
+            let _ = std::fs::remove_dir_all(home.job(id));
         }
         let mut users = ArtifactUsers::new(home, &self.state);
         match users.keep_warm_review_seats(home, &self.store, &self.ctx.config, now) {
@@ -115,6 +117,19 @@ impl Engine {
         self.sweep_candidates();
         self.sweep_attachments();
     }
+}
+
+/// The jobs whose folders hold a file still needed, however long ago they settled: an image a seat or an open ask
+/// may still read, or the bundle an unfinished take reads.
+pub(crate) fn jobs_in_use(home: &Home, state: &State) -> BTreeSet<String> {
+    let images = needed_images::needed(state);
+    let taken = state.actions.values().filter_map(|a| match (&a.what, a.status) {
+        (ActionWhat::Take { job, .. }, ActionStatus::Pending | ActionStatus::Started | ActionStatus::Held) => {
+            Some(job.as_str())
+        }
+        _ => None,
+    });
+    images.iter().filter_map(|src| turn_images::job_of(home, src)).chain(taken).map(str::to_owned).collect()
 }
 
 #[derive(Default)]

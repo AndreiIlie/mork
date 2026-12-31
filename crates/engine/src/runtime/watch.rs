@@ -343,6 +343,7 @@ impl Engine {
         let masks = self.live_of(&job.id).stream.masks.clone();
         let facts = exit.map(|e| (e.stopped, e.error.as_deref().map(|words| masks.mask(words))));
         let (lost, error) = (self.lost_of(job, dir, exit), facts.clone().and_then(|(_, error)| error));
+        let result = result.map(|r| r.map_err(|words| masks.mask(&words)));
         let words = || cli_words(dir, &masks);
         let end = recovery::end_of(job.stop_requested, facts, result, lost.clone(), session, words);
         self.with_findings(job, lost, error, end)

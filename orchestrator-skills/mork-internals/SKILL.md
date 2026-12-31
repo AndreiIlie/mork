@@ -86,4 +86,4 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   Bring him every candidate cut one at a time, then land the approved cuts in a normal card.
   Never run it while another card rewrites those files.
 - **Disk cleanup** (on the operator's word): measure first (`du -sh <mork home>/*`).
-  Delete only finished job folders (those holding `exit.json`) and bundles older than 120 minutes (`find <mork home>/jobs/.bundles -maxdepth 1 -name '*.bundle' -mmin +120 -delete`).
+  Delete only the job folders that `mork doctor` lists as settled over 3 days ago, which leaves out those still needed, and bundles older than 120 minutes (`find <mork home>/jobs/.bundles -maxdepth 1 -name '*.bundle' -mmin +120 -delete`).

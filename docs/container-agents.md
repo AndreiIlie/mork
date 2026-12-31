@@ -3,7 +3,7 @@
 In a project with `[projects.<name>.container]`, each seat of a report card or look-back, of a full card and its review, or of a standalone branch or PR review, runs in a rootless Docker container of its own.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
-One script runs it on a host you can throw away, in one of ten ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers: Claude and Codex, agy alone, or Vibe alone.
+One script runs it on a host you can throw away, in one of eleven ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a full card with a preview, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers: Claude and Codex, agy alone, or Vibe alone.
 [Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
 [The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
 
@@ -939,7 +939,7 @@ What else Mistral accepts it for, such as making an API key, isn't known: find o
 It can read the file, copy the token and send it anywhere: outbound access is open.
 Mork removes the file after the turn, and a copy goes on working until it ends or the provider revokes it.
 Treat everything that runs there as able to act as that account: what the agents run, what the repository's scripts and packages do, and what the image brings.
-What a turn's commands print stays in Mork's job folder as it was printed, for three days, and with Codex in those of the seat's later turns too: it tells a resumed thread's past again.
+What a turn's commands print stays in Mork's job folder as it was printed, normally for three days and longer while something still needs a file from that job, and with Codex in those of the seat's later turns too: it tells a resumed thread's past again.
 
 **A review finding's script runs in other seats' containers.**
 A reviewer writes it, and the foreman and the builder that fixes the finding run it as themselves, each in its own container, where its own access token can be read.

@@ -193,6 +193,7 @@ fn on_retrying(st: &mut StreamState, params: &Value, end: u64) {
     let cat = params.get("category").and_then(Value::as_str).unwrap_or("retrying");
     let detail = params.get("detail").and_then(Value::as_str).map(str::trim).unwrap_or("");
     let words = if detail.is_empty() { cat.to_owned() } else { format!("{cat} · {detail}") };
+    let words = st.masks.mask(&words);
     turn::detail(st, &format!("retry\0{end}"), None, DetailKind::Text, &words);
     st.retry = Some(turn::cut_to(&words, turn::DETAIL_MAX).0);
 }
@@ -351,10 +352,11 @@ fn effect_words(
     {
         return command::display(raw, field("description"), &st.masks);
     }
+    let path = || field("filePath").map(|p| claude::path_words(&st.masks.mask(p), &st.folder, &st.home));
     let words = match kind {
-        "file_read" => field("filePath").map(|p| format!("Read {}", claude::path_words(p, &st.folder, &st.home))),
-        "file_edit" => field("filePath").map(|p| format!("Changed {}", claude::path_words(p, &st.folder, &st.home))),
-        "file_write" => field("filePath").map(|p| format!("Wrote {}", claude::path_words(p, &st.folder, &st.home))),
+        "file_read" => path().map(|p| format!("Read {p}")),
+        "file_edit" => path().map(|p| format!("Changed {p}")),
+        "file_write" => path().map(|p| format!("Wrote {p}")),
         "file_search" => field("pattern").map(|p| format!("Searched for {p}")),
         "web_search" => field("query").map(|q| format!("Searched the web for {q}")),
         "web_fetch" => field("url").map(|u| format!("Fetched {u}")),
@@ -367,7 +369,7 @@ fn effect_words(
         .or_else(|| detail.get("toolName").and_then(Value::as_str))
         .unwrap_or(kind)
         .to_owned();
-    (words.unwrap_or(fallback), None)
+    (st.masks.mask(&words.unwrap_or(fallback)), None)
 }
 
 fn error_flags(st: &mut StreamState, err: Option<&Value>) {
