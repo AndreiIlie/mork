@@ -65,19 +65,20 @@ pub fn within(pid: i32, id: &str) -> std::io::Result<bool> {
     Ok(text.lines().filter_map(|l| l.strip_prefix("0::")).any(|path| path.split('/').any(|part| part == scope)))
 }
 
-/// Checks that container `id`, whose first process is `pid`, runs in [`SLICE`] under its limit.
-pub fn limited(pid: i32, id: &str) -> Result<(), String> {
+/// Checks that container `id`, whose first process is `pid`, runs in [`SLICE`] under its limit: the outer error is that
+/// it couldn't be read, the inner one what is wrong with it.
+pub fn limited(pid: i32, id: &str) -> Result<Result<(), String>, String> {
     let file = format!("/proc/{pid}/cgroup");
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
     let path = text.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or_default();
     let parent = path.strip_suffix(&format!("/docker-{id}.scope")).filter(|p| p.ends_with(&format!("/{SLICE}")));
     let Some(parent) = parent else {
-        return Err(format!("the container runs in the cgroup `{path}`, not in {SLICE}"));
+        return Ok(Err(format!("the container runs in the cgroup `{path}`, not in {SLICE}")));
     };
     let file = format!("{CGROUPS}{parent}/memory.high");
     let high = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
     if high.trim() == MEMORY_HIGH {
-        return Ok(());
+        return Ok(Ok(()));
     }
-    Err(format!("{SLICE} has memory.high {}, not {MEMORY_HIGH}: set MemoryHigh=16G on it", high.trim()))
+    Ok(Err(format!("{SLICE} has memory.high {}, not {MEMORY_HIGH}: set MemoryHigh=16G on it", high.trim())))
 }

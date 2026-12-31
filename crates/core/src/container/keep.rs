@@ -1,12 +1,12 @@
 // A container that can't be used, that Docker lost, or whose seat or run has ended: what waits for `resume`, and its
 // removal once its builder's unfinished work is kept.
 
-use mork_types::CardId;
 use mork_types::action::ActionWhat;
-use mork_types::ask::{AskKind, Color};
+use mork_types::ask::{Ask, AskKind, Color};
 use mork_types::container::{Container, Phase};
 use mork_types::mini::Recorded;
 use mork_types::state::{Agent, AgentStatus, Settlement};
+use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
 
 use super::{clones, of_seat, put, rounds, verify};
@@ -83,16 +83,19 @@ pub(crate) fn settled(p: &mut Poster<'_>, a: &mut Agent) {
     }
 }
 
+// How the ask of a hold begins, by which `resume` knows it from the seat's other error asks.
+fn unusable(key: &AgentKey) -> String {
+    format!("{key}'s container can't be used: ")
+}
+
 // The seat's turn stays owed behind a red ask until `resume`; a closing turn is given up.
 pub(super) fn hold(p: &mut Poster<'_>, a: Agent, words: &str) {
     if a.retiring.is_some() {
         let how = Settlement::Failed { words: words.to_owned() };
         return crate::agents::closing::settled(p, a, &how);
     }
-    let text = format!(
-        "{}'s container can't be used: {words}. Nothing of it runs on the host; `resume --agent {}` tries again.",
-        a.key, a.key
-    );
+    let text =
+        format!("{}{words}. Nothing of it runs on the host; `resume --agent {}` tries again.", unusable(&a.key), a.key);
     held(p, a, words, text);
 }
 
@@ -189,8 +192,10 @@ pub(crate) fn carry(p: &mut Poster<'_>, card: &CardId, old_run: u32, new_run: u3
     }
 }
 
-/// `resume` frees the seat of a container gone from Docker: its asks are answered, and its next turn gets a new one.
+/// `resume` answers the seat's ask that its container can't be used. If Docker lost the container, the seat's other error
+/// asks and its cut asks are answered too, and its next turn gets a new one.
 pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent, ctx: Ctx<'_>) {
+    tried_again(p, &a.key);
     let Some(c) = of_seat(p.state, a).filter(|c| c.phase == Phase::Gone && !in_use(p.state, c)).cloned() else {
         return;
     };
@@ -198,6 +203,16 @@ pub(crate) fn resumed(p: &mut Poster<'_>, a: &Agent, ctx: Ctx<'_>) {
     let card = c.card.clone();
     remove(p, c);
     clones::replaced(p, a, &card, ctx);
+}
+
+// Left open, the ask would swallow the same failure's next one: an open ask isn't raised twice in the same words.
+fn tried_again(p: &mut Poster<'_>, key: &AgentKey) {
+    let begins = unusable(key);
+    let its = |x: &&Ask| x.open && x.kind == AskKind::Error && x.agent.as_ref() == Some(key);
+    let open: Vec<_> = p.all_asks().filter(its).filter(|x| x.text.starts_with(&begins)).map(|x| x.id.clone()).collect();
+    for id in open {
+        asks::close_one(p, id.as_str());
+    }
 }
 
 fn in_use(state: &State, c: &Container) -> bool {

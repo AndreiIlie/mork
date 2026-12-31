@@ -88,7 +88,7 @@ fn made(home: &Home, job: &str) -> Result<bool, String> {
     let started = docker.inspect_container(&name)?;
     if started.state.running {
         let pid = i32::try_from(started.state.pid).map_err(|_| format!("invalid pid {}", started.state.pid))?;
-        rootless::limited(pid, &started.id)?;
+        rootless::limited(pid, &started.id)??;
         // The work waits for this byte. One that ended meanwhile says why itself.
         let _ = attached.stream.write_all(b"\n");
     }
