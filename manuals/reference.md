@@ -1704,8 +1704,13 @@ Example: `mork ctl spawn ex-550 researcher --task-file "<Mork home>/work/ex-550/
 
 ### ack
 
-Answers a `new-pr` or `answer` ask without acting on it, closes an alarm ask (not one holding an action: its retry or drop answers that), or closes an error ask of a card that has ended (done or closed).
-An agent's `ack` of an alarm is buzzed: only the operator or an orchestrator closes one.
+Closes an open ask without acting on it.
+Only the operator or the orchestrator that owns an `answer` ask may acknowledge it.
+Only the operator or an orchestrator may acknowledge an alarm.
+
+Agents cannot use `ack` on either kind, even on their own cards.
+Any sender may acknowledge a `new-pr` ask or an error ask of a card that has ended (done or closed).
+An alarm holding an action requires a retry or drop.
 
 Answers `{"ack": {"ask"}}`.
 Refused for another kind of ask, an alarm holding an action, or one not open.
@@ -2100,6 +2105,8 @@ Example: `mork ctl review.branch web feature/reader --difficulty 3.0`
 ### post
 
 Posts a PR review card's findings as inline comments on its PR.
+Only the operator or an orchestrator may send `post`.
+Every agent is refused.
 
 One comment per finding; one already made isn't made again.
 Completed PR reviews post automatically; `post` can request any findings not yet posted.
