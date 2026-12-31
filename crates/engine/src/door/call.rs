@@ -349,10 +349,15 @@ fn keep_store(home: &Home, id: &str) {
 
 const LOST: &str = "its ssh connection ended with no conclusive result: it may have run there";
 const CUT_AT_BOUND: &str = "its query was cut at its deadline or cap";
+const TIMED_OUT: &str = "it passed its deadline";
 
 // A query cut while it ran, still running on its server, is no plain result: the operator is asked.
 fn unstopped(ran: &mork_types::door_plan::Ran) -> bool {
     (ran.timed_out || ran.truncated) && ran.stopped == Some(false)
+}
+
+fn read_timed_out(plan: &Plan, ran: &mork_types::door_plan::Ran) -> bool {
+    ran.timed_out && !matches!(plan, Plan::Run { .. })
 }
 
 // `Guard` when nothing ran (the dispatcher's word, or no transport); else its outcome is unknown.
@@ -364,7 +369,7 @@ fn interpret(
 ) -> Result<Value, ActionFailure> {
     let c = captured.map_err(|err| guard(format!("its transport didn't start: {err}")))?;
     if c.timed_out {
-        return Err(unknown("it passed its deadline"));
+        return Err(unknown(TIMED_OUT));
     }
     match answer_of(&c) {
         Some(DispatchAnswer { refused: Some(why), .. }) => {
@@ -374,6 +379,7 @@ fn interpret(
         Some(a @ DispatchAnswer { ran: Some(_), .. }) if a.ran.as_ref().is_some_and(unstopped) => {
             Err(still_running(UNSTOPPED, session_of(d, Some(&a))))
         }
+        Some(DispatchAnswer { ran: Some(ran), .. }) if read_timed_out(&e.plan, &ran) => Err(unknown(TIMED_OUT)),
         Some(DispatchAnswer { ran: Some(ran), .. }) => Ok(super::output::shape(&e.plan, &ran, &e.bounds, r)),
         _ => {
             let err = r.mask_text(&String::from_utf8_lossy(&c.stderr), true);
@@ -414,6 +420,7 @@ pub fn found(home: &Home, bin: &Path, a: &Action, r: &Redactor) -> Found {
     match answer {
         Some(DispatchAnswer { ran: Some(ran), .. }) if ran.lost => held(LOST),
         Some(DispatchAnswer { ran: Some(ran), .. }) if unstopped(&ran) => held(CUT_AT_BOUND),
+        Some(DispatchAnswer { ran: Some(ran), .. }) if read_timed_out(&e.plan, &ran) => held(TIMED_OUT),
         Some(DispatchAnswer { ran: Some(ran), .. }) => {
             let v = super::output::shape(&e.plan, &ran, &e.bounds, r);
             let _ = durable(&d.join("receipt.json"), &v.to_string());
