@@ -114,7 +114,7 @@ pub struct StreamState {
     pub compacted: bool,
     /// Some of the stream is missing: Docker no longer had it (a sandbox's turn).
     pub output_lost: bool,
-    /// The known secrets a shell step's label and command are masked with; none by default.
+    /// The known secrets tool labels, commands, retry notices and failed-turn errors are masked with; none by default.
     pub masks: std::sync::Arc<crate::secrets::Secrets>,
     pub(super) vibe: vibe_stream::VibeState,
 }

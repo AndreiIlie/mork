@@ -289,7 +289,7 @@ fn step(st: &mut StreamState, u: &Value, conversation: String) {
     let detailed = raw.is_some() || file.is_some();
     let (words, command) = match raw {
         Some(c) => super::command::display(c, None, &st.masks),
-        None => (file.unwrap_or_else(|| tool.to_owned()), None),
+        None => (st.masks.mask(&file.unwrap_or_else(|| tool.to_owned())), None),
     };
     let words = words.chars().take(100).collect();
     match st.steps.iter_mut().find(|s| s.id == id) {
@@ -320,7 +320,7 @@ fn file_words(st: &StreamState, tool: &str, u: &Value) -> Option<String> {
         _ => return None,
     };
     let path = u.pointer("/tool_info/parameters/Path").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty());
-    path.map(|p| format!("{verb} {}", super::claude::path_words(p, &st.folder, &st.home)))
+    path.map(|p| format!("{verb} {}", super::claude::path_words(&st.masks.mask(p), &st.folder, &st.home)))
 }
 
 // Its counts are the conversation's so far, across resumes: input apart from cache reads, output with thinking.
