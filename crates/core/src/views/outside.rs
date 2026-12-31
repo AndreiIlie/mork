@@ -37,8 +37,6 @@ pub struct Outside {
     pub seat_costs: BTreeMap<CardId, Vec<mork_types::about::SeatCost>>,
     /// Each card's clone folder, where a finding's `file:line` opens (5.7.5).
     pub clones: BTreeMap<CardId, String>,
-    /// The agents whose `mork test` waits for a slot now (4.9).
-    pub slot_waits: std::collections::BTreeSet<AgentKey>,
     /// The files the card's agents' turns produced, newest first (fac-105).
     pub outputs: BTreeMap<CardId, Vec<mork_types::seen::OutputFile>>,
     /// Each live card's suite runs' counts so far, by job (fac-697).

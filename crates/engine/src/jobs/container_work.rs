@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::container_clone::{Fresh, clone};
-use super::sandbox_work::{KEEP, KEEP_AS};
 use super::work::{
     BundleIn, Order as RunOrder, WorkError, dirty_paths, fetch_forward, fetch_in, git, git_no_hooks, io_err, local_base,
 };
@@ -379,7 +378,6 @@ fn kept(dir: &Path, known: &[String], out: &Path) -> Result<PathBuf, WorkError> 
     let made = Command::new("sh")
         .args(["-c", KEEP, "sh", &dir.display().to_string()])
         .args(known)
-        .env(KEEP_AS, "container")
         .stdout(to)
         .stderr(Stdio::piped())
         .output()
@@ -388,4 +386,58 @@ fn kept(dir: &Path, known: &[String], out: &Path) -> Result<PathBuf, WorkError> 
         return Ok(out.to_path_buf());
     }
     refused(format!("the clone's unfinished work couldn't be packed: {}", String::from_utf8_lossy(&made.stderr).trim()))
+}
+
+const KEEP: &str = r#"umask 077
+d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT && cd "$1" && shift && mkdir "$d/all" || exit 1
+if [ -d .git/mork/handoff ]; then cp -RP .git/mork/handoff/. "$d/all/" || exit 1; fi
+o=container; if [ -e "$d/all/$o" ]; then o=$o.mork; fi
+mkdir "$d/all/$o" || exit 1
+not=
+for c in "$@"; do if git cat-file -e "$c^{commit}" 2>/dev/null; then not="$not ^$c"; fi; done
+n=$(git rev-list --count HEAD --branches $not) || exit 1
+if [ "$n" -gt 0 ]; then git bundle create -q "$d/all/$o/commits.bundle" HEAD --branches $not || exit 1; fi
+i=$(git rev-parse --git-path index)
+if [ -e "$i" ]; then cp "$i" "$d/index" || exit 1; fi
+GIT_INDEX_FILE="$d/index" git add -A || exit 1
+GIT_INDEX_FILE="$d/index" git diff --cached --binary HEAD > "$d/all/$o/changes.patch" || exit 1
+[ -s "$d/all/$o/changes.patch" ] || rm "$d/all/$o/changes.patch"
+rmdir "$d/all/$o" 2>/dev/null
+chmod -R u+rwX "$d/all" && tar -cf - -C "$d/all" ."#;
+
+/// Unpacks a pack that came from a seat's clone into the new folder `into`. GNU tar neither leaves the folder it unpacks
+/// into nor follows a link it made there.
+pub(crate) fn unpack(home: &Path, packed: &Path, into: &Path) -> Result<(), String> {
+    let words = |e: io::Error| format!("{}: {e}", into.display());
+    std::fs::create_dir_all(into).map_err(words)?;
+    let (from, to) = (packed.display().to_string(), into.display().to_string());
+    let argv = ["tar", "--no-same-owner", "--no-same-permissions", "-xf", &from, "-C", &to];
+    const ENV: [&str; 11] = [
+        "HOME",
+        "PATH",
+        "LANG",
+        "USER",
+        "LOGNAME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+    ];
+    let env: Vec<_> = ENV.into_iter().filter_map(|k| Some((k.to_owned(), std::env::var(k).ok()?))).collect();
+    let out = super::launch::short_clean(
+        home,
+        &argv,
+        Path::new("/"),
+        std::time::Duration::from_secs(5 * 60),
+        &env,
+        Stdio::null(),
+        Stdio::piped(),
+    )
+    .map_err(|e| format!("tar couldn't run: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!("tar failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
 }

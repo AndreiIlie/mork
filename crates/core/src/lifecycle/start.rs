@@ -55,11 +55,10 @@ fn startable(p: &Poster<'_>, id: &CardId, ctx: Ctx<'_>) -> Result<(), String> {
     super::carried::taken(p.state, id, None).map_or(Ok(()), Err)
 }
 
-/// A preview port remains assigned to its card for its entire live run, a sandbox's until it is gone.
+/// A preview port remains assigned to its card for its entire live run.
 pub fn live_card_ports(state: &State) -> impl Iterator<Item = (u16, &CardId)> {
     let cards = state.cards.values().filter(|c| c.stage.is_live());
-    let ports = cards.filter_map(|c| Some((c.port?, &c.id)));
-    ports.chain(state.sandboxes.values().map(|s| (s.port, &s.card)))
+    cards.filter_map(|c| Some((c.port?, &c.id)))
 }
 
 /// The configured range of concrete preview ports.
@@ -100,18 +99,7 @@ fn start_in(
     let (mut c, bc, prior) = prepared(p, id, mode, &options.carries, ctx)?;
     c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
     c.description = bc.description.clone();
-    let sandboxed = crate::sandbox::selected(&c.project, mode, ctx);
-    if sandboxed && options.visual {
-        return Err(format!(
-            "{id}'s builder runs in a sandbox, which visual mode doesn't cover: start it without --visual"
-        ));
-    }
-    if sandboxed && !crate::attachments::of_run(p.state, &c).is_empty() {
-        return Err(format!(
-            "{id}'s builder runs in a sandbox, which can't be given its attachments: detach them first"
-        ));
-    }
-    let visual = !sandboxed && super::visual::of_run(&c, options.visual, prior.as_ref())?;
+    let visual = super::visual::of_run(&c, options.visual, prior.as_ref())?;
     let owns = crate::container::clones::owns(&c);
     super::stops::stop_owed(p, id, ctx);
     c.acceptance = bc.acceptance.clone();
@@ -132,7 +120,6 @@ fn start_in(
     c.visual = visual;
     c.first_seq = p.state.next_seq;
     p.put_card(c.clone());
-    crate::sandbox::reserve(p, &c, ctx)?;
     choice::assign(p, &mut agent, Why::Start, None, ctx)?;
     start_seats(p, &c, agent);
     // Merged since the last list, a carried PR would land the run: it is read at once (fac-171).
@@ -169,7 +156,6 @@ fn prepared<'s>(
 ) -> Result<(Card, &'s BoardCard, Option<Card>), String> {
     startable(p, id, ctx)?;
     let bc = p.state.board.get(id).ok_or_else(|| format!("no configured board holds {id}"))?;
-    crate::sandbox::room(p.state, &bc.project, mode, ctx)?;
     let prior = p.card(id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
@@ -276,7 +262,6 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ctx<'_>) 
         }
         let id = c.id.clone();
         p.put_card(c);
-        crate::sandbox::based(p, &id, &at);
         p.intent(Intent::StartJob { purpose: Purpose::Clone { card: id, at, branch } });
     }
 }
@@ -313,7 +298,7 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
 /// Everything made: the board's status, its own card's and each it carries, then the mode's first turn once this
 /// run's writes are done (4.3.3, M3.23). A card with no board file goes straight on.
 pub fn made(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
-    if card.stage != Stage::Starting || crate::sandbox::awaited(p, &card.id) {
+    if card.stage != Stage::Starting {
         return;
     }
     if let Some(project) = ctx.config.projects.get(&card.project) {

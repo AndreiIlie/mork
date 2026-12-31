@@ -203,11 +203,6 @@ impl Engine {
             let (steps, doing, turn) = (seen.steps.clone(), seen.doing.clone(), seen.turn.clone());
             o.agents.insert(key.clone(), AgentSeen { steps, doing, context, turn, list: seen.list.clone() });
         }
-        for p in &self.pipe.slots.parked {
-            if let mork_types::state::Sender::Agent(k) = &p.from {
-                o.slot_waits.insert(k.clone());
-            }
-        }
         if let Some(id) = card {
             self.card_outside(&mut o, id);
         }

@@ -232,7 +232,7 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
         }
         // A door call's outcome reaches its requester by its answer, or by news when asked or held (fac-1, fac-632).
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } | ActionWhat::Door(_) => {}
-        ActionWhat::RemoveSandbox { .. } => crate::sandbox::removed(p, what, &v),
+        ActionWhat::RemoveSandbox { .. } => {}
         ActionWhat::RemoveContainer { card, name, .. } => crate::container::removed(p, card, name, &v),
         ActionWhat::RemoveClone { card: c, run, .. } => {
             crate::memory::handed_off(p, c, *run, &v);
@@ -455,7 +455,6 @@ pub fn settle_held(state: &State, id: &str, how: &str, note: Option<&str>, ctx: 
             a.words = Some(DROPPED_BY_OPERATOR.to_owned());
             p.journal("action.dropped", a.what.card().map(CardId::as_str), json!({"id": a.id, "words": a.words}));
             let left = json!({"left_in_docker": true});
-            crate::sandbox::removed(&mut p, &a.what, &left);
             if let ActionWhat::RemoveContainer { card, name, .. } = &a.what {
                 crate::container::removed(&mut p, card, name, &left);
             }

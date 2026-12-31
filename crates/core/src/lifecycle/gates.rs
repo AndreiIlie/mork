@@ -258,7 +258,6 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
     card.lines = t.lines;
     p.put_card(card.clone());
     if moved {
-        crate::sandbox::work::taken(p, &card);
         crate::container::clones::taken(p, &card);
     }
     super::overlaps::compare(p, &id, ctx);
@@ -305,12 +304,7 @@ pub(crate) fn owed_checks(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
     let check = |w: &Purpose| matches!(w, Purpose::Check { card, .. } if card == id);
     let waiting = c.gates.checks_waiting.is_some() || c.gates.slot_wait.is_some();
     let held = c.failed_job.as_ref().is_some_and(|w| !check(w));
-    if waiting
-        || held
-        || crate::queue::refresh::pending(p, check)
-        || crate::agents::checkout::head_coming(p, id)
-        || crate::sandbox::work::awaits_clone(p, &c)
-    {
+    if waiting || held || crate::queue::refresh::pending(p, check) || crate::agents::checkout::head_coming(p, id) {
         return;
     }
     start_checks(p, c, ctx);
@@ -333,12 +327,8 @@ pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     card.gates.checking = Some(head.clone());
     let fork = card.fork.clone().unwrap_or_else(|| head.clone());
     let id = card.id.clone();
-    let waits = crate::sandbox::work::awaits_clone(p, &card);
     p.put_card(card);
     asks::close(p, id.as_str(), &[AskKind::Checks]);
-    if waits {
-        return;
-    }
     crate::queue::leases::start_job(p, Purpose::Check { card: id, head, fork }, ctx);
 }
 
@@ -373,8 +363,7 @@ pub(crate) fn verdict(run: &CheckRun, project: &str, ctx: Ctx<'_>) -> Result<Fou
     }
 }
 
-/// Why a checks run's exit and report can't be trusted (4.7.5), or its findings' count: the gate's,
-/// and `mork test --checks`'s (fac-165). `located` is each finding's place in the clone.
+/// Why a checks run's exit and report can't be trusted (4.7.5), or its findings' count.
 pub fn report_verdict(
     exit: Option<i32>,
     report: Option<&Value>,

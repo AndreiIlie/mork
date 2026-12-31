@@ -50,8 +50,6 @@ pub struct SessionSeen {
     pub taken: Vec<u64>,
     /// Its model answered the turn's prompt (fac-620): what the prompt sent is in its session.
     pub answered: bool,
-    /// Part of its output was gone before its sandbox's client could read it.
-    pub output_lost: bool,
     /// Its session was compacted during the turn (fac-620): it holds none of what it was sent before.
     pub compacted: bool,
 }
@@ -108,14 +106,10 @@ pub(super) fn cut_noted(prompt: &str) -> String {
 /// The agents owed a turn that may launch now: owed, unpaused, past any reset, no job unsettled, of a
 /// live card (fac-146) whose turns the merge queue doesn't hold (fac-10), past its other turn holds.
 pub fn due(state: &State, ctx: Ctx<'_>) -> Vec<AgentKey> {
-    wanted(state, ctx).filter(|a| !boxed_unready(state, a)).map(|a| a.key.clone()).collect()
+    wanted(state, ctx).filter(|a| !crate::container::unready(state, a)).map(|a| a.key.clone()).collect()
 }
 
-fn boxed_unready(state: &State, a: &Agent) -> bool {
-    crate::sandbox::unready(state, a) || crate::container::unready(state, a)
-}
-
-/// The agents whose turn waits at most for the check of their sandbox or container.
+/// The agents whose turn waits at most for the check of their container.
 pub(crate) fn wanted<'a>(state: &'a State, ctx: Ctx<'a>) -> impl Iterator<Item = &'a Agent> {
     let (config, now) = (ctx.config, ctx.now);
     state
@@ -200,7 +194,7 @@ fn launchable(
         switch = super::models::launch(state, ctx.config, &mut a, ctx.now);
         super::fresh::at_boundary(state, &mut a, ctx, prepared.map(|j| !j.opening));
     }
-    (super::checkout::launchable(state, &a) && !boxed_unready(state, &a)).then_some((a, switch))
+    (super::checkout::launchable(state, &a) && !crate::container::unready(state, &a)).then_some((a, switch))
 }
 
 /// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.
@@ -227,8 +221,7 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
     let resume = resume && a.session_started;
     let mut short = request.filter(|_| resume).map(|r| short(state, a, (r, codex_exec)));
     let mut specification = super::prompt::after_compaction(state, a);
-    let boxed = crate::sandbox::turn_line(state, a, images.len());
-    if let Some(place) = boxed.or_else(|| crate::container::turn_line(state, a, images.len())) {
+    if let Some(place) = crate::container::turn_line(state, a, images.len()) {
         specification.push_str(&place);
         images.clear();
     }
@@ -384,7 +377,6 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "agent": a.key.as_str()}));
     d.changes.push(Change::PutJob(Box::new(job)));
     d.changes.push(Change::PutAgent(a));
-    crate::sandbox::launched(&mut p, agent);
     crate::container::launched(&mut p, agent);
     p.finish(&mut d);
     d

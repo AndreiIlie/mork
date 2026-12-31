@@ -96,9 +96,6 @@ pub(crate) fn unrun(p: &mut Poster<'_>, purpose: &Purpose, words: &str) {
 /// Cancels unrecorded work, preserving a stopped job's retry and releasing its lease.
 pub(crate) fn stop_owed(p: &mut Poster<'_>, purpose: &Purpose, ctx: Ctx<'_>) {
     let Some(mut c) = purpose.card().and_then(|c| p.card(c)) else { return };
-    if matches!(purpose, Purpose::Install { cloned: None, .. }) {
-        crate::sandbox::work::uninstalled(p, &c);
-    }
     // The caller finishes stopping or ending the card before it keeps the train and its waiting imports.
     let refresh = matches!(purpose, Purpose::Bundle { refresh: Some(_), .. });
     let train = crate::queue::order::is_train(Some(purpose));
@@ -121,9 +118,6 @@ fn settlement(end: &JobEnd) -> Settlement {
 }
 
 fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &JobEnd, ctx: Ctx<'_>) -> Settlement {
-    if let (Purpose::Sandbox { card, step }, JobEnd::Finished { reply: Ok(v), .. }) = (purpose, end) {
-        crate::sandbox::note(p, card, *step, v);
-    }
     let card = purpose.card().and_then(|c| p.card(c));
     // Non-bundle work settling after a card ended must never revive it, retry, or raise asks (fac-664).
     if let Some(c) = card.as_ref().filter(|c| !c.stage.is_live() && !matches!(purpose, Purpose::Bundle { .. })) {
@@ -131,15 +125,7 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
             let _ = crate::queue::candidates::stale(p, c, purpose);
             crate::queue::train::maintain(p, c.project.as_str(), ctx);
         }
-        if matches!((purpose, end), (Purpose::Sandbox { .. }, e) if settlement(e) != Settlement::Applied) {
-            crate::sandbox::work::unstarted(p, &c.id);
-        }
         return settlement(end);
-    }
-    if let (Purpose::Install { cloned: None, .. }, Some(c)) = (purpose, &card)
-        && settlement(end) != Settlement::Applied
-    {
-        crate::sandbox::work::uninstalled(p, c);
     }
     match (end, card) {
         (JobEnd::Finished { reply: Ok(v), .. }, Some(c)) => finished(p, c, purpose, job, v, ctx),
@@ -199,7 +185,6 @@ fn finished(
     }
     match purpose {
         Purpose::Clone { at, .. } if card.mode == Mode::Review => review_cloned(p, card, at, v, None, ctx),
-        Purpose::Clone { at, .. } if card.stage != Stage::Starting => crate::sandbox::work::cloned(p, card, at, ctx),
         Purpose::Clone { at, .. } => {
             clones::started_at(p, &mut card, at);
             crate::lifecycle::start::cloned(p, card, v, ctx);
@@ -215,14 +200,10 @@ fn finished(
             if clones::owns(&card) {
                 answered(p, purpose);
             }
-            crate::sandbox::work::ready(p, card, ctx);
         }
         Purpose::Install { cloned: None, .. } => crate::lifecycle::start::made(p, card, ctx),
         Purpose::Bundle { base_in, pushed, .. } => match serde_json::from_value::<CloneStatus>(v.clone()) {
             Ok(s) => {
-                if v["started"] == true {
-                    crate::sandbox::work::restarted(p, &card.id);
-                }
                 let (id, card) = (card.id.clone(), bundled(p, card, base_in.as_ref().filter(|_| !pushed)));
                 crate::lifecycle::gates::bundle_ended(p, card, job, s, ctx);
                 crate::queue::joins::bundle_ran(p, &id, base_in.as_ref());
@@ -239,13 +220,12 @@ fn finished(
             Ok(m) => crate::queue::candidates::made(p, card, purpose, m, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
-        Purpose::Sandbox { step, .. } => crate::sandbox::stepped(p, card, *step, ctx),
         Purpose::TrainRun { .. } => match serde_json::from_value::<FinalRun>(v.clone()) {
             Ok(run) => crate::queue::runs::ran(p, card, purpose, run, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         // A build settles as `BuildEnded` (1.8), never here.
-        Purpose::Build { .. } | Purpose::Snapshot { .. } => {}
+        Purpose::Sandbox { .. } | Purpose::Build { .. } | Purpose::Snapshot { .. } => {}
     }
     Settlement::Applied
 }

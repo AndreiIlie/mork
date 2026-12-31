@@ -47,25 +47,10 @@ pub fn request(
     max_body: usize,
     timeout: Option<Duration>,
 ) -> Result<Response, AttachError> {
-    request_with(socket, method, target, &[], body, max_body, timeout)
-}
-
-/// As [`request`], with `headers` of the caller's own.
-pub fn request_with(
-    socket: &Path,
-    method: &str,
-    target: &str,
-    headers: &[(&str, &str)],
-    body: Option<&[u8]>,
-    max_body: usize,
-    timeout: Option<Duration>,
-) -> Result<Response, AttachError> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
     stream.set_read_timeout(timeout)?;
-    let mut all = vec![("Connection", "close")];
-    all.extend(headers);
-    write_request(&mut stream, method, target, body, &all)?;
+    write_request(&mut stream, method, target, body, &[("Connection", "close")])?;
     let head = read_response_head(&mut stream, timeout)?;
     let body = read_response_body(stream, head.status, &head.headers, head.extra, max_body)?;
     Ok(Response { status: head.status, headers: head.headers, body })
@@ -93,35 +78,6 @@ pub fn upgrade_tcp(socket: &Path, method: &str, target: &str, body: Option<&[u8]
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
     Ok(Upgraded { stream, trailing: head.extra })
-}
-
-/// Upgrades `target` to a WebSocket speaking `protocol`; a refusal comes back as the response it was.
-pub fn upgrade_websocket(
-    socket: &Path,
-    target: &str,
-    protocol: &str,
-    key: &str,
-) -> Result<Result<Upgraded, Response>, AttachError> {
-    let mut stream = UnixStream::connect(socket)?;
-    stream.set_write_timeout(Some(CONTROL_TIMEOUT))?;
-    let headers = [
-        ("Connection", "Upgrade"),
-        ("Upgrade", "websocket"),
-        ("Sec-WebSocket-Version", "13"),
-        ("Sec-WebSocket-Key", key),
-        ("Sec-WebSocket-Protocol", protocol),
-    ];
-    write_request(&mut stream, "GET", target, None, &headers)?;
-    let head = read_response_head(&mut stream, Some(CONTROL_TIMEOUT))?;
-    if head.status != 101 {
-        let body = read_response_body(stream, head.status, &head.headers, head.extra, 64 * 1024)?;
-        return Ok(Err(Response { status: head.status, headers: head.headers, body }));
-    }
-    let accepted = find_header(&head.headers, "sec-websocket-accept") == Some(&crate::web::frames::accept_key(key));
-    if !accepted || find_header(&head.headers, "sec-websocket-protocol") != Some(protocol) {
-        return Err(AttachError::Protocol("Docker answered another WebSocket than the one asked for".into()));
-    }
-    Ok(Ok(Upgraded { stream, trailing: head.extra }))
 }
 
 /// Extracts a readable Docker Engine error message from an HTTP error response body.

@@ -60,8 +60,6 @@ pub fn stop_jobs(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
         .jobs
         .values()
         .filter(|j| j.settled.is_none() && !j.stop_requested && Some(&j.id) != p.ending.as_ref())
-        // Docker may finish what a killed client asked for: the step ends by itself and says what exists.
-        .filter(|j| !matches!(j.purpose, Some(Purpose::Sandbox { .. })))
         .filter(|j| agents.contains(&j.owner) || j.purpose.as_ref().and_then(|x| x.card()) == Some(id))
         .cloned()
         .collect();
@@ -146,11 +144,9 @@ fn stop(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
 }
 
 /// Runs a card's stopped or failed job again, but for what is owed apart: its checks, on the newest head
-/// (`gates::owed_checks`), and a seat's clone. A sandboxed card's clone is made anew.
+/// (`gates::owed_checks`), and a seat's clone.
 pub(crate) fn rerun(p: &mut Poster<'_>, c: &Card, work: &Purpose, ctx: Ctx<'_>) {
-    if crate::sandbox::work::remade(p, c, work) {
-        crate::sandbox::work::resumed(p, c);
-    } else if !matches!(work, Purpose::Check { .. } | Purpose::SeatClone { .. }) {
+    if !matches!(work, Purpose::Check { .. } | Purpose::SeatClone { .. }) {
         crate::queue::members::retry(p, &c.id, work, ctx);
     }
 }
@@ -185,7 +181,6 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     c.gates.slot_wait = c.gates.slot_wait.take().filter(|w| !matches!(w, Purpose::Check { .. }));
     let failed = c.failed_job.take().map(|w| crate::container::clones::rerun(state, &c, w));
     p.put_card(c.clone());
-    crate::sandbox::work::resumed(&mut p, &c);
     for k in agents_of(&p, &cid) {
         let Some(mut a) = p.agent(&k) else { continue };
         crate::agents::seats::resumed(state, &mut a);

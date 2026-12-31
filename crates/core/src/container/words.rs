@@ -195,14 +195,27 @@ Whatever a process here can read, it can send out. No other agent's container ca
 reaches a server you start here, but for a card's preview while the operator has it on.\n";
 
 const REST: &str = "\
-`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch` \
-and `door file.get` don't: run the checks, and only the tests of what you touched or need to prove, directly.\n\
+`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `watch` \
+and `door file.get` don't. Run the checks, and only the tests of what you touched or need to prove, directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
 `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
 Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
 the login file in `/run/mork/login` or a copy of it.\n\
 You can't be shown images, and your replies and messages can carry none.\n";
 
-/// What `mork test` is told in a container.
-pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks, and only the tests of what you \
-touched or need to prove, directly in it";
+pub(super) fn restarted() -> String {
+    String::from(
+        "Docker stopped your container since your last turn, and Mork started it again. Your files and session are as you \
+         left them, and every script you had left running has ended.\n\n",
+    )
+}
+
+pub(super) fn unshown(images: usize) -> String {
+    if images == 0 {
+        return String::new();
+    }
+    format!(
+        "{images} image(s) came with this turn's news and can't be shown in a container: ask for a description if you need \
+         one.\n\n"
+    )
+}

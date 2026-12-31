@@ -35,18 +35,6 @@ pub fn start_mini(bin: &Path, dir: &Path, home_root: &Path) -> io::Result<()> {
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("the Mini-Mork didn't start: {status}"))) }
 }
 
-/// A long-lived child its caller owns and ends: `mork live-check`'s scratch mork (1.11).
-/// Its output goes to `log`.
-pub fn child(home_root: &Path, argv: &[String], env: &[(String, String)], log: &Path) -> io::Result<Child> {
-    let (program, args) = argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
-    proclog::record(home_root, "app", argv, "", false);
-    let out = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
-    let err = out.try_clone()?;
-    let mut cmd = Command::new(program);
-    without_git_env(&mut cmd);
-    cmd.args(args).envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(out).stderr(err).spawn()
-}
-
 /// A short command (1.2.3): a plain child of the app, with a timeout. It never outlives the
 /// call: on the timeout it is killed.
 pub fn short(home_root: &Path, argv: &[&str], cwd: &Path, timeout: Duration) -> io::Result<Output> {

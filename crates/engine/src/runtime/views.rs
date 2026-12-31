@@ -96,7 +96,7 @@ fn bounded(mut v: PlaceView) -> PlaceView {
     for a in v.agents.iter_mut().chain(v.sessions.iter_mut()).chain(review_seats) {
         match &mut a.doing {
             Doing::Working { step: w } | Doing::Error { words: w } => *w = cut_to(w, WORDS_MAX).0,
-            Doing::WaitingForSlot | Doing::WaitingOnYou | Doing::Idle => {}
+            Doing::WaitingOnYou | Doing::Idle => {}
         }
     }
     if let Some(t) = v.triage.as_mut() {

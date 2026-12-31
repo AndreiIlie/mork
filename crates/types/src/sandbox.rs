@@ -71,39 +71,3 @@ pub enum Step {
     Create,
     Start,
 }
-
-/// `sandbox-turn.json` in a job's folder: what its host client knows of the process it runs in the VM.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TurnFile {
-    /// Docker's ID of the process, saved before the task is sent to it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub process: Option<String>,
-    #[serde(default)]
-    pub task: Task,
-    /// The last output chunk written to `out.jsonl`, and that file's length then.
-    #[serde(default)]
-    pub sequence: u64,
-    #[serde(default)]
-    pub length: u64,
-    /// How often in a row a client began and got no further.
-    #[serde(default)]
-    pub tries: u32,
-    /// The client brought the turn to its end: one that died otherwise is replaced.
-    #[serde(default)]
-    pub ended: bool,
-    /// What was lost, once Docker showed that the turn can't end by itself.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lost: Option<String>,
-}
-
-/// How far a turn's task got.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Task {
-    #[default]
-    None,
-    /// Handed to Docker, which confirms nothing.
-    Sent,
-    /// Claude's own stream showed that it began.
-    Taken,
-}

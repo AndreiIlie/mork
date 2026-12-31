@@ -11,7 +11,6 @@ use serde_json::json;
 use crate::decide::{Ctx, Intent};
 use crate::messages::requests::{ask_fix_or_join, tell_agent};
 use crate::post::Poster;
-use crate::sandbox::work::Base;
 use crate::state::Change;
 
 /// Identifies a submission's join, whose base-side paths haven't been read.
@@ -83,11 +82,6 @@ pub fn start(p: &mut Poster<'_>, id: &CardId, again: bool, recover: Option<Sha>)
     if importing(p, id) {
         p.journal("join.import.waits", Some(id.as_str()), json!({"tip": tip}));
         return;
-    }
-    match crate::sandbox::work::base(p, &c, &tip, pushed) {
-        Some(Base::Held) => return bundle_ran(p, id, Some(&tip)),
-        Some(Base::Refused) => return,
-        None => {}
     }
     let card = id.clone();
     let purpose = Purpose::Bundle { card, base_in: Some(tip), recover, refresh: None, writer: None, pushed };

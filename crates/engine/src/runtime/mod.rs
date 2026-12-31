@@ -46,12 +46,9 @@ mod retries;
 mod review_proofs;
 mod review_threads;
 mod routing;
-mod sandbox_turns;
-mod sandboxes;
 mod say_images;
 mod search;
 mod settings;
-mod slots;
 mod snapshot_work;
 mod startup;
 mod suite_logs;
@@ -240,7 +237,7 @@ pub struct Engine {
     pub door: door::DoorRt,
     /// The orchestrators' open hooks, by project (fac-119, fac-244).
     pub hooks: hooks::Hooks,
-    /// The haiku runs that wake the orchestrators (fac-265).
+    /// The queued lines for waiting orchestrators.
     pub wakes: wakes::Wakes,
     /// The empty folders unwalled closing turns run in where a clone was (fac-147), removed once
     /// no turn is in them.
@@ -252,7 +249,7 @@ pub struct Engine {
     /// The announced Codex resets feed's poll (fac-843).
     pub codex_resets: codex_resets::Poller,
     update_check: update_check::Poller,
-    relay: relayed::RelayRt,
+    relay: Option<crate::relay::Relayed>,
     links: containers::Links,
     uploads: transfers::Uploads,
     attaching: BTreeMap<u64, crate::attachments::Incoming>,
@@ -374,7 +371,6 @@ impl Engine {
         self.work_changed(&d.changes);
         self.state.commit(&d.changes);
         self.clear_fresh_seen(&d.changes);
-        self.sandboxes_changed(&d.changes);
         self.containers_changed(&d.changes);
         self.drop_bundles(&used);
         self.wakes_note(&d.changes, &ended);
@@ -423,7 +419,6 @@ impl Engine {
             | Intent::Notify { .. }
             | Intent::WriteRecord { .. }
             | Intent::ReadPr { .. }
-            | Intent::SlotFreed
             | Intent::CopyProofs { .. }
             | Intent::RemoveHandoff { .. } => self.pipe.later.push(intent.clone()),
         }
@@ -477,7 +472,6 @@ impl Engine {
         self.publish_steps();
         self.upkeep();
         self.poll_tunnels();
-        self.relay_tick();
         self.containers_tick();
         self.reload_due();
     }
@@ -488,7 +482,7 @@ impl Engine {
         self.shared.ready.store(false, std::sync::atomic::Ordering::SeqCst);
         self.end_limits_read();
         self.finish_renewal();
-        self.end_wakes();
+        self.settle_waiting_wakes();
         self.hooks_settle();
         self.previews_end();
         // Batches written during preview teardown settle before exit (fac-665).

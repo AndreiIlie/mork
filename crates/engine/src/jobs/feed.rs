@@ -223,9 +223,7 @@ impl<W: Write> Feed<W> {
     }
 }
 
-/// The messages written into the turn's `input/` and not in `sent`, in their order; a file being written is named with a
-/// dot, and one written whole that doesn't read never will.
-pub fn delivered(job: &JobDir, sent: &BTreeSet<u64>) -> Vec<(u64, Option<Delivery>)> {
+fn delivered(job: &JobDir, sent: &BTreeSet<u64>) -> Vec<(u64, Option<Delivery>)> {
     let Ok(entries) = std::fs::read_dir(job.input()) else { return Vec::new() };
     let mut seqs: Vec<u64> = entries
         .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".json")?.parse().ok())

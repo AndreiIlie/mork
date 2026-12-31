@@ -76,9 +76,6 @@ pub fn changeable<'s>(state: &'s State, card: &CardId) -> Result<&'s BoardCard, 
     let id = &bc.id;
     if let Some(run) = runs(state, &bc.project, id).find(|c| c.stage.is_live()) {
         let whose = if run.id == *id { String::new() } else { format!(", which carries {id}") };
-        if state.sandboxes.contains_key(&run.id) {
-            return Err(format!("{}{whose} runs in a sandbox, which can't be given attachments", run.id));
-        }
         if run.mode == Mode::Full && crate::lifecycle::facts::outline_approved(run) {
             return Err(format!(
                 "{id}'s attachments are frozen: {}{whose} has an approved outline. `brief {}` reopens them, and the \

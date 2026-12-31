@@ -8,7 +8,6 @@ use mork_types::reply::Role;
 use mork_types::view::{AgentLight, StageAt, StageKind, StageMark};
 
 use super::findings::{current_round, folded_review};
-use super::outside::Outside;
 use super::status::agent_light;
 use super::timeline::{Mark, Point, Totals};
 use crate::queue::runs::{NO_SUITE, configured_suite};
@@ -81,13 +80,7 @@ pub(super) fn stage_times(mode: Mode, totals: &Totals) -> Vec<(String, i64)> {
         .collect()
 }
 
-pub(super) fn build_pipeline(
-    state: &State,
-    card: &Card,
-    points: &[Point],
-    outside: &Outside,
-    config: &Config,
-) -> Vec<StageMark> {
+pub(super) fn build_pipeline(state: &State, card: &Card, points: &[Point], config: &Config) -> Vec<StageMark> {
     let own = steps_for(card.mode);
     let current = current_step(state, card).and_then(|s| own.iter().position(|&x| x == s));
     let ended = !card.stage.is_live();
@@ -102,7 +95,7 @@ pub(super) fn build_pipeline(
                 _ => StageAt::ToCome,
             };
             let count = (at != StageAt::ToCome).then(|| step_count(state, card, step)).flatten();
-            let sub = (at == StageAt::Current).then(|| step_sub(state, card, step, outside, config)).flatten();
+            let sub = (at == StageAt::Current).then(|| step_sub(state, card, step, config)).flatten();
             StageMark {
                 kind: step.kind(),
                 label: step.label().to_owned(),
@@ -209,17 +202,17 @@ fn step_count(state: &State, card: &Card, step: Step) -> Option<String> {
     }
 }
 
-fn step_sub(state: &State, card: &Card, step: Step, outside: &Outside, config: &Config) -> Option<String> {
+fn step_sub(state: &State, card: &Card, step: Step, config: &Config) -> Option<String> {
     match step {
-        Step::Verify => verify_sub(state, card, outside, config),
+        Step::Verify => verify_sub(state, card, config),
         Step::Land => land_sub(state, card, config),
-        Step::Review => review_sub(state, card, outside),
+        Step::Review => review_sub(state, card),
         Step::Build => rollover_brief(card).then(|| "Plan".to_owned()),
         Step::Spec | Step::Report | Step::Done => None,
     }
 }
 
-pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside, config: &Config) -> Option<String> {
+pub(super) fn verify_sub(state: &State, card: &Card, config: &Config) -> Option<String> {
     if let Some(t) = &card.triage {
         let k = t.items.len();
         let word = if k == 1 { "finding waits" } else { "findings wait" };
@@ -235,7 +228,7 @@ pub(super) fn verify_sub(state: &State, card: &Card, outside: &Outside, config: 
     if matches!(card.stage, Stage::Checks | Stage::Ready) {
         return Some(if card.gates.slot_wait.is_some() { "waiting for a slot" } else { "checks" }.to_owned());
     }
-    let working = folded_review(state, card).map_or(0, |rc| reviewer_counts(state, rc, outside).0);
+    let working = folded_review(state, card).map_or(0, |rc| reviewer_counts(state, rc).0);
     let rev = (working > 0).then(|| {
         let word = if working == 1 { "reviewer" } else { "reviewers" };
         format!("{working} {word} working")
@@ -339,9 +332,9 @@ fn land_short(state: &State, card: &Card) -> String {
     }
 }
 
-pub(super) fn review_sub(state: &State, card: &Card, outside: &Outside) -> Option<String> {
+pub(super) fn review_sub(state: &State, card: &Card) -> Option<String> {
     let pr = card.pr.map(|n| format!("PR #{n}"));
-    let (working, total) = reviewer_counts(state, card, outside);
+    let (working, total) = reviewer_counts(state, card);
     let rev = if working > 0 && total > 0 {
         let word = if total == 1 { "reviewer" } else { "reviewers" };
         Some(format!("{working} of {total} {word} working"))
@@ -388,7 +381,7 @@ fn task_counts(plan: &mork_types::plan::Plan) -> impl Iterator<Item = (&mork_typ
     })
 }
 
-fn reviewer_counts(state: &State, rc: &Card, outside: &Outside) -> (usize, usize) {
+fn reviewer_counts(state: &State, rc: &Card) -> (usize, usize) {
     let reviewers = state.agents.values().filter(|a| {
         a.role == Role::Reviewer && crate::messages::places::card_of(state, a.place.as_str()).as_ref() == Some(&rc.id)
     });
@@ -396,7 +389,7 @@ fn reviewer_counts(state: &State, rc: &Card, outside: &Outside) -> (usize, usize
     let mut total = 0usize;
     for a in reviewers {
         total += 1;
-        if agent_light(state, &a.key, outside) == AgentLight::Working {
+        if agent_light(state, &a.key) == AgentLight::Working {
             working += 1;
         }
     }

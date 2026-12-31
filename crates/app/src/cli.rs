@@ -54,10 +54,6 @@ pub fn run(args: &[String]) -> i32 {
             Some(dir) => jobs::supervisor::main(Path::new(dir)),
             None => usage("mork supervise <job folder>"),
         },
-        Some("sandbox-turn") => match rest.first() {
-            Some(dir) => jobs::sandbox_turn::main(Path::new(dir)),
-            None => usage("mork sandbox-turn <job folder>"),
-        },
         Some("mini") => match rest.first() {
             Some(dir) => jobs::mini::serve::main(Path::new(dir)),
             None => usage("mork mini <container folder>"),
@@ -95,21 +91,15 @@ pub fn run(args: &[String]) -> i32 {
             },
             None => usage("mork work <order.json>"),
         },
-        Some("test") => jobs::slot_client::run(rest, &commit()),
         Some("manual") => ctl::print(mork_core::ctl::manual(rest)),
-        Some("relay") => crate::relay::run(rest),
         Some("claude-agent-hook") => claude_hook(Hook::Agent),
         Some("claude-path-hook") => claude_hook(Hook::Path),
         // The door's dispatcher (fac-1, fac-86): the engine's own local child, reaching a target
         // over the operator's ssh alias with the box's own tools, nothing of Mork's installed there.
         Some("door-dispatch") => jobs::door_dispatch::main(rest),
-        Some("live-probe") => mork_app::live::probe(rest),
         _ => not_run(sub, rest).unwrap_or_else(|| with_home(sub, args, rest)),
     }
 }
-
-const LIVE_CHECK: &str = "mork live-check
-Checks the walls and the real Claude and Codex in a scratch home, spending quota on their turns.";
 
 const INSTALL: &str = "mork install [--path]
 Writes the desktop launcher, creating or repairing the `~/.local/bin/mork` shortcut it uses.
@@ -118,7 +108,6 @@ With `--path`, only points the shortcut at this build.";
 // The exit code of a command that takes effect at once and wasn't asked to: its help, or arguments it doesn't take.
 fn not_run(sub: Option<&str>, rest: &[String]) -> Option<i32> {
     let (help, taken) = match sub? {
-        "live-check" => (LIVE_CHECK, rest.is_empty()),
         "install" => (INSTALL, rest.is_empty() || rest == ["--path"]),
         _ => return None,
     };
@@ -154,7 +143,6 @@ fn with_home(sub: Option<&str>, args: &[String], rest: &[String]) -> i32 {
         Some("init") => local::init(&home, rest),
         Some("install") => local::install(rest),
         Some("web") => local::web(&home),
-        Some("live-check") => mork_app::live::run(&home, &bin()),
         Some(other) => usage(&format!("mork: unknown command `{other}`; see 1.7")),
     }
 }
@@ -171,7 +159,7 @@ fn on_anothers(sub: Option<&str>, home: &Home) -> Option<i32> {
             Ok(Some(_)) => format!("Mork already runs on {}", home.root().display()),
             Err(e) => e,
         },
-        Some(name @ ("--reloaded" | "doctor" | "login" | "init" | "live-check")) => {
+        Some(name @ ("--reloaded" | "doctor" | "login" | "init")) => {
             format!("run `mork {name}` as the account that runs Mork on {}", home.root().display())
         }
         Some(_) => return None,

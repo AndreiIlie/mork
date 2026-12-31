@@ -39,8 +39,6 @@ pub(super) struct Plan {
     pub clone: Option<String>,
     /// A home of its own, in place of its card's or the shared one: a snapshot fill's (fac-986).
     pub home: Option<PathBuf>,
-    /// It works in a sandbox: run on the host, with the operator's Docker.
-    pub docker: bool,
     /// It works in the container of this name.
     pub container: Option<String>,
     /// It makes a container of its own from this image.
@@ -128,9 +126,6 @@ impl Engine {
             }
             return;
         }
-        if let Err(e) = self.name_sandbox(purpose) {
-            return self.work_refused(purpose, &e, now);
-        }
         // A checks folder with uncommitted changes is untrusted and never run (4.7.2, R2, M3.8).
         if let Some(end) = self.dirty_checks(purpose) {
             return self.work_ends_at_once(purpose, end, now);
@@ -154,7 +149,7 @@ impl Engine {
         let io = self.opts.home.job(id.as_str()).join("io");
         let card_home = purpose.card().and_then(|card| self.state.cards.get(card)).and_then(|c| self.card_job_home(c));
         let card_home = plan.home.clone().or(card_home);
-        let (docker, container, checks_by) = (plan.docker, plan.container.clone(), plan.checks_by.clone());
+        let (container, checks_by) = (plan.container.clone(), plan.checks_by.clone());
         let apart = plan.apart.clone();
         let mut job = match job_of_plan(&self.ctx, purpose, plan, card_home, &id, &io, now) {
             Ok(job) => job,
@@ -165,9 +160,6 @@ impl Engine {
         };
         job.purpose = Some(purpose.clone());
         job.checks_by = checks_by;
-        if docker {
-            super::sandboxes::on_host(&mut job);
-        }
         if let Some(image) = apart {
             super::container_work::apart(&mut job, &self.opts.home, image);
         }
@@ -222,7 +214,7 @@ impl Engine {
 
     pub(super) fn plan_work(&self, purpose: &Purpose) -> Result<Plan, String> {
         match purpose {
-            Purpose::Clone { .. } | Purpose::Candidate { .. } | Purpose::Bundle { .. } | Purpose::Sandbox { .. } => {
+            Purpose::Clone { .. } | Purpose::Candidate { .. } | Purpose::Bundle { .. } => {
                 self.worktree(purpose)?.prepare(purpose, &mut Vec::new())
             }
             Purpose::Install { card, .. } => {
@@ -242,9 +234,11 @@ impl Engine {
             Purpose::SeatClone { .. } | Purpose::Opening { .. } => Err("it is a container's work".into()),
             Purpose::Snapshot { .. } => Err("a snapshot's fill is started by the install that misses it".into()),
             Purpose::Check { card, fork, .. } => self.plan_check(card, fork.as_str()),
-            Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
-                Err("an older build's run: the merge train runs none now (fac-68)".into())
-            }
+            Purpose::Sandbox { .. }
+            | Purpose::Suite { .. }
+            | Purpose::JoinTest { .. }
+            | Purpose::Incorporate { .. }
+            | Purpose::Final { .. } => Err("an older build's run: the merge train runs none now (fac-68)".into()),
             Purpose::TrainRun { .. } => self.plan_train_run(purpose),
             Purpose::Build { .. } => Err("a build is made by its own path (1.8)".into()),
         }
@@ -387,7 +381,6 @@ pub(super) fn plan(purpose: &Purpose, kind: JobKind, argv: Vec<String>, cwd: &st
         cargo_target: None,
         clone: None,
         home: None,
-        docker: false,
         container: None,
         apart: None,
         checks_by: None,

@@ -4,7 +4,7 @@ use mork_types::Command;
 use mork_types::ask::AskKind;
 use mork_types::command::Delivery;
 use mork_types::reply::{Intent, Role};
-use mork_types::state::{MessageKind, ORCHESTRATOR, Sender};
+use mork_types::state::{AgentStatus, MessageKind, ORCHESTRATOR, Sender};
 use serde_json::json;
 
 use super::places::{self, MAIN};
@@ -63,7 +63,7 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
         m.choice = choice;
     }
     p.answer = ask.clone();
-    if !crate::sandbox::only_news(state, from, &who) && (delivery.is_some() || !p.deliver(&who, from, seq)) {
+    if !only_news(state, from, &who) && (delivery.is_some() || !p.deliver(&who, from, seq)) {
         p.wake(&who, from);
     }
     if delivery == Some(Delivery::Now) {
@@ -227,4 +227,15 @@ fn heard(p: &mut Poster<'_>, from: &Sender, who: &places::Who, kind: Option<Inte
     {
         p.put_card(c);
     }
+}
+
+// A background script cannot restart its own stopped, failed or paused seat.
+fn only_news(state: &State, from: &Sender, who: &places::Who) -> bool {
+    let Some(a) = state.agents.get(&who.key).filter(|a| matches!(from, Sender::Agent(k) if *k == a.key)) else {
+        return false;
+    };
+    let card = places::card_of(state, &a.place).and_then(|c| state.cards.get(&c));
+    card.is_some_and(|c| {
+        c.contained && (c.paused || a.paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped))
+    })
 }

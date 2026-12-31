@@ -10,7 +10,7 @@ pub struct Observed {
     pub exit: bool,
     /// `run.json` exists: the wall started.
     pub run: bool,
-    /// Its CLI may be running in a sandbox or container, whatever became of what followed it.
+    /// Its CLI may be running in a container, whatever became of what followed it.
     pub boxed: bool,
 }
 
@@ -30,7 +30,7 @@ pub enum Recovery {
     /// Its supervisor died with no end: end what is left of the job, then apply a complete
     /// result once, else record it cut.
     EndThenResultOrCut,
-    /// Its supervisor died with no end while its CLI may run on in a sandbox or container: a new one takes the process over.
+    /// Its supervisor died with no end while its CLI may run on in a container: a new one takes the process over.
     TakeOver,
     /// Any other combination: recorded cut, with what was found in the log.
     Cut,

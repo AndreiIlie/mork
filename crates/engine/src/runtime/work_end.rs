@@ -121,15 +121,14 @@ impl Engine {
                 Ok(finished(json!({"resolved": self.operator_resolved(card)})))
             }
             Purpose::Install { .. } => Ok(done()),
-            Purpose::Sandbox { .. } => {
-                read_report(io, "sandbox.json").map(finished).ok_or_else(|| "it wrote no sandbox.json".to_owned())
-            }
             Purpose::Bundle { .. } => {
                 read_report(io, "status.json").map(finished).ok_or_else(|| "it wrote no status.json".to_owned())
             }
-            Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {
-                Ok(done())
-            }
+            Purpose::Sandbox { .. }
+            | Purpose::Suite { .. }
+            | Purpose::JoinTest { .. }
+            | Purpose::Incorporate { .. }
+            | Purpose::Final { .. } => Ok(done()),
             Purpose::Candidate { .. } => Err("a candidate is read on its worker".into()),
             Purpose::TrainRun { .. } => self.train_result(job, purpose, io),
             Purpose::Build { .. } => Ok(done()),

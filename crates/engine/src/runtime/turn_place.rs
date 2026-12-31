@@ -55,7 +55,7 @@ impl Engine {
         // A foreman's researcher reads the clone from a folder of its own (fac-94).
         let researches = a.parent.is_some() && a.role == mork_types::reply::Role::Researcher;
         let own = self.opts.home.work().join(a.key.as_str());
-        let (mut read_only, read_write) = if researches {
+        let (read_only, read_write) = if researches {
             crate::seat_homes::mkdir(&self.opts.home.work(), Path::new(a.key.as_str())).map_err(|e| e.to_string())?;
             (vec![clone_s.clone()], Vec::new())
         } else if card.mode == mork_types::card::Mode::Report && a.role == mork_types::reply::Role::Foreman {
@@ -79,8 +79,6 @@ impl Engine {
             env.insert("MORK_CLONE".into(), clone_s);
         }
         let project = self.ctx.config.projects.get(&card.project);
-        // The checks folder's checkout, when they have one, read-only, for `mork test --checks` (4.9.1, fac-165).
-        read_only.extend(project.and_then(|p| p.active_checks()?.folder()).map(|folder| self.checks_mount(folder)));
         if let Some(port) = card.port {
             env.insert("MORK_PORT".into(), port.to_string());
         }

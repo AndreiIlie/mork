@@ -82,7 +82,7 @@ pub fn role_file(role: Role) -> &'static str {
 // One section of the reference: a command's or a helper's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Section {
-    // The command's name (`card.change`), or the helper's words (`mork test`).
+    // The command's name (`card.change`), or the helper's words.
     name: &'static str,
     // Its first paragraph: the API index's line.
     summary: &'static str,
@@ -148,14 +148,6 @@ impl Section {
         };
         Some(CommandMatch { signature, snippet })
     }
-}
-
-/// What `mork test --help` prints: the reference's `mork test` sections, each form with its example.
-pub fn test_help() -> String {
-    let names = ["mork test", "mork test --run", "mork test --file", "mork test --checks"];
-    let parts: Vec<String> =
-        names.iter().filter_map(|n| section(n)).map(|s| format!("{}\n\n{}", s.name, s.body)).collect();
-    format!("{}\n", parts.join("\n\n"))
 }
 
 // The API index, on demand (`mork manual index`): each command's signature and what it is

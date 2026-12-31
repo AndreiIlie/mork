@@ -29,8 +29,6 @@ pub struct Pipe {
     pub last_poll: Option<i64>,
     /// A poll under way on its thread.
     pub polling: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Leases and the connections that hold them; `test.lease` calls that wait (4.9).
-    pub slots: super::slots::Slots,
     /// Launches recovery decided, started once it has ended: the job, and whether its folder is
     /// written first.
     pub recovered: Vec<(mork_types::JobId, bool)>,
@@ -79,7 +77,6 @@ impl Engine {
             Intent::Notify { ask } => self.notify(&ask),
             Intent::WriteRecord { card } => self.write_record(&card),
             Intent::ReadPr { card } => self.read_pr(&card, true),
-            Intent::SlotFreed => self.pipe.slots.freed = true,
             Intent::CopyProofs { review, card, round } => self.copy_proofs(&review, &card, round),
             Intent::RemoveHandoff { project, dir } => self.remove_handoff(&project, &dir),
         }
@@ -127,7 +124,6 @@ impl Engine {
             self.apply(&Event::Tick);
         }
         self.poll();
-        self.slots_tick();
         self.drain_later();
     }
 

@@ -20,7 +20,6 @@ pub mod post;
 pub mod queue;
 pub mod reviews;
 pub mod routing;
-pub mod sandbox;
 mod search_text;
 pub mod state;
 pub mod views;

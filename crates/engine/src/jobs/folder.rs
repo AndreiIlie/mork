@@ -6,7 +6,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use mork_types::job::{Claim, ExitRecord, JobSpec, RunInfo};
-use mork_types::sandbox::TurnFile;
 
 use crate::files;
 
@@ -65,14 +64,7 @@ impl JobDir {
     pub fn sup_log(&self) -> PathBuf {
         self.dir.join("sup.log")
     }
-    /// How far a sandbox's turn got, kept by its host client.
-    pub fn turn_file(&self) -> PathBuf {
-        self.dir.join("sandbox-turn.json")
-    }
-    pub fn turn(&self) -> io::Result<Option<TurnFile>> {
-        files::read_json(&self.turn_file())
-    }
-    /// Asks a sandbox's or a container's turn to end, whoever follows it: empty for a stop, else `REPORTED`.
+    /// Asks a container's turn to end, whoever follows it: empty for a stop, else `REPORTED`.
     pub fn end(&self) -> PathBuf {
         self.dir.join("end")
     }

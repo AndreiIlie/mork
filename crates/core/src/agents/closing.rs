@@ -231,7 +231,7 @@ fn again(p: &mut Poster<'_>, a: &mut Agent, job: &Job, end: &JobEnd, ctx: Ctx<'_
     let how = match end {
         JobEnd::Failed { words } => waits(p, a, job, words, &SessionSeen::default(), ctx)?,
         JobEnd::Finished { reply: Err(words), session, .. } => waits(p, a, job, words, session, ctx)?,
-        JobEnd::Cut { lost: None, .. } if a.cuts == 0 && !job.spec.is_boxed() => {
+        JobEnd::Cut { lost: None, .. } if a.cuts == 0 && job.spec.container.is_none() => {
             a.cuts = 1;
             a.status = AgentStatus::Idle;
             Settlement::Cut
@@ -261,8 +261,8 @@ fn waits(
         a.not_before = None;
         return Some(Settlement::Failed { words: words.to_owned() });
     }
-    // A refused sign-in waits for new credentials as a reached limit waits for its reset; a sandbox uses no host login.
-    if session.auth_expired && job.spec.sandbox.is_none() {
+    // A refused sign-in waits for new credentials as a reached limit waits for its reset.
+    if session.auth_expired {
         if let Some(account) = job.account.as_deref() {
             match super::pools::mark_auth_expired(p, ctx, account, job.auth_stamp.as_deref()) {
                 Some(pool) => super::pools::wait_for_sign_in(a, pool, ctx.now),

@@ -99,7 +99,6 @@ impl Engine {
                 self.watchers.retain(|(c, _)| c.id != conn);
                 self.hook_closed(conn);
                 self.waiting_wakes_closed(conn);
-                self.conn_closed(conn);
                 self.door_closed(conn);
                 self.uploads.remove(&conn);
                 self.attaching.remove(&conn);
@@ -196,9 +195,6 @@ impl Engine {
             Command::Reload { target } => self.reload_cmd(target.as_deref(), &from),
             cmd @ (Command::CardCreate { .. } | Command::CardChange { .. } | Command::CardClose { .. }) => {
                 self.board_request(cmd, from)
-            }
-            cmd @ (Command::TestLease { .. } | Command::TestResume { .. } | Command::TestDone { .. }) => {
-                return self.slot_request(conn, id, cmd, from);
             }
             Command::Door { target, op, params } => {
                 return self.door_request(conn, id, super::door::Asked { target, op, params, from, job });
@@ -391,9 +387,6 @@ impl Engine {
         // The target moves the shortcut as it starts: refused here, while this app can carry on.
         if let Err(e) = builds::check_shortcut() {
             return err(ErrorCode::Refused, e.to_string());
-        }
-        if let Some(why) = self.sandbox_reload_refusal() {
-            return err(ErrorCode::Refused, why);
         }
         if let Err(e) = builds::check_target_config(&self.opts.home, &full, self.shared.has_access()) {
             return err(ErrorCode::Refused, e.to_string());

@@ -24,7 +24,6 @@ pub struct Call {
     pub home: Home,
     pub config: Config,
     pub telemetry: BTreeMap<String, String>,
-    pub sandbox_keys: Vec<String>,
     pub action: Action,
     /// The action's card, as the state has it.
     pub card: Option<Card>,
@@ -82,9 +81,7 @@ impl Call {
     }
 
     pub fn secrets(&self) -> Secrets {
-        let mut secrets = Secrets::gather(&self.home, &self.config, &self.telemetry);
-        super::sandboxes::mask(&mut secrets, &self.sandbox_keys);
-        secrets
+        Secrets::gather(&self.home, &self.config, &self.telemetry)
     }
 
     /// Whether the action's card runs its seats in containers, whatever its project's settings say now.
@@ -178,7 +175,7 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             let unmerged = c.card.as_ref().filter(|_| current).map(|k| unmerged(c, k)).unwrap_or_default();
             Ok(json!({"removed": current, "unmerged": unmerged, "handoff": handoff, "mock": mock}))
         }
-        ActionWhat::RemoveSandbox { .. } => super::sandboxes::remove(c),
+        ActionWhat::RemoveSandbox { .. } => Err(failed("retired action")),
         ActionWhat::RemoveContainer { card, name, recorded, keep } => {
             super::containers::remove(c, card, name, recorded, keep.as_ref())
         }

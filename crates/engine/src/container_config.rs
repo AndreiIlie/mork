@@ -9,13 +9,11 @@ pub(crate) fn valid_image(image: &str) -> bool {
     !image.is_empty() && !image.starts_with('-') && !image.contains(char::is_whitespace)
 }
 
-/// Refuses a `[projects.<name>.container]` whose image can't be a local one's name, or beside a `sandbox` section.
+/// Refuses a `[projects.<name>.container]` whose image can't be a local one's name.
 pub(crate) fn check(text: &str, name: &str, project: &ProjectConfig) -> Result<(), ConfigError> {
     let Some(container) = &project.container else { return Ok(()) };
     let message = if !valid_image(&container.image) {
         INVALID_IMAGE
-    } else if project.sandbox.is_some() {
-        "a project has either a `container` or a `sandbox` section, not both"
     } else {
         return Ok(());
     };

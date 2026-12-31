@@ -28,7 +28,7 @@ use crate::jobs::docker_attach::{AttachError, DockerClient, rootless};
 use crate::jobs::mini::{Asking, Folder, Line};
 use crate::lock::Lock;
 use crate::paths::Home;
-use crate::relay::{self, Place, Relayed, Way};
+use crate::relay::{self, Relayed, Way};
 use crate::{clock, random};
 
 const FIRST_WAIT: Duration = Duration::from_millis(100);
@@ -132,7 +132,7 @@ fn listen(line: &mut Line, name: &str, to: &Asking, way: &Way, hello: Said, told
     loop {
         let parked = matches!(said, Said::Parked);
         if let Said::Asked { n, request, hash, typed } = said {
-            let by = Relayed { from: Place::Container { name: name.to_owned() }, request, hash };
+            let by = Relayed { from: name.to_owned(), request, hash };
             answer(n, typed, by, to.clone(), way.clone());
         } else if !told(Heard::Said(said)) {
             return parked;

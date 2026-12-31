@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use mork_types::card::Card;
-use mork_types::config::{Cli, Ports};
+use mork_types::config::Ports;
 use mork_types::container::{Container, Phase};
 use mork_types::mini::Said;
 use mork_types::state::{Agent, Fresh, MessageKind, Sender};
@@ -15,7 +15,6 @@ use crate::agents::turns;
 use crate::decide::{Ctx, Decision};
 use crate::messages::places::card_of;
 use crate::post::Poster;
-use crate::sandbox::{HostOnly, host_only};
 use crate::state::{Change, State};
 
 pub mod clones;
@@ -28,18 +27,11 @@ mod words;
 pub use keep::upgrade_discardable;
 pub(crate) use keep::{anew, carry, has_kept, held, removed, resumed, retire, settled, started};
 use keep::{hold, on_failed};
-pub use words::NO_SLOT;
 pub(crate) use words::section;
 
 /// Whether the project's new cards run their seats in containers.
 pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
     ctx.config.projects.get(project).is_some_and(|p| p.container.is_some())
-}
-
-/// Whether the place the seat's turns run in takes the CLI, in a decision that may be starting its card.
-pub(crate) fn takes(p: &Poster<'_>, card: Option<&Card>, a: &Agent, cli: Cli) -> bool {
-    let sandboxed = card.is_some_and(|c| crate::sandbox::holds_seat(p, &c.id, a));
-    cli == Cli::Claude || !sandboxed
 }
 
 /// Whether the seat's turns run in a container of its own, made or not.
@@ -80,27 +72,25 @@ pub fn speaker<'a>(state: &'a State, name: &str) -> Option<&'a AgentKey> {
 
 /// Why a command can't come from a container, and what to do instead.
 pub fn refused_inside(cmd: &Command) -> Option<&'static str> {
-    Some(match host_only(cmd)? {
-        // Whose it is decides, as on the host.
-        HostOnly::Preview => return None,
-        HostOnly::Slot => NO_SLOT,
-        HostOnly::Watch => "`watch` doesn't reach a container: ask again with `status` or `history`",
-        HostOnly::Images => {
-            "images don't leave a container yet: send the message without them and describe what they show"
-        }
-        HostOnly::CopyFile => "`file.get` can't copy a file into a container: read it with `file.cat` or `file.tail`",
-        HostOnly::Builds => {
-            "Mork's own builds aren't a container's to make, pin or load: ask the project's orchestrator"
-        }
-    })
+    if matches!(cmd, Command::Watch { .. }) {
+        Some("`watch` doesn't reach a container: ask again with `status` or `history`")
+    } else if matches!(cmd, Command::Say { images: Some(images), .. } if !images.is_empty()) {
+        Some("images don't leave a container yet: send the message without them and describe what they show")
+    } else if matches!(cmd, Command::Door { op, .. } if op == "file.get") {
+        Some("`file.get` can't copy a file into a container: read it with `file.cat` or `file.tail`")
+    } else if matches!(cmd, Command::Build { .. } | Command::Pin { .. } | Command::Reload { .. }) {
+        Some("Mork's own builds aren't a container's to make, pin or load: ask the project's orchestrator")
+    } else {
+        None
+    }
 }
 
 /// What a turn in a container is told beside its request: a restart since its last turn, and images it can't see.
 pub(crate) fn turn_line(state: &State, a: &Agent, images: usize) -> Option<String> {
     let c = of_seat(state, a)?;
-    let mut out = if c.restarted { crate::sandbox::restarted("container") } else { String::new() };
+    let mut out = if c.restarted { words::restarted() } else { String::new() };
     out.push_str(&clones::given_line(state, a, c));
-    out.push_str(&crate::sandbox::unshown("container", images));
+    out.push_str(&words::unshown(images));
     Some(out)
 }
 

@@ -48,7 +48,7 @@ pub struct Conn {
 }
 
 impl Conn {
-    /// A connection inside the engine for a sandbox's relayed command, and the end its answer is read from.
+    /// A connection inside the engine for a container's relayed command, and the end its answer is read from.
     pub(crate) fn pair(shared: &Shared) -> io::Result<(Arc<Self>, UnixStream)> {
         let (theirs, ours) = UnixStream::pair()?;
         let id = shared.next_conn.fetch_add(1, Ordering::SeqCst);
@@ -181,7 +181,7 @@ pub enum Incoming {
         sender: Option<Sender>,
         job: Option<mork_types::JobId>,
     },
-    /// A command from a sandbox, its key already checked.
+    /// A command from a container through its Mini-Mork.
     Relayed {
         conn: Arc<Conn>,
         req: Request,

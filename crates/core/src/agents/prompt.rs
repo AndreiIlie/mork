@@ -52,13 +52,11 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
         place_words(state, &a.place),
         recipient_line(state, a)
     );
-    let sandboxed = crate::sandbox::of_seat(state, a).is_some();
-    let preview = crate::lifecycle::preview::line(state, a, ctx.config).filter(|_| !sandboxed);
+    let preview = crate::lifecycle::preview::line(state, a, ctx.config);
     let visual = crate::lifecycle::visual::line(state, a);
     for line in [super::fresh::line(a), super::children::line(state, a), preview, visual].into_iter().flatten() {
         let _ = writeln!(out, "{line}");
     }
-    out.push_str(crate::sandbox::section(state, a));
     out.push_str(&crate::container::section(state, a, ctx));
     if let Some(c) = card_of(state, a) {
         let decisions_only = a.role == Role::Reviewer || a.fresh.as_ref().is_some_and(|f| f.by == "engine");

@@ -16,7 +16,7 @@ use crate::state::State;
 
 /// The screen but the place shown.
 pub fn screen(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Screen {
-    let rooms = rooms(state, outside, ctx);
+    let rooms = rooms(state, ctx);
     Screen {
         revision: state.revision,
         now_ms: ctx.now,
@@ -31,18 +31,15 @@ pub fn screen(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Screen {
         rooms,
         tunnels: Vec::new(),
         hands: hands(state, ctx),
-        boards: super::boards::boards(state, outside, ctx),
+        boards: super::boards::boards(state, ctx),
         memories: crate::memory::view(state, outside.tz_offset_min, ctx),
         notes: crate::memory::notes_view(state, ctx.config),
         projects: super::projects::projects(state, outside, ctx),
     }
 }
 
-fn rooms(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<RoomRow> {
-    let row = |p: &str, c: Option<&Card>, under: Option<&Under>| RoomRow {
-        under: under.cloned(),
-        ..row(state, p, c, outside)
-    };
+fn rooms(state: &State, ctx: Ctx<'_>) -> Vec<RoomRow> {
+    let row = |p: &str, c: Option<&Card>, under: Option<&Under>| RoomRow { under: under.cloned(), ..row(state, p, c) };
     let mut out = vec![row(crate::messages::places::MAIN, None, None)];
     for (under, c) in grouped(state, ctx) {
         let under = Some(&under);
@@ -120,9 +117,8 @@ fn under(state: &State, c: &Card) -> Under {
     }
 }
 
-fn row(state: &State, place: &str, card: Option<&Card>, outside: &Outside) -> RoomRow {
-    let squares =
-        state.agents.values().filter(|a| a.place == place).map(|a| agent_light(state, &a.key, outside)).collect();
+fn row(state: &State, place: &str, card: Option<&Card>) -> RoomRow {
+    let squares = state.agents.values().filter(|a| a.place == place).map(|a| agent_light(state, &a.key)).collect();
     let kind = kind(state, place);
     let topic = match &kind {
         PlaceKind::Child { agent, .. } => state.agents.get(agent).and_then(|a| a.topic.clone()),

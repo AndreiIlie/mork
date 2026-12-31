@@ -132,11 +132,6 @@ impl JobSpec {
     pub fn host_cwd(&self) -> &str {
         self.host_cwd.as_deref().unwrap_or(&self.cwd)
     }
-
-    /// Whether its CLI runs in a sandbox or a container, where it may outlive whatever follows it on the host.
-    pub fn is_boxed(&self) -> bool {
-        self.sandbox.is_some() || self.container.is_some()
-    }
 }
 
 /// What the host client of a sandbox's turn is told.

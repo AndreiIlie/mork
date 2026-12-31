@@ -81,7 +81,6 @@ GitHub PRs from forks appear in `prs` and are excluded from review and merge.
 
 A project's `checks` and `test` commands are independently optional.
 Omit `test` or set it to `""` or whitespace when the project has no verification suite: its review still runs without running a fake test, and the Suite row says `no suite configured`.
-`test_file` keeps its behaviour for `mork test --file`.
 
 Set `checks` to a plain shell command string (`checks = "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings"`) or the legacy table `{ command, folder }`; a blank command in either form disables checks.
 A plain `checks` command runs via `sh -c` with the exact configured text from the clone's root, with no appended arguments, no report file and no checks checkout mounted or read.
@@ -161,75 +160,6 @@ It rejects other destinations before DNS and returns 403 for plain HTTP requests
 An address on the machine itself also requires a bridged port.
 The proxy carries bytes in both directions once the tunnel is open.
 
-### sandbox
-
-In `mork.toml`, `[projects.<name>.sandbox]` runs the builder of each full card of that project in a Docker Sandbox, a local virtual machine kept for the card's whole run.
-It is a pilot, for a disposable project of its own: nothing else of the project changes, nor any project without the section.
-
-```toml
-[projects.pilot.sandbox]
-cpus = 4
-memory = "4g"
-```
-
-Both keys are required: `cpus` is a whole number of at least 1, and `memory` a size such as `4g` or `512m`, at least `512m`.
-Setting the section selects the pilot; `start` has no flag for it.
-Reviewers, researchers, checks, verification and the merge queue stay on the host, as for any card.
-
-**What it needs.**
-Mork checks these before it makes a sandbox, and changes none of them:
-- Docker Sandboxes 0.57, its daemon already running (`sbx daemon start`).
-- Docker's experimental `feature.runtime-backend`, which is off by default.
-  It is a setting of the whole machine, so it is the operator's to turn on.
-- Docker signed in to Claude, with no other global secret (`sbx secret ls --global`), since every sandbox gets those.
-
-One missing leaves the card at its start with a red ask that names it; `resume` tries again.
-Docker's Claude sign-in must also be the account of the Claude pool the builder is given.
-Mork compares the two before each turn, and a turn with another account, or none shown, fails without its task being sent.
-
-**What the builder gets.**
-The clone, at the card's starting commit with the base beside it, and every file and script of the builder's stay in the machine between turns.
-Nothing of the host is writable from it, and it holds no login of Mork's or the operator's.
-`mork ctl` and `mork manual` work inside through a host port kept for that sandbox alone and a key of its own.
-From inside, `mork test`, `watch`, `preview`, `demo`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
-Its prompt's own section says the rest.
-
-**How its work reaches the host.**
-After each build turn Mork reads the status and the new commits out of the machine.
-An uncommitted file goes back to the builder in the usual words.
-A new commit has the card's clone on the host made again at it and installed, and the checks start once it stands there; researchers' turns wait meanwhile.
-A clone or an install that fails raises the red error ask, and `resume` makes the clone again.
-
-**Limits of the pilot.**
-- One sandbox exists at a time, across all projects and until it is removed: another card that needs one is refused at `start`.
-- The builder runs Claude alone, sees no image and sends none.
-  The card can't be visual.
-- No newer base enters a sandbox.
-  When a card needs one, a red ask holds it: close the card and start it again, and the new run goes on from the last captured commit.
-- A turn that Docker can't finish is never repeated by itself: a red ask says what was lost and waits for `resume`.
-- While a sandbox exists, `reload` is refused if `mork.toml` drops or changes its section, or if the target build doesn't take its relay's protocol.
-
-**How it ends.**
-When the card lands or is closed, Mork takes the last commits, lets the builder have its closing turn there, then removes the sandbox with its volumes and its port's rule.
-First it copies the builder's handoff files into `records/<project>/handoffs/<card>-<run>/` under Mork home and files the usual handoff note.
-Commits never captured go there as `sandbox/commits.bundle`, which Git can fetch from, and uncommitted changes as `sandbox/changes.patch`.
-A failed copy leaves the sandbox untouched, and it or a failed removal is held with an ask.
-`action.retry` tries again, and `action.drop` gives up, leaving in Docker whatever remains for the operator to remove with `sbx rm --force <name>`.
-Never use `sbx rm --all`, which takes every sandbox on the machine.
-
-**Running the pilot.**
-1. Prepare what it needs, above, and a disposable project with a board, `checks` and the section.
-   Then restart or reload Mork.
-2. Start one small full card: `mork ctl start <card> --difficulty 2`.
-   `sandbox.live` in `mork ctl history.journal <card>` shows that its sandbox is up and reached Mork.
-3. Approve its outline and its plan.
-   Have the builder leave a script running and read its log in the next turn, and leave a file uncommitted once.
-4. Reload Mork during a turn: the turn goes on, and nothing it did is repeated.
-5. When it is submitted, compare the head that `mork ctl card.show <card>` names with the commit checked and reviewed.
-6. Close the card or let it land.
-   `sandbox.removed` in the journal says what went, and `sbx ls` no longer lists the sandbox.
-7. Turn `feature.runtime-backend` off again if nothing else uses it.
-
 ### container
 
 In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards, full cards, and branch or PR reviews a Docker container of its own: the foreman or builder, its reviewers and researchers and their direct-message seats.
@@ -244,7 +174,6 @@ image = "trial-agents:1"
 
 `image` is required: the name or ID of an image already on that Docker.
 Mork never pulls one.
-A project has either this section or `sandbox`, not both.
 
 **What such a project can run.**
 Report cards, look-backs, full cards with the reviews of their branches, and standalone branch or PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews).
@@ -640,7 +569,7 @@ What a command changed is saved with its answer, so a repeat gets that answer an
 The same ID with other words is refused.
 A script's message to its own idle seat wakes it; one to its own stopped, paused or failed seat waits as news, and one to its own cut seat is read after `resume`.
 A command and its attached files are at most 2 MiB, the command itself at most 1 MiB, and a container has at most 64 requests open at once: one more waits its turn by trying again.
-From inside, `mork test`, `watch`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
+From inside, `watch`, `build`, `pin`, `reload`, `door file.get` and a `say` with images are refused, each naming what to do instead.
 The card's builder may restart its card's preview from there while it is on.
 
 **How it ends.**
@@ -710,8 +639,8 @@ Start the engine from its own build, never from the copy in the access folder.
 **From the other account**, `mork ctl` works through the socket and hands over to the running build.
 `mork` opens the running dashboard and never starts an engine, and `mork web` prints its link.
 `mork status`, `mork build` and `mork pin` need the engine running.
-`mork doctor`, `mork login`, `mork init` and `mork live-check` run only as the engine's user.
-An orchestrator there uses `orchestrator_waits = true` and runs `wakes` again after each batch: `orchestrator_session` reaches only sessions of the engine's user.
+`mork doctor`, `mork login`, and `mork init` run only as the engine's user.
+An orchestrator there uses `orchestrator_waits = true` and runs `wakes` again after each batch.
 The engine's desktop notifications don't reach that account.
 `say --images` and an orchestrator's `door file.get` carry the file's bytes over the socket, as their entries say.
 
@@ -985,26 +914,15 @@ A project with waking enabled has a line Mork writes for each of these:
 When `[mork] project` is configured, its orchestrator alone is also woken by each finished reload, with the whole announcement the new build says in main once it is said there (`Reloaded to a09d55a (from 5bbc110). It brought:` and its list); a failed reload, or a reload with `[mork] project` unset, wakes nobody.
 What was asked or said is read on the stream or with `history`.
 Each entry is queued as its event is recorded or as its card settles.
-Before handing a batch to a waker run or a `wakes` caller, Mork drops queued `given` and `opinion` lines whose ask has closed.
+Before handing a batch to a `wakes` caller, Mork drops queued `given` and `opinion` lines whose ask has closed.
 An older queued opinion with only a place and no ask ID stays in the queue.
 The hook still reports the events in order.
 `wakes.json` keeps the queues and the cards still settling across restarts and reloads.
 
-A project's section in `mork.toml` can set `orchestrator_session = "<Claude Code session name>"` or `orchestrator_waits = true`.
-The two keys cannot appear together, even with `orchestrator_waits = false`.
-A project with neither key has no wakes.
-`hook` keeps its stream and cursor in either mode.
-
-With `orchestrator_session`, a one-turn haiku run (`claude-haiku-5-5`, low effort, no session kept, no place in the window) sends up to 50 queued entries to the named session with SendMessage.
-One run per project starts at a time.
-Entries arriving during it wait for the next run, and a failed run is logged without retry.
-Every run, its entries and its transcript included, is kept in `logs/wakes.log`.
-A reload waits for no run: each in flight is cut, logged in `wakes.log`, and its lines go back at the front of their queue for the next build.
-The haiku runs in a home of its own, `waker-home` in Mork home, in no seat's wall, with no user, project or local settings, no hook and no CLAUDE.md read, and a Claude login of its own, which the operator makes once with `HOME=<mork home>/waker-home claude` and `/login`; its wall uses the waker's own login.
-With no such login (`waker-home/.claude/.credentials.json`) no run starts, the engine log says so once until it appears, and the queued lines are dropped, as a failed run's are.
-
+A project's section in `mork.toml` enables waking with `orchestrator_waits = true`.
+By default waking is off.
+The hook keeps its stream and cursor either way.
 With `orchestrator_waits = true`, an Antigravity Desktop orchestrator runs `wakes` as its daemon command to wait for the next batch.
-This uses the command's connection alone, without a haiku run or a `waker-home` login.
 
 Example: `mork ctl --as orchestrator:example.com hook`
 
@@ -1488,14 +1406,15 @@ Moves the pin: the build Mork runs at its next start, or reloads to.
 
 Answers `{"pin": {"commit"}}`.
 The move is logged in `pins.log` with who made it; nothing reloads.
-Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a sandbox's relay or a container's Mini-Mork speaks a protocol the build doesn't take (stopped seat containers of completed standalone PR reviews excepted; the target build discards incompatible ones when it starts).
-With a living sandbox or container, omitted protocols ask the target binary first; an explicit list stays final, and an unknown or mismatched answer refuses.
+Refused when `[mork] project` is unset, there is no build of the commit, it isn't on Mork repository's base branch (a pin is a commit the operator merged), the build can't read the state's version, an unsettled job has a format or reply schema the build doesn't read, or a container's Mini-Mork speaks a protocol the build doesn't take (stopped seat containers of completed standalone PR reviews excepted; the target build discards incompatible ones when it starts).
+With a living container, omitted protocols ask the target binary first; an explicit list stays final, and an unknown or mismatched answer refuses.
 
 For the orchestrators: every pin, manual or automatic, also points `~/.local/bin/mork` at the pinned build.
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.
 `mork install` writes the desktop launcher to use that same shortcut.
 It keeps an existing working shortcut and uses the invoking build to create or repair a missing or dangling shortcut.
-`mork install --help` and `mork live-check --help` print help and do nothing else, and any argument either doesn't take is refused before it acts.
+`mork install --help` prints help and does nothing else.
+The command refuses unknown arguments before it acts.
 As with installation, an existing file that is not a link to a Mork build is not replaced: the pin or reload is refused before anything moves.
 The existing pin and reload records finish an interrupted shortcut update at the next start.
 
@@ -1532,7 +1451,7 @@ New sessions receive the shared manual sections for their role and their role's 
 A process restart or reload doesn't end agent sessions.
 Answers `{"reload": {"target", "id"}}`.
 Refused when a reload is already under way, nothing is pinned and no target is given, `[mork] project` is unset (with or without a target), or for any of `pin`'s reasons.
-Also refused while a sandbox exists whose section `mork.toml` no longer has as it was (see `sandbox`, above), or while `MORK_ACCESS` is active and the target build lacks it.
+Also refused while `MORK_ACCESS` is active and the target build lacks it.
 A failed reload is said in main, and the old build carries on.
 
 Example: `mork ctl reload`
@@ -1740,8 +1659,6 @@ The engine chooses the builder's pair again at that rating, unless the seat keep
 The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
 A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it; a later full run keeps the mode its last run had, and a report run has none.
-In a project with a `sandbox` section (above), a full card's builder runs in a Docker Sandbox made during the start.
-Such a start is refused with `--visual`, while any sandbox still exists, or with no port of `port_range` free for it.
 In a project with a `container` section (above), the card's seats each get a Docker container and private clone (a report card's detached at the starting commit, skipping host clone and automatic install, and refused when `copy` files are listed; a full card is refused where that section says so).
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
@@ -1903,7 +1820,7 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 The operator may send it on any seat (`mork ctl pick` or his window's picker), and a project's orchestrator may send it on its own project's seats (`mork ctl --as orchestrator:<project> pick`) without `--account`.
 Every agent, legacy PA and engine sender is refused, and every orchestrator (Mork's own included) is refused cross-project, `main`, unowned and unknown targets.
 `agent` is named as `fresh` names it.
-The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of every CLI, for a builder in a Docker Sandbox Claude's alone, and on the host those that the seat's wall allows.
+The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of every CLI, and on the host those that the seat's wall allows.
 The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5), and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
@@ -1974,7 +1891,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), a model of another CLI than Claude for a builder in a Docker Sandbox, or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 
@@ -1986,7 +1903,6 @@ The default `none` leaves seat outcomes unchanged.
 
 It is stopped, its asks close, its agents go (their sessions end), its head is kept and its clone removed; a PR stays as it is on its forge.
 A landing step not yet started is dropped for good: no later run of the card brings it back.
-A builder's Docker Sandbox goes too, once what it holds is copied out (see `sandbox`, above).
 Its board isn't changed: `card.close` does that.
 Answers `{"close": {"card"}}`.
 Refused when the card isn't live.
@@ -2167,7 +2083,7 @@ Nothing keeps an unwalled process that runs as Mork's own user from finding and 
 The files stay after the card ends, until they are detached.
 Answers `{"card.attach": {"card", "version", "files", "bytes"}}`.
 The operator's, or the card's own project's orchestrator's.
-Refused for a card on no board, a card running in a sandbox, or frozen attachments; a full card with attachments doesn't start in a project whose builder runs in a sandbox.
+Refused for a card on no board or frozen attachments.
 
 Example: `mork ctl --as orchestrator:example.com card.attach ex-120 ./prototype notes/api.md`
 
@@ -2502,44 +2418,6 @@ Refused when it isn't held.
 
 Example: `mork ctl action.done act-12 merged it by hand`
 
-### test.lease
-
-Asks for a test slot: what `mork test` sends.
-Use `mork test` instead.
-A researcher's run takes a project slot and a machine test run, but not its card's slot.
-
-`kind` is `checks`, `run`, `file` or `suite`; `command` the paths given, which `checks` ignores, or the whole command.
-A project with no checks needs no slot, and with no slot free the answer waits: the connection is first sent `{"waiting": {"id", "why"}}`, with no `id` of its own at the top, before the answer.
-Answers `{"lease": {"id", "argv"}}`, and a `checks` answer adds `base`, the project's base branch, `fork`, the card's branch point for a clone with no `origin/<base>`, `internals`, and `checks` (null when none is configured).
-For a plain `checks` command, `argv` is `["sh", "-c", <command>]` with no added arguments and `checks` holds `command`, `plain` (`true`) and `infra_exits`.
-For a legacy table `checks`, `argv` runs the command with `--base {fork} --json {io}/checks.json` and `checks` holds `command`, `folder` and the folder's commit and state as Mork reads it (`at`: `commit`, `dirty`).
-The slot is held while the connection stays open.
-Refused with no clone to test in, a `file` on a project with no `test_file` or with no paths, and for a `suite`, with arguments or none: the suite's command is verification's and the merge queue's.
-A `checks` lease is refused to reviewers because candidate checks already passed before their round.
-
-Example: `mork ctl --json '{"test.lease": {"kind": "run", "command": ["true"]}}'`
-
-### test.resume
-
-Takes a lease back after a reconnect: `mork test` does it.
-
-After a start or a reload, a lease not taken back within 30 s is freed.
-Answers `{"lease": {"id"}}`.
-Refused when the slot was lost, or isn't yours.
-A `walls` run cannot resume: it stops and must be requested again.
-
-Example: `mork ctl test.resume lease-1760600000000`
-
-### test.done
-
-Reports a run's exit and frees its slot: `mork test` does it.
-
-No run is remembered as a pass: only verification's and the merge queue's are.
-Answers `{"test.done": {"lease"}}`.
-Refused as `test.resume` is, and for a `walls` run: the engine frees its slot once its job has ended.
-
-Example: `mork ctl test.done lease-1760600000000 0`
-
 ### door
 
 Runs an operation on a machine outside your wall, through the engine.
@@ -2710,7 +2588,7 @@ The retired `[seats.mocker]` is refused as a config error; the retired `[seats.b
 
 Kept on the card across restarts and its later full runs; `card.show` says `visual`.
 Answers `{"visual": {"card", "visual"}}`.
-Refused for a card not in the state, a card that is not full, a card whose builder runs in a Docker Sandbox, and a card that has ended.
+Refused for a card not in the state, a card that is not full, and a card that has ended.
 The operator's alone (buzz): an orchestrator sets it only as it starts a card, with `start --visual`.
 
 Example: `mork ctl visual ex-550`, `mork ctl visual ex-550 --off`
@@ -2833,13 +2711,12 @@ Examples:
 Lists a project's notes, newest first.
 Any sender may read them.
 Answers `{"notes": {"project", "notes": [<note>]}}`, each note `{"id", "project", "card", "seat", "time", "kind", ...}`, time in milliseconds since the epoch, `card` and `seat` null where none filed it, and by `kind`: `feedback` (filed with `notes.add`, or by the engine from a seat's closing turn, with its seat), `lesson` (filed with `notes.add`) and `survey` carry `text` (`survey`, an answer of the sampled survey kept from before the closing turn replaced it, also `from`, its seat's role and card); `smell` carries `file`, `line`, `what` and `why`; `proposal` carries `title`, `text` and `files`, an array of paths.
-The engine files a `handoff` note when it saves at least one regular file as it removes a clone, a builder's container or a sandbox.
+The engine files a `handoff` note when it saves at least one regular file as it removes a clone or a builder's container.
 The note gives the card's `run`, the folder `dir` in the project's records and the saved `files`, each `{"path", "bytes"}` with its path relative to `dir`.
 The `skipped` list names links and anything else that was neither a folder nor a regular file.
 Besides files from `.git/mork/handoff/`, a full card's builder in a container leaves `container/commits.bundle` for commits Mork hasn't taken and `container/changes.patch` for uncommitted changes.
 Either file alone produces a note, even with no handoff folder.
 If the handoff already uses `container`, Mork saves these files under `container.mork/`.
-A sandbox uses `sandbox/` or `sandbox.mork/` in the same way.
 A review card's handoff holds what its foreman left through every round; a report or review whose seats run in containers leaves none.
 A note whose project nothing accounted for is listed under Mork project when `[mork] project` is configured, and under no project when it is unset.
 An unknown project is refused.
@@ -3158,68 +3035,6 @@ Otherwise, when Mork is stopped, the command reads the fixed `web_port` from `mo
 An unset or zero port in that file is an error while stopped.
 The command also exits non-zero with one line on stderr inside a wall, during early startup, or if the key is missing or invalid.
 The key must contain exactly 64 ASCII hex digits.
-
-### mork test
-
-Runs the tests of what you touched, in your clone, in a test slot: it waits for one.
-Its first argument chooses what: `--run <program> [arguments…]`, `--file <path>…` or `--checks`, each below.
-`mork test --help` prints this.
-
-`--run` and `--checks` keep the command's whole output, stdout and stderr together, in a log in your seat's home, `~/mork-test/run.log` or `checks.log`, which the next run of the same form replaces, and print a summary with the log's path.
-A leading `--full` (`mork test --full --run …`) passes the whole output through instead, keeping no log, as does a home where the log can't be made, which it says.
-A researcher's run takes a project slot and a machine test run, but not its card's slot.
-
-With none of them it is refused, with arguments or none.
-It exits with the command's code (0 a pass), 2 when it can't run (no wall, no Mork running, no clone, a suite refused, `--run` with no command, `--file` with no paths or no one-file command), 3 when the slot was lost, 124 when `--run`'s command passed its 10-minute limit, 126 when `--run`'s first word is a file that isn't a program (it says to put the program first), 127 when the command couldn't be started.
-With no slot free it says `mork test: waiting for a slot (<why>)` and waits; across a reload, a restart or a new build of Mork it waits for it and asks again, then runs when granted a slot, for `--run`, `--file` and `--checks`.
-While Mork is recovering it waits, asking again.
-`--run` and `--file` run where you start them: run them from the clone's root.
-No form runs anything outside your wall.
-The `testing-in-a-slot` skill says which to run when.
-
-Example: `mork test --run npm test -- src/reader.test.js`
-
-### mork test --checks
-
-Runs the project's checks command on your clone as it stands, uncommitted changes and new files included, in a test slot: `mork test --checks`.
-Reviewers are refused because candidate checks already passed before their round.
-Reviewers use `mork test --run` for proofs and mutation checks.
-A plain `checks` command runs from the clone's root via `sh -c` exactly as configured, with no added arguments, no report file and no checks folder; paths given on the command line are ignored, and it says so.
-A legacy table `checks = { command, folder }` runs with the gate's `--base` (the branch point of HEAD with `origin/<base>`, or the card's fork) and `--json` report arguments, with its checks folder's checkout mounted read-only in the wall (the folder alone when it is in none).
-The engine scans the submitted commits for known secrets when the card reaches checks.
-When `[internals] hide` is on, a full card's run also checks the commit messages from that branch point to HEAD against the hide list, as the submission does, and prints each word found with the commits holding it; any hit makes it exit 1 even when the checks pass.
-With a plain command and no merge base, the checks still run and the commit-message scan is skipped with a notice.
-
-For a plain command it prints the command, its exit, the summary and log path (unless `--full`), and exits 0 on pass (1 if the hide list hits), 1 on a normal failure and 2 on an exit the gate would hold (126, 127, 129, 130, 131, 137, 143 or configured `infra_exits`).
-For a legacy table it prints the checks folder's commit and clean state, the exit, the log's path and the report's findings (nothing is kept), exiting 0 on pass, 1 for findings and 2 for an untrusted run (missing or invalid report, status mismatch, unlocated finding, any other exit) or a checks folder with uncommitted changes, which isn't run.
-When the project has no active checks command, the output says so and shows the configured test command verification runs, if any.
-In that case it takes no test slot and exits 0 unless the commit-message scan fails.
-
-Example: `mork test --checks`
-
-### mork test --file
-
-Runs the project's one-file command, `test_file` in mork.toml, a shell command the paths are appended to, in a test slot: `mork test --file <path>…`, from the clone's root.
-Its output passes through, and it exits with the command's code; nothing is remembered, and verification never uses `test_file`.
-A project with no `test_file` refuses it before taking a slot, and says to use `--run`.
-
-Example: `mork test --file app/shared/bills/bill-add-directive.test.js`
-
-### mork test --run
-
-Runs a command of your own in a test slot, never the configured suite: `mork test --run <program> [arguments…]`.
-Give the program and each argument as separate words, never the whole command as one quoted string (`"npx jest a.test.js"` is looked up as one program's name and not found), the program directly after `--run`, with no `--` before it; arguments after it pass through unchanged, a `--` among them included.
-`{io}` in an argument becomes your seat's `io/` folder, the one `MORK_IO` names.
-
-Its stdin passes through (a heredoc reaches the command), and it exits with the command's code; nothing is remembered: only verification's and the merge queue's passes are.
-The command has 10 minutes from its launch, under `--full` too; the wait for a slot doesn't count, and a reconnect or a handover to a new build of Mork doesn't start the time again.
-Past the limit it is stopped with everything it started, its slot is freed, and `mork test` prints the output's summary as for a failure, says on stderr that it timed out and exits 124; it is never run again by itself.
-A command that exits 124 on its own gets no timeout message.
-`--file`, `--checks` and the suite don't have this limit.
-Its output goes to the log, and once the command ends it prints, on a failure, what failed (the failed tests with their panics and rustc's errors) and the output's last 30 lines; on a pass its last 5; then `The full log: <path>`.
-After a handover to a new build of Mork, the resumed run prints the same.
-
-Example: `mork test --run cargo test -p my-crate --test my_test`
 
 ### mork manual
 

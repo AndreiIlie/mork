@@ -23,21 +23,14 @@ pub mod suite_news;
 pub mod train;
 
 use mork_types::Command;
-use mork_types::state::Sender;
 
 use crate::decide::{Ctx, Decision};
 use crate::state::State;
 
-/// `merge`, or a test slot's command (`test.lease`, `test.resume`, `test.done`), past the buzz.
-pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
+/// `merge`, past the buzz.
+pub fn command(state: &State, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if let Command::Merge { card } = cmd {
         members::admit(state, crate::lifecycle::id_exact_or_lowercase(state, card).as_str(), ctx)
-    } else if let Command::TestLease { kind, command } = cmd {
-        leases::lease(state, from, kind, command, ctx)
-    } else if let Command::TestResume { lease } = cmd {
-        leases::resume(state, from, lease, ctx)
-    } else if let Command::TestDone { lease, exit } = cmd {
-        leases::done(state, from, lease, *exit, ctx)
     } else {
         Decision::refused(format!("`{}` isn't the queue's command", cmd.name()))
     }

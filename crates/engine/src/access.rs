@@ -12,9 +12,6 @@ use crate::{builds, files};
 /// The environment variable that names the folder; unset, only the engine's own user reaches it.
 pub const VAR: &str = "MORK_ACCESS";
 
-/// Internal environment variable telling `live-check`'s scratch engine which real access folders to hide.
-pub const HIDE_VAR: &str = "MORK_HIDE_ACCESS";
-
 const PUBLISHED: u32 = 0o755;
 
 /// A checked access folder and the group that may use it.
@@ -75,17 +72,16 @@ pub fn served(private: &Home) -> Option<PathBuf> {
     std::fs::read_link(private.mork_sock()).ok()?.parent().map(Path::to_path_buf)
 }
 
-/// Access folders every wall of `private` must hide: the one it serves, and any named by [`HIDE_VAR`].
+/// Access folders every wall of `private` must hide: the one it serves.
 pub fn hidden(private: &Home) -> Vec<PathBuf> {
-    let from_env = std::env::var_os(HIDE_VAR).into_iter().flat_map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
     let mut paths = Vec::new();
-    for path in served(private).into_iter().chain(from_env) {
+    if let Some(path) = served(private) {
         push_hidden(&mut paths, private, path);
     }
     paths
 }
 
-pub(crate) fn push_hidden(paths: &mut Vec<PathBuf>, private: &Home, path: PathBuf) {
+fn push_hidden(paths: &mut Vec<PathBuf>, private: &Home, path: PathBuf) {
     if !path.is_absolute() {
         return;
     }

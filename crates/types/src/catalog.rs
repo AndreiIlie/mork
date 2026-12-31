@@ -28,7 +28,7 @@ pub struct Field {
 pub enum Area {
     /// Its reads, builds, pins, reloads and door calls: never decided in `core`.
     Engine,
-    /// Merging, and the test slots.
+    /// Merging.
     Queue,
     /// The door's asks.
     Door,
@@ -204,9 +204,6 @@ pub const CATALOG: &[CommandSpec] = &[
     cmd("action.retry", Maintenance, &[req("action", Str)]),
     cmd("action.drop", Maintenance, &[req("action", Str)]),
     cmd("action.done", Maintenance, &[req("action", Str), req("note", Str)]),
-    cmd("test.lease", Queue, &[req("kind", Str), req("command", StrList)]),
-    cmd("test.resume", Queue, &[req("lease", Str)]),
-    cmd("test.done", Queue, &[req("lease", Str), req("exit", U64)]),
     cmd("door", Engine, &[req("target", Str), req("op", Str), req("params", Object)]),
     read("door.file", Engine, &[req("action", Str), req("offset", U64)]),
     cmd("door.once", Door, &[req("ask", Str)]),

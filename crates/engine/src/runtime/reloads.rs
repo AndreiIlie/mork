@@ -31,11 +31,9 @@ impl Engine {
         self.end_limits_read();
         self.hooks_settle();
         self.previews_end();
-        self.wakes_cut_for_reload();
         // Batches written during preview teardown settle before exec (fac-665).
         self.settle_waiting_wakes();
-        let mut fds = vec![self.keep.lock.as_raw_fd(), self.keep.mork, self.keep.agent];
-        fds.extend(self.relay.serving.as_ref().map(|s| s.fd));
+        let fds = [self.keep.lock.as_raw_fd(), self.keep.mork, self.keep.agent];
         for &fd in &fds {
             if let Err(e) = mork_sys::keep_across_exec(fd) {
                 self.reload_failed(&format!("a descriptor couldn't be kept: {e}"));
@@ -60,7 +58,6 @@ impl Engine {
     fn reload_failed(&mut self, why: &str) {
         let _ = std::fs::remove_file(self.opts.home.pin_next());
         self.phase = Phase::Ready;
-        self.wakes_resume();
         // The actions decided meanwhile were left pending: they run now.
         self.run_pending();
         self.log(why);

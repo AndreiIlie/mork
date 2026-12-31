@@ -327,7 +327,6 @@ dependencies = [
  "mork-types",
  "serde",
  "serde_json",
- "toml",
 ]
 
 [[package]]

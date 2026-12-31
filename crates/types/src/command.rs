@@ -386,12 +386,6 @@ pub enum Command {
     ActionDrop { action: crate::ActionId },
     #[serde(rename = "action.done")]
     ActionDone { action: crate::ActionId, note: String },
-    #[serde(rename = "test.lease")]
-    TestLease { kind: String, command: Vec<String> },
-    #[serde(rename = "test.resume")]
-    TestResume { lease: crate::LeaseId },
-    #[serde(rename = "test.done")]
-    TestDone { lease: crate::LeaseId, exit: u64 },
     #[serde(rename = "door")]
     Door { target: String, op: String, params: serde_json::Value },
     /// A piece of the file an orchestrator's finished `file.get` copied, for a caller of another user than the engine's.

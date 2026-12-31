@@ -194,9 +194,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
             if pin.is_some_and(|pin| pin != pool) {
                 continue;
             }
-            let allowed = crate::container::takes(p, card.as_ref(), a, key.cli)
-                && without != Some(pool.as_str())
-                && !a.refused_clis.contains(&key.cli);
+            let allowed = without != Some(pool.as_str()) && !a.refused_clis.contains(&key.cli);
             let check = eligible(p.state, ctx, seat, at, key, account, &pool, &reserved, None);
             if !matches!(check, Eligible::Barred) {
                 field.scored += 1;

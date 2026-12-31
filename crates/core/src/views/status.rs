@@ -66,7 +66,7 @@ pub fn status_lines(state: &State) -> Vec<String> {
 /// What an agent row says it does (5.7.4).
 pub fn doing(state: &State, agent: &AgentKey, outside: &Outside) -> Doing {
     let Some(a) = state.agents.get(agent) else { return Doing::Idle };
-    match agent_light(state, agent, outside) {
+    match agent_light(state, agent) {
         AgentLight::Working => {
             let seen = outside.agents.get(agent);
             let step = seen.and_then(|s| s.doing.clone().or_else(|| s.steps.last().cloned())).unwrap_or_default();
@@ -74,7 +74,6 @@ pub fn doing(state: &State, agent: &AgentKey, outside: &Outside) -> Doing {
         }
         AgentLight::Asking => Doing::WaitingOnYou,
         AgentLight::Error => Doing::Error { words: error_words(a) },
-        AgentLight::Waiting if outside.slot_waits.contains(agent) => Doing::WaitingForSlot,
         AgentLight::Waiting | AgentLight::Idle => Doing::Idle,
     }
 }
@@ -92,14 +91,13 @@ fn error_words(a: &mork_types::state::Agent) -> String {
 }
 
 /// An agent's state, as its square and icon draw it (5.6.1).
-pub fn agent_light(state: &State, agent: &AgentKey, outside: &Outside) -> AgentLight {
+pub fn agent_light(state: &State, agent: &AgentKey) -> AgentLight {
     use mork_types::state::AgentStatus;
     let Some(a) = state.agents.get(agent) else { return AgentLight::Idle };
     let asking = state.asks.values().any(|k| k.open && k.agent.as_ref() == Some(agent));
     match &a.status {
         AgentStatus::Error { .. } | AgentStatus::Cut => AgentLight::Error,
         _ if asking => AgentLight::Asking,
-        AgentStatus::Working { .. } if outside.slot_waits.contains(agent) => AgentLight::Waiting,
         AgentStatus::Working { .. } => AgentLight::Working,
         AgentStatus::Waiting { .. } => AgentLight::Waiting,
         AgentStatus::Idle | AgentStatus::Stopped if a.owed.is_some() => AgentLight::Waiting,
@@ -113,12 +111,12 @@ pub fn stage_word(state: &State, card: &Card) -> String {
 }
 
 /// Where a card stands on the test slots: running when the engine holds a lease for it, else waiting when it isn't
-/// paused and its engine run or one of `seats` is parked for a slot.
-pub fn slot_state(state: &State, card: &Card, seats: &[&AgentKey], outside: &Outside) -> Option<SlotState> {
+/// paused and its engine run is parked for a slot.
+pub fn slot_state(state: &State, card: &Card) -> Option<SlotState> {
     let engine_holds = state.leases.values().any(|l| l.holder.as_str() == ENGINE && l.card.as_ref() == Some(&card.id));
     if engine_holds {
         return Some(SlotState::Running);
     }
-    let parked = card.gates.slot_wait.is_some() || seats.iter().any(|k| outside.slot_waits.contains(*k));
+    let parked = card.gates.slot_wait.is_some();
     (parked && !card.paused).then_some(SlotState::Waiting)
 }

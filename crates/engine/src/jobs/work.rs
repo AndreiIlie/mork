@@ -98,23 +98,6 @@ pub enum Order {
     },
     /// A clone's install on a project with snapshots (fac-986): `restore`, or `install` when it can't be used.
     Install { install: String, restore: super::restore::Restore },
-    /// Makes a pilot card's Docker Sandbox `name` from a repository of its own at `source`, outside every wall.
-    SandboxCreate {
-        home: String,
-        name: String,
-        source: String,
-        cpus: u32,
-        memory: String,
-        branch: String,
-        start: BundleIn,
-        base: String,
-        tip: Option<BundleIn>,
-    },
-    /// Compares that sandbox with what was saved of it and keeps it up; `fresh`, it was never started.
-    /// Its key isn't in the order: the job reads it from the state.
-    SandboxStart { home: String, card: String, fresh: Option<super::sandbox::CloneSetup>, skills: Option<String> },
-    /// Reads the sandbox's clone as `Bundle` reads a card's: its status, and its commits past `past`.
-    SandboxBundle { home: String, card: String, past: String },
 }
 
 /// What stopped a work order, printed by `mork work` (1.12.4).
@@ -201,49 +184,8 @@ pub fn run(order_path: &Path) -> Result<i32, WorkError> {
         Order::Candidate { .. } => super::runner::candidate(&here, &io, &order),
         Order::Final { .. } => super::runner::final_run(&here, &io, &order, false),
         Order::Install { install, restore } => return super::restore::install(&here, &install, &restore),
-        Order::SandboxCreate { .. } | Order::SandboxStart { .. } | Order::SandboxBundle { .. } => sandbox(&io, &order),
     }
     .map(|()| 0)
-}
-
-fn sandbox(io: &Path, order: &Order) -> Result<(), WorkError> {
-    use super::sandbox::{Limits, Owned, Sbx, Source};
-    let found = match order {
-        Order::SandboxCreate { home, name, source, cpus, memory, branch, start, base, tip } => {
-            let from = Source { branch, start, base, tip: tip.as_ref() };
-            let own = Owned { name, source, id: None };
-            Sbx { home: Path::new(home) }.create(own, &from, &Limits { cpus: *cpus, memory })
-        }
-        Order::SandboxStart { home, card, fresh, skills } => {
-            start_sandbox(Path::new(home), card, fresh.as_ref(), skills.as_deref().map(Path::new))
-        }
-        Order::SandboxBundle { home, card, past } => {
-            let home = Path::new(home);
-            let read = saved_sandbox(home, card).and_then(|(_, vm)| Sbx { home }.capture(Owned::of(&vm), past, io));
-            return write(io, "status.json", &read.map_err(WorkError::Order)?);
-        }
-        _ => Err("not a sandbox's order".into()),
-    };
-    write(io, "sandbox.json", &found.map_err(WorkError::Order)?)
-}
-
-fn saved_sandbox(home: &Path, card: &str) -> Result<(u16, mork_types::sandbox::Vm), String> {
-    let state = crate::paths::Home::new(home).state_db();
-    let saved = crate::store::Store::open_read_only(&state).and_then(|s| s.sandbox(card)).map_err(|e| e.to_string())?;
-    saved.and_then(|s| Some((s.port, s.vm?))).ok_or_else(|| format!("{card} has no sandbox"))
-}
-
-fn start_sandbox(
-    home: &Path,
-    card: &str,
-    fresh: Option<&super::sandbox::CloneSetup>,
-    skills: Option<&Path>,
-) -> Result<serde_json::Value, String> {
-    use super::sandbox::{Fresh, Owned, Relay, Sbx};
-    let (port, vm) = saved_sandbox(home, card)?;
-    let bin = std::env::current_exe().map_err(|e| format!("Mork's own binary: {e}"))?;
-    let fresh = fresh.map(|clone| Fresh { relay: Relay { bin: &bin, port, key: &vm.key }, clone });
-    Sbx { home }.start(Owned::of(&vm), fresh.as_ref(), skills)
 }
 
 pub(super) fn fetch_in(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {

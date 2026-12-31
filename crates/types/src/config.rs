@@ -8,7 +8,6 @@ pub mod bench;
 mod container;
 mod npm_ci;
 mod pools;
-mod sandbox;
 mod seats;
 pub mod view;
 
@@ -18,7 +17,6 @@ pub use crate::ports::Ports;
 pub use container::ContainerConfig;
 pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
-pub use sandbox::SandboxConfig;
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH,
     MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES, SOL, Seat, SeatOverride, VIBE_CURRENCY_UNITS_PER_USD, VIBE_PRICES,
@@ -392,10 +390,6 @@ pub struct ProjectConfig {
     /// The whole suite's shell command; empty, the project has none.
     #[serde(default)]
     pub test: String,
-    /// The command `mork test --file <path>…` runs, the paths appended to it as the checks' are
-    /// (fac-154); none, and `--file` is refused. The merge train never uses it.
-    #[serde(default)]
-    pub test_file: Option<String>,
     /// Exits of the suite or a plain `checks` command that mark infrastructure failure, not code
     /// (a test database down): the engine holds on them for `/resume`, as on 126, 127 or a signal.
     #[serde(default)]
@@ -415,17 +409,12 @@ pub struct ProjectConfig {
     pub slots: u64,
     /// A folder of datasets, bound read-only at `/data` in its cards' walls when it exists (fac-173).
     pub data: Option<String>,
-    /// The Claude Code session a haiku wakes for this project (fac-265).
-    #[serde(default)]
-    pub orchestrator_session: Option<String>,
     /// Whether this project's orchestrator reads queued wakes with `mork ctl wakes` (fac-663).
     #[serde(default)]
     pub orchestrator_waits: bool,
     /// Issue-tracker URLs for a project whose cards and PRs track external tickets (fac-721).
     #[serde(default)]
     pub tickets: Option<TicketsConfig>,
-    #[serde(default)]
-    pub sandbox: Option<SandboxConfig>,
     #[serde(default)]
     pub container: Option<ContainerConfig>,
 }
@@ -434,10 +423,6 @@ impl ProjectConfig {
     /// The checks to run; none when the setting is absent or its command is blank.
     pub fn active_checks(&self) -> Option<&Checks> {
         self.checks.as_ref().filter(|k| !k.command().trim().is_empty())
-    }
-
-    pub fn wake_configured(&self) -> bool {
-        self.orchestrator_session.is_some() || self.orchestrator_waits
     }
 
     /// Every port its `ports` names, a range's each, in order (4.1, 1.10.10).

@@ -98,9 +98,6 @@ pub struct Manifest {
     pub protocol: u32,
     pub job_formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
-    /// Absent in manifests written by installers that knew no relay; `Some([])` is explicit.
-    #[serde(default)]
-    pub relay_protocols: Option<Vec<u32>>,
     /// Absent in manifests written by installers that knew no container.
     #[serde(default)]
     pub mini_protocols: Option<Vec<u32>>,
@@ -114,7 +111,6 @@ impl Manifest {
             state_newest: self.state_newest,
             job_formats: self.job_formats.clone(),
             reply_schemas: self.reply_schemas.clone(),
-            relay_protocols: self.relay_protocols.clone().unwrap_or_default(),
             mini_protocols: self.mini_protocols.clone().unwrap_or_default(),
         }
     }
@@ -215,7 +211,6 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(
         protocol: u32::try_from(v["protocol"].as_u64().unwrap_or(0)).unwrap_or(0),
         job_formats: list(&v["job_formats"]),
         reply_schemas: list(&v["reply_schemas"]),
-        relay_protocols: Some(list(&v["relay_protocols"])),
         mini_protocols: Some(list(&v["mini_protocols"])),
         built_ms: clock::now_ms(),
     };
@@ -388,14 +383,13 @@ pub fn finish(home: &Home, spec: &mork_types::job::JobSpec, exit_ok: bool, err: 
 /// What the unsettled jobs need a target to read: their formats, and their reply schemas'
 /// versions (2.3.6).
 pub fn unsettled(state: &mork_core::state::State) -> mork_core::maintenance::reload::Unsettled {
-    let relay = state.sandboxes.values().find_map(|s| s.relay);
     let minis = state
         .containers
         .values()
         .filter(|c| !mork_core::container::upgrade_discardable(state, c))
         .filter_map(|c| c.protocol)
         .collect();
-    let mut u = mork_core::maintenance::reload::Unsettled { relay, minis, ..Default::default() };
+    let mut u = mork_core::maintenance::reload::Unsettled { minis, ..Default::default() };
     for j in state.jobs.values().filter(|j| j.settled.is_none()) {
         u.formats.push(j.spec.format);
         if let Some(schema) = j.io_files.get("schema.json") {
@@ -423,19 +417,19 @@ pub fn check_target(
         backups: None,
     })?;
     let loaded = manifest(home, &full);
-    let mut omitted = spoken::Omitted::by(loaded.as_ref());
+    let omitted = loaded.as_ref().is_some_and(|m| m.mini_protocols.is_none());
     let mut target = mork_core::maintenance::reload::Target {
         manifest: loaded.map(|m| m.ranges()),
         on_master: git::on_master(home, &repo, &base, &full) == Some(true),
     };
     let refusal = |t: &_| mork_core::maintenance::reload::refusal(&full, t, state_version, unsettled, under_way);
     let mut refused = refusal(&target);
-    // Trust checks precede both protocols' in `refusal`, so the target runs only after they pass.
-    while let Some(ask) = refused.as_ref().and_then(|why| omitted.take(why)) {
-        let protocols = spoken::of_target(home, &full, ask)?;
-        if let Some(m) = target.manifest.as_mut() {
-            ask.set(m, protocols);
-        }
+    // Trust checks precede the protocol check in `refusal`, so the target runs only after they pass.
+    if omitted
+        && matches!(refused, Some(Refusal::Mini { .. }))
+        && let Some(m) = target.manifest.as_mut()
+    {
+        m.mini_protocols = spoken::of_target(home, &full)?;
         refused = refusal(&target);
     }
     match refused {

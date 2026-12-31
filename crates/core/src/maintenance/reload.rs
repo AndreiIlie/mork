@@ -18,7 +18,6 @@ pub struct Manifest {
     pub state_newest: u32,
     pub job_formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
-    pub relay_protocols: Vec<u32>,
     pub mini_protocols: Vec<u32>,
 }
 
@@ -27,8 +26,6 @@ pub struct Manifest {
 pub struct Unsettled {
     pub formats: Vec<u32>,
     pub reply_schemas: Vec<u32>,
-    /// The protocol of the living sandbox's relay.
-    pub relay: Option<u32>,
     /// The protocols of the living Mini-Morks.
     pub minis: Vec<u32>,
 }
@@ -58,11 +55,6 @@ pub enum Refusal {
         short: String,
         schema: u32,
     },
-    /// A living sandbox's relay would find no host that understands it.
-    Relay {
-        short: String,
-        protocol: u32,
-    },
     /// A living Mini-Mork would find no engine that understands it.
     Mini {
         short: String,
@@ -86,12 +78,6 @@ impl fmt::Display for Refusal {
             }
             Self::ReplySchema { short, schema } => {
                 write!(f, "an unsettled job has reply schema {schema}, which {short} doesn't read")
-            }
-            Self::Relay { short, protocol } => {
-                write!(
-                    f,
-                    "the living sandbox's relay speaks protocol {protocol}, which {short} doesn't take: finish its card first"
-                )
             }
             Self::Mini { short, protocol } => {
                 write!(
@@ -130,9 +116,6 @@ pub fn refusal(
     }
     if let Some(s) = unsettled.reply_schemas.iter().find(|s| !m.reply_schemas.contains(s)) {
         return Some(Refusal::ReplySchema { short, schema: *s });
-    }
-    if let Some(p) = unsettled.relay.filter(|p| !m.relay_protocols.contains(p)) {
-        return Some(Refusal::Relay { short, protocol: p });
     }
     if let Some(p) = unsettled.minis.iter().find(|p| !m.mini_protocols.contains(p)) {
         return Some(Refusal::Mini { short, protocol: *p });

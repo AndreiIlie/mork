@@ -33,7 +33,7 @@ impl Engine {
         let (root, dir) = match (clones::owns(c), c.mode) {
             (true, Mode::Review) => return None,
             (true, _) => (self.opts.home.work(), Path::new(c.id.as_str()).join(BESIDE)),
-            (false, _) => (self.builder_dir(&c.id), PathBuf::from(COPIES)),
+            (false, _) => (self.clone_dir(c.id.as_str()), PathBuf::from(COPIES)),
         };
         Some(Place { card: c.id.clone(), root, dir })
     }

@@ -29,7 +29,7 @@ impl Engine {
             let from = self.clone_dir(review.as_str());
             gather_round(&from, round).and_then(|found| {
                 if !found.is_empty() {
-                    place(&self.builder_dir(card), &proofs_copy(round), &found)?;
+                    place(&self.clone_dir(card.as_str()), &proofs_copy(round), &found)?;
                 }
                 Ok(u32::try_from(found.len()).unwrap_or(u32::MAX))
             })
@@ -44,7 +44,7 @@ impl Engine {
     // Copies open accepted container finding folders into a host fixer's clone through `sys` beneath helpers.
     fn copy_container_findings(&self, review: &CardId, card: &CardId) -> io::Result<u32> {
         let open = self.state.cards.get(review).map(registry::open_accepted).unwrap_or_default();
-        let builder = self.builder_dir(card);
+        let builder = self.clone_dir(card.as_str());
         let existing = PathBuf::from(format!("{FOLDER}/{EXISTING}"));
         if folder_at(&builder, &existing)? {
             let trash = self.opts.home.proofs().join(format!(".replace-{card}"));

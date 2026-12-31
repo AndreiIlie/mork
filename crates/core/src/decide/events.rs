@@ -29,12 +29,11 @@ pub(super) fn boards_read(
 }
 
 pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
-    let mut d = crate::queue::leases::started(state, ctx);
+    let mut d = crate::queue::leases::started(state);
     let mut p = Poster::for_ctx(state, ctx);
     crate::queue::recovery::recover(&mut p);
     crate::lifecycle::branches::recover(&mut p, ctx);
     crate::reviews::verdict::recover(&mut p);
-    crate::sandbox::started(&mut p);
     crate::container::started(&mut p);
     // A feed turned off in mork.toml leaves no announced reset behind it.
     if ctx.config.mork.codex_resets_url.is_empty() {
@@ -52,17 +51,15 @@ pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
         crate::lifecycle::gates::owed_checks(&mut p, &c.id, ctx);
     }
     retry_fetches(&mut p, ctx);
-    crate::queue::leases::expire(&mut p, ctx);
+    crate::queue::leases::start_waiting(&mut p, ctx);
     crate::agents::closing::expire(&mut p, ctx);
     crate::agents::stalled::wake(&mut p);
     crate::agents::pools::clear_refreshed_auth(&mut p, ctx);
     crate::agents::choice::rechoose(&mut p, ctx);
     crate::lifecycle::trigger::due(&mut p, ctx);
     timed_fetches(&mut p, ctx);
-    crate::sandbox::retire(&mut p);
     crate::container::retire(&mut p);
     crate::container::clones::owe(&mut p, ctx);
-    crate::sandbox::check(&mut p, ctx);
     crate::agents::resets::expire(&mut p);
     let mut d = Decision::default();
     p.finish(&mut d);

@@ -39,24 +39,6 @@ A Claude turn's `cost` names its pool too: the pool's name in `account` and its 
 A reviewer's verdict `reply` records its `job` and bound `round`.
 A stale verdict has no bound round.
 
-## Sandboxes
-
-A card started in a project with `[projects.<name>.sandbox]` has these rows ([sandbox.rs](../crates/core/src/sandbox.rs)).
-`sandbox.reserved`, in the start's own decision, records the `run`, the `port` kept for the sandbox, and its `cpus` and `memory`.
-`sandbox.named` records the `name` Mork chose, before Docker is asked for it.
-`sandbox.foreign` says Docker already had someone else's sandbox of that `name`: it is left alone, and a new `sandbox.named` follows.
-`sandbox.created` says the sandbox exists; `adopted` is true when an interrupted creation had already made it.
-`sandbox.live` follows each check that it is still the same sandbox: at the card's start, at each start of Mork and before each turn of its builder, its closing turn included. `started` is false when it was already up.
-Its `relay` is the protocol number of the command relay installed in the sandbox, which every later build must accept while the sandbox lives.
-`sandbox.removed` frees its place. `result` is what the removal did: whether Docker still had it (`found`), how many `volumes` went with it, and how many files were kept from it first (`handoff`, 0 when nothing was).
-A held removal dropped by the operator has `left_in_docker` there, one marked done has the note in `by_hand`, and a card that ended before its sandbox had a name has `found` false and no `name`.
-`turn.lost` says a turn in the sandbox can't be finished, under its card: `job` is the turn's, and `what` says in words what was lost.
-It comes only when Docker shows that the sandbox stopped or is gone, no longer knows the turn's Claude, lost the output that held its reply, or when Claude never began a task whose handover was cut off.
-Such a turn is never repeated by itself: a red ask waits for `resume`.
-`turn.output-lost` says a turn's reply was applied although Docker no longer had some of its earlier output: `job` is the turn's, `agent` its seat.
-No row holds the sandbox's key, Docker's ID of it or an ID of the account its Claude is signed in to.
-A command relayed from the sandbox leaves the same rows as the builder's own `mork ctl`; the outcomes saved for its retries are state, not rows, and go with the sandbox's record.
-
 ## Containers
 
 A card started in a project with `[projects.<name>.container]` has these rows, each naming its container in `name` ([container/](../crates/core/src/container/mod.rs)).
@@ -73,8 +55,8 @@ A card started in a project with `[projects.<name>.container]` has these rows, e
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, that waited 10 minutes for a turn on the host to renew Codex's, whose Codex has no ChatGPT sign-in, or whose agy login can't be used or may be of another account than the turn it goes on with, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with. `confirmed` is false when Mork can't tell whether agy's new login is of another account.
 `turn.expired` says that the access of `agent`'s agy ended before its turn had a reply: `job` is that turn, and `held` whether the seat waits for `resume` instead of going on in the same conversation by itself.
-`turn.lost` names a turn in a container that can't be finished, as for a sandbox.
-`container.removed` ends its record. `result` says whether Docker still had it (`found`), or `left_in_docker` or `by_hand` as for a sandbox. For a full card's builder, `handoff` names the folder of the records that has what its clone still held (`dir`), with its `files` and what was `skipped`.
+`turn.lost` names a turn in a container that can't be finished. Its `job` and `what` identify the turn and the loss. A red ask waits for `resume`.
+`container.removed` ends its record. `result` says whether Docker still had it (`found`), or records `left_in_docker` for a dropped removal or `by_hand` for one marked done by the operator. For a full card's builder, `handoff` names the folder of the records that has what its clone still held (`dir`), with its `files` and what was `skipped`.
 A command sent from the container leaves the same rows as its seat's own `mork ctl`; the outcomes saved for its retries are state, not rows, and go with the container's record.
 
 ## Project passes

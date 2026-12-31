@@ -1,7 +1,6 @@
 //! `mork supervise <job folder>` (1.4.1, 1.4.3): owns one job outside its wall, recording its end alive or not.
 //! Single-threaded for its whole life, so the wall's parent-death signal stays tied to it.
 
-use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -12,7 +11,6 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::Duration;
 
 use mork_types::job::{Claim, ExitRecord, JobSpec, Launch, RunInfo, WallMode};
-use mork_types::sandbox::Task;
 
 use super::folder::JobDir;
 use super::{feed, proclog, procs, slice, wall};
@@ -80,10 +78,6 @@ fn own(job: &JobDir) -> io::Result<()> {
     }
     let (status, stopped) = watch_child(job, &spec, &run, &mut child, &mut feed)?;
     let left = finish(&spec, &run);
-    // A client that died leaves its Claude running: with no end recorded, the engine starts another for it.
-    if spec.sandbox.is_some() && !job.turn()?.is_some_and(|t| t.ended) {
-        return Ok(());
-    }
     use std::os::unix::process::ExitStatusExt;
     let exit = ExitRecord {
         code: status.code(),
@@ -100,10 +94,7 @@ fn own(job: &JobDir) -> io::Result<()> {
 
 fn fed(job: &JobDir, spec: &JobSpec) -> io::Result<Option<Feed>> {
     let Some(live) = &spec.live else { return Ok(None) };
-    // A sandbox's Claude may have its task from an earlier client.
-    let given = spec.sandbox.is_some() && job.turn()?.is_some_and(|t| t.task != Task::None);
-    let given = given.then(|| feed::delivered(job, &BTreeSet::new()).into_iter().map(|(seq, _)| seq).collect());
-    Feed::new(job, live, feed::Before { given, ..Default::default() }).map(Some)
+    Feed::new(job, live, feed::Before::default()).map(Some)
 }
 
 fn watch_child(
@@ -168,13 +159,7 @@ struct Started {
 fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     // No wall is a seat's own (fac-25), written by the engine as the rest of job.json is.
     let walled = spec.wall != WallMode::None;
-    let argv = if walled {
-        wall::argv(spec)
-    } else if spec.sandbox.is_some() {
-        vec![spec.mork_bin.clone(), "sandbox-turn".into(), job.dir.display().to_string()]
-    } else {
-        spec.argv.clone()
-    };
+    let argv = if walled { wall::argv(spec) } else { spec.argv.clone() };
     // bwrap clears its environment itself; unwalled, the bus `systemd-run` needs is left out of the job's.
     let bus: Vec<(&str, String)> = slice::BUS_VARS
         .into_iter()
@@ -188,8 +173,7 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<Started> {
     let stdin = if spec.live.is_some() { Stdio::piped() } else { Stdio::from(File::open(job.stdin())?) };
     cmd.args(args).stdin(stdin).stdout(Stdio::from(append(&job.out())?)).stderr(Stdio::from(append(&job.err())?));
     if !walled {
-        let cwd = if spec.sandbox.is_some() { "/" } else { spec.cwd.as_str() };
-        cmd.env_clear().envs(&spec.env).envs(bus).current_dir(cwd);
+        cmd.env_clear().envs(&spec.env).envs(bus).current_dir(&spec.cwd);
     }
     if let Some(home) = job.dir.parent().and_then(Path::parent) {
         proclog::record(home, spec.kind.as_str(), &argv, &spec.cwd, walled);
@@ -294,10 +278,7 @@ fn append(p: &Path) -> io::Result<File> {
 }
 
 fn end(spec: &JobSpec, run: &RunInfo) {
-    if spec.sandbox.is_some() {
-        // Never killed: it ends once Docker shows its Claude gone.
-        let _ = mork_sys::kill(run.init_pid, procs::libc_sig::TERM);
-    } else if spec.wall == WallMode::None {
+    if spec.wall == WallMode::None {
         let _ = procs::end_unwalled(run.pgid, spec.id.as_str(), Some(mork_sys::getpid()));
     } else {
         let _ = procs::end_walled(&run.pidns, run.init_pid);

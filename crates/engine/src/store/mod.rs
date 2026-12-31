@@ -478,8 +478,9 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetBoard { .. } | Change::SetOpenPrs { .. } | Change::SetChecksFolder { .. } => {}
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
-        Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => sandbox::write(tx, c)?,
-        Change::PutContainer(_) | Change::RemoveContainer { .. } => container::write(tx, c)?,
+        Change::PutRelayOutcome(_) | Change::PutContainer(_) | Change::RemoveContainer { .. } => {
+            container::write(tx, c)?
+        }
         Change::PutAttachments(a) => attachments::write(tx, a)?,
         Change::PutNote(_) | Change::RemoveNote { .. } => notes::write(tx, c)?,
         Change::AddMessage(m) => {

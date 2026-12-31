@@ -35,10 +35,6 @@ pub(super) struct Worktree {
     pub card: Card,
     pub project: ProjectConfig,
     pub argv: Vec<String>,
-    pub sandbox: Option<mork_types::sandbox::Sandbox>,
-    /// The running build's skills on this host, for a sandbox.
-    pub skills: Option<PathBuf>,
-    /// The name and address its sandbox's commits carry.
     pub author: (String, String),
     /// The container that a full card's work is done in.
     pub contained: Option<super::container_work::Contained>,
@@ -48,12 +44,11 @@ impl Engine {
     pub(super) fn worktree(&self, purpose: &Purpose) -> Result<Worktree, String> {
         let c = self.card(purpose.card().ok_or("the work has no card")?)?;
         let project = self.project(&c.project)?;
-        let sandbox = self.state.sandboxes.get(&c.id).cloned();
-        let (home, skills) = (self.opts.home.clone(), self.ctx.skills.clone());
+        let home = self.opts.home.clone();
         let (name, email) = crate::seat_homes::git_user(self.ctx.config.git_author(Some(c.project.as_str())));
         let author = (name.to_owned(), email.to_owned());
         let contained = self.contained(purpose);
-        Ok(Worktree { home, card: c, project, argv: self.work_argv(), sandbox, skills, author, contained })
+        Ok(Worktree { home, card: c, project, argv: self.work_argv(), author, contained })
     }
 }
 
@@ -67,12 +62,10 @@ impl Worktree {
         }
         match purpose {
             Purpose::Clone { card, at, branch } => self.plan_clone(card, at.as_str(), branch, exports),
-            Purpose::Bundle { refresh: None, .. } if let Some(capture) = self.plan_capture(purpose) => capture,
             Purpose::Bundle { card, base_in, recover, refresh, .. } => {
                 self.plan_bundle(purpose, card, base_in.as_ref().or(refresh.as_ref()), recover.as_ref(), exports)
             }
             Purpose::Candidate { .. } => self.plan_candidate(purpose, exports),
-            Purpose::Sandbox { step, .. } => self.plan_sandbox(purpose, *step, exports),
             _ => Err("the work needs no mirror preparation".into()),
         }
     }

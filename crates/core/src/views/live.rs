@@ -201,12 +201,8 @@ fn seats(state: &State, card: &Card, outside: &Outside, keep: impl Fn(&Agent) ->
         .filter(|a| keep(a) && places::card_of(state, a.place.as_str()).as_ref() == Some(&card.id))
         .filter_map(|a| {
             let AgentStatus::Working { job } = &a.status else { return None };
-            let words = if outside.slot_waits.contains(&a.key) {
-                "waiting for a slot".to_owned()
-            } else {
-                let seen = outside.agents.get(&a.key);
-                seen.and_then(|s| s.doing.clone().or_else(|| s.steps.last().cloned())).unwrap_or_default()
-            };
+            let seen = outside.agents.get(&a.key);
+            let words = seen.and_then(|s| s.doing.clone().or_else(|| s.steps.last().cloned())).unwrap_or_default();
             Some(LiveRow {
                 name: seat_name(card, a),
                 topic: a.topic.clone(),

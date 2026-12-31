@@ -118,15 +118,11 @@ pub enum Change {
     },
     PutAttachments(Box<mork_types::attachments::Attachments>),
     PutCard(Box<Card>),
-    PutSandbox(Box<mork_types::sandbox::Sandbox>),
-    RemoveSandbox {
-        card: CardId,
-    },
     PutContainer(Box<mork_types::container::Container>),
     RemoveContainer {
         name: String,
     },
-    /// A relayed command's outcome: in the store only, until its sandbox's record goes.
+    /// A relayed command's outcome: in the store only, until its container's record goes.
     PutRelayOutcome(Box<mork_types::relay::Outcome>),
     PutAsk(Ask),
     PutLimit(Limit),
@@ -262,7 +258,7 @@ impl State {
             }
             Change::PutLease(_) | Change::RemoveLease { .. } => self.apply_lease(c),
             Change::AddPass(p) => self.passes.push(p.clone()),
-            Change::PutSandbox(_) | Change::RemoveSandbox { .. } | Change::PutRelayOutcome(_) => self.apply_more(c),
+            Change::PutRelayOutcome(_) => {}
             Change::PutContainer(_)
             | Change::RemoveContainer { .. }
             | Change::PutNote(_)
@@ -332,10 +328,6 @@ impl State {
             self.owed_work.remove(key);
         } else if let Change::AddOrchestratorEvent(e) = c {
             self.orchestrator_next = self.orchestrator_next.max(e.seq + 1);
-        } else if let Change::PutSandbox(s) = c {
-            self.sandboxes.insert(s.card.clone(), (**s).clone());
-        } else if let Change::RemoveSandbox { card } = c {
-            self.sandboxes.remove(card);
         } else if let Change::PutContainer(b) = c {
             self.containers.insert(b.name.clone(), (**b).clone());
         } else if let Change::RemoveContainer { name } = c {

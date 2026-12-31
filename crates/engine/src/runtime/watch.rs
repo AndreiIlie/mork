@@ -43,7 +43,7 @@ pub(super) fn cli_of(state: &mork_core::state::State, id: &JobId) -> Option<Cli>
 fn cli_words(dir: &JobDir, masks: &Secrets) -> String {
     let err = std::fs::read_to_string(dir.err()).unwrap_or_default();
     let out = std::fs::read_to_string(dir.out()).unwrap_or_default();
-    let tail: Vec<&str> = out.lines().rev().filter(|l| !l.starts_with(cli::claude::MARK_PREFIX)).take(3).collect();
+    let tail: Vec<&str> = out.lines().rev().take(3).collect();
     let mut w = masks.mask(err.trim());
     for l in tail.into_iter().rev() {
         if !w.is_empty() {
@@ -105,7 +105,7 @@ impl Engine {
             self.end_reported(id, &dir);
             return;
         }
-        if self.reach_boxed(id, &dir, claimed) {
+        if self.reach_boxed(id, &dir) {
             // Its CLI may run on with nobody following it.
         } else if claimed {
             self.settle(id);
@@ -342,7 +342,7 @@ impl Engine {
         self.keep_masks(&job.id);
         let masks = self.live_of(&job.id).stream.masks.clone();
         let facts = exit.map(|e| (e.stopped, e.error.as_deref().map(|words| masks.mask(words))));
-        let (lost, error) = (self.lost_of(job, dir, exit), facts.clone().and_then(|(_, error)| error));
+        let (lost, error) = (self.lost_of(job, exit), facts.clone().and_then(|(_, error)| error));
         let result = result.map(|r| r.map_err(|words| masks.mask(&words)));
         let words = || cli_words(dir, &masks);
         let end = recovery::end_of(job.stop_requested, facts, result, lost.clone(), session, words);
@@ -382,7 +382,6 @@ impl Engine {
             taken: stream.taken.iter().filter_map(|u| cli::live::seq_of(job.id.as_str(), u)).collect(),
             answered: stream.answered || stream.result.as_ref().is_some_and(Result::is_ok),
             compacted: stream.compacted,
-            output_lost: stream.output_lost,
         };
         (stream, session)
     }

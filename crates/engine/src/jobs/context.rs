@@ -98,13 +98,6 @@ impl Context {
         }
     }
 
-    /// Adds access folders that walls built from this context must show empty.
-    pub fn hide_access(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        for path in paths {
-            crate::access::push_hidden(&mut self.access, &self.home, path);
-        }
-    }
-
     /// The wall of a seat's turn: none when its seat says so (fac-25), else the full one.
     pub fn wall_of(&self, seat: &Seat) -> WallMode {
         if seat.wall == mork_types::config::Wall::None { WallMode::None } else { WallMode::Full }

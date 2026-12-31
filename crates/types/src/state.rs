@@ -130,7 +130,7 @@ pub enum AgentStatus {
     Error {
         words: String,
     },
-    /// Cut twice in a row, or lost in a sandbox or container: a `cut` ask, and nothing more runs until a `resume`,
+    /// Cut twice in a row, or lost in a container: a `cut` ask, and nothing more runs until a `resume`,
     /// whatever message reaches it (1.4.6.4).
     Cut,
     /// Its turn was stopped (4.13.7).

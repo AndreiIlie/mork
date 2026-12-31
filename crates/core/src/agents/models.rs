@@ -38,15 +38,7 @@ pub(crate) fn standing_on(state: &State, card: Option<&Card>) -> Standing {
 
 /// The catalog models that a pick for this seat accepts.
 pub fn choices_for(state: &State, config: &Config, a: &Agent) -> Vec<ModelChoice> {
-    let mut models = offers(config, a, standing(state, a));
-    models.retain(|m| place_refuses(state, a, m.cli).is_none());
-    models
-}
-
-// Why the seat's sandbox can't run the CLI.
-fn place_refuses(state: &State, a: &Agent, cli: Cli) -> Option<String> {
-    (cli != Cli::Claude && crate::sandbox::of_seat(state, a).is_some())
-        .then(|| format!("{} works in a Docker Sandbox, which runs only Claude: pick a Claude model", a.key))
+    offers(config, a, standing(state, a))
 }
 
 fn offers(config: &Config, a: &Agent, at: Standing) -> Vec<ModelChoice> {
@@ -458,9 +450,6 @@ pub(super) fn pick(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) ->
         Ok(s) => s,
         Err(e) => return Decision::refused(e),
     };
-    if let Some(why) = place_refuses(state, agent, m.cli) {
-        return Decision::refused(why);
-    }
     let picked_pool = pools::pool(m.cli, &m.model, account.as_deref());
     let open = pools::open(state, ctx, m.cli, account.as_deref(), &m.model);
     let mut a = agent.clone();

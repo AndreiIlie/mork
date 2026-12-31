@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use mork_core::agents::closing;
 use mork_core::agents::turns::{self, TurnPlan};
 use mork_core::decide::{Event, JobEnd};
-use mork_core::sandbox;
 use mork_types::config::{Cli, Seat};
 use mork_types::job::{JobSpec, WallMode};
 use mork_types::state::{Job, JobStatus};
@@ -131,18 +130,17 @@ impl Engine {
             // An unwalled seat's turn needs no wall (fac-25).
             let seat = self.seat_of(&key);
             let mode = seat.as_ref().map_or(WallMode::Full, |s| self.ctx.wall_of(s));
-            // A turn in a container or sandbox needs neither a wall nor a folder here, and never runs on the host.
+            // A turn in a container needs neither a wall nor a folder here, and never runs on the host.
             let agent = self.state.agents.get(&key);
             let contained = agent.is_some_and(|a| mork_core::container::holds(&self.state, a));
-            let boxed = contained || agent.is_some_and(|a| sandbox::of_seat(&self.state, a).is_some());
-            if !boxed
+            if !contained
                 && mode == WallMode::Full
                 && let Some(reason) = wall_unavailable()
             {
                 self.apply(&Event::WallMissing { agent: key, reason });
                 continue;
             }
-            if !boxed
+            if !contained
                 && mode == WallMode::None
                 && let Err(e) = self.closing_dir(&key)
             {
@@ -160,18 +158,14 @@ impl Engine {
                 continue;
             }
             // Its Codex could spend the refresh token that Mork's renewal is spending.
-            if !boxed && self.renewing_codex() && seat.as_ref().is_ok_and(|s| s.cli == Cli::Codex) {
+            if !contained && self.renewing_codex() && seat.as_ref().is_ok_and(|s| s.cli == Cli::Codex) {
                 continue;
             }
             self.load_reviewed(&key);
             let ctx = self.ctx_now();
             let codex_exec = !contained && seat.is_ok_and(|s| s.cli == Cli::Codex && mode == WallMode::None);
             let Some(plan) = turns::plan(&self.state, &key, ctx, codex_exec) else { continue };
-            let made = match (contained, boxed) {
-                (true, _) => self.container_turn(&plan),
-                (_, true) => self.sandbox_turn(&plan),
-                _ => self.turn_job(&plan),
-            };
+            let made = if contained { self.container_turn(&plan) } else { self.turn_job(&plan) };
             let (job, session) = match made {
                 Ok(j) => j,
                 Err(e) => {
@@ -450,7 +444,6 @@ impl Engine {
             Some(j) if j.spec.container.is_some() => {
                 (j.spec.container.as_ref().and_then(|c| c.cwd.clone()).unwrap_or_default(), String::new())
             }
-            Some(j) if j.spec.sandbox.is_some() => (j.spec.cwd.clone(), "/home/agent".to_owned()),
             Some(j) => (j.spec.cwd.clone(), j.spec.env.get("HOME").cloned().unwrap_or_default()),
             None => (String::new(), String::new()),
         };

@@ -25,16 +25,12 @@ fn host_ports(config: &Config) -> Vec<&[Ports]> {
 
 impl Engine {
     pub(super) fn settings_secrets(&self) -> Secrets {
-        let mut secrets = Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry);
-        super::sandboxes::mask(&mut secrets, &super::sandboxes::keys(&self.state));
-        secrets
+        Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry)
     }
 
-    /// The local ports no wall's proxy reaches: the bridge's, the tunnels' and the sandbox's.
+    /// The local ports no wall's proxy reaches: the bridge's and the tunnels'.
     pub(super) fn service_ports(&self, config: &Config) -> std::collections::BTreeSet<u16> {
-        let mut ports = crate::jobs::wall_ports::service_ports(config, self.bound_web_port);
-        ports.extend(self.state.sandboxes.values().map(|s| s.port));
-        ports
+        crate::jobs::wall_ports::service_ports(config, self.bound_web_port)
     }
 
     pub(super) fn config_answer(&self) -> Result<Value, ErrorBody> {
@@ -61,7 +57,6 @@ impl Engine {
         if host_ports(&previous) != host_ports(&self.ctx.config) {
             self.host_ports_changed();
         }
-        self.pipe.slots.freed = true;
         self.publish_screen();
         Ok(json!({"config.change":{}}))
     }

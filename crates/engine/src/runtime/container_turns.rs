@@ -9,23 +9,25 @@ use mork_core::decide::{Event, JobEnd};
 use mork_types::JobId;
 use mork_types::config::Cli;
 use mork_types::container::{Container, Phase};
-use mork_types::job::{ExitRecord, InContainer, Live};
+use mork_types::job::{ExitRecord, InContainer, JobKind, Live, WallMode};
 use mork_types::mini::{Ask, Recorded, Run};
 use mork_types::reply::Role;
 use mork_types::review::registry::Handed;
 use mork_types::state::{Agent, Job};
+use serde_json::Value;
 
 use super::Engine;
 use super::container_files;
-use super::sandbox_turns::BoxedTurn;
+use super::pump::{job_of, turn_prompt};
 use super::watch::CLAIM_WAIT;
 use crate::cli::claude_settings::LOGIN_DIR;
 use crate::cli::codex::RENEWS_AT;
-use crate::clock;
 use crate::jobs::docker_attach::owned;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::vibe_home::CAP;
 use crate::jobs::mini::{Folder, handed_login, handed_skills};
+use crate::jobs::wall::WallPlaces;
+use crate::{cli, clock, files, random};
 
 impl Engine {
     pub(super) fn container_turn(&self, plan: &TurnPlan) -> Result<(Job, Option<String>), String> {
@@ -35,15 +37,7 @@ impl Engine {
         let owns = clones::owns(card);
         let login = handed_login().display().to_string();
         let skills = self.ctx.skills.as_deref().filter(|_| owns).map(|_| handed_skills().display().to_string());
-        let turn = BoxedTurn {
-            place: "container",
-            program: owned::BINARY,
-            skills: skills.as_deref(),
-            login: Some(&login),
-            cwd: "",
-            env: BTreeMap::new(),
-        };
-        let (mut job, session) = self.boxed_turn(plan, turn)?;
+        let (mut job, session) = self.boxed_turn(plan, skills.as_deref(), &login)?;
         if owns {
             let folder = Folder::of(&self.opts.home, &c.name).map_err(|e| e.to_string())?;
             // What was put beside the review is its foreman's alone, as on the host.
@@ -65,7 +59,7 @@ impl Engine {
             Some(Live::Vibe { .. }) => Cli::Vibe,
             _ => Cli::Claude,
         };
-        let mut env = super::sandbox_turns::boxed_env(a, cli, &c.card, &c.project);
+        let mut env = boxed_env(a, cli, &c.card, &c.project);
         self.cli_env(a, cli, c, &mut env)?;
         // A closing turn has none, so the copy its last turn left goes.
         if owns {
@@ -154,13 +148,9 @@ impl Engine {
 
     /// Has a turn outside a wall of this host, which has no end yet and nobody to follow it, followed again; false for any
     /// other.
-    pub(super) fn reach_boxed(&mut self, id: &JobId, dir: &JobDir, claimed: bool) -> bool {
+    pub(super) fn reach_boxed(&mut self, id: &JobId, dir: &JobDir) -> bool {
         if dir.exit_path().exists() {
             return false;
-        }
-        if self.in_sandbox(id) {
-            self.take_over(id, dir, claimed);
-            return true;
         }
         let contained = self.in_container(id);
         if contained {
@@ -175,7 +165,7 @@ impl Engine {
             self.end_container_turn(id, dir);
             return true;
         }
-        self.in_sandbox(id) && self.end_sandbox_turn(id, dir)
+        false
     }
 
     // A turn that nobody follows: asked for again, unless it never began or can't go on.
@@ -208,11 +198,91 @@ impl Engine {
     }
 
     /// What is known to be lost of a turn that ran outside a wall of this host.
-    pub(super) fn lost_of(&self, job: &Job, dir: &JobDir, exit: Option<&ExitRecord>) -> Option<String> {
+    pub(super) fn lost_of(&self, job: &Job, exit: Option<&ExitRecord>) -> Option<String> {
         match (&job.spec.container, exit) {
-            (None, _) => dir.turn().ok().flatten().and_then(|t| t.lost),
+            (None, _) => None,
             (Some(_), Some(exit)) => exit.lost.clone(),
             (Some(c), None) => Some(format!("Docker no longer has the container {}", c.name)),
+        }
+    }
+}
+
+type Boxed = (Vec<String>, Live, Option<String>);
+
+// With a session bus agy looks for its login in the keyring there, and not in its file.
+const AGY_ENV: [(&str, &str); 2] =
+    [("AGY_CLI_DISABLE_AUTO_UPDATE", "true"), ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")];
+
+// All that a CLI is told by its environment there: no setting of this host's, and no job a script could outlive.
+fn boxed_env(a: &Agent, cli: Cli, card: &str, project: &str) -> BTreeMap<String, String> {
+    let identity = [("MORK_AGENT", a.key.as_str()), ("MORK_CARD", card), ("MORK_PROJECT", project)];
+    let own: &[(&str, &str)] = match cli {
+        Cli::Claude => &crate::jobs::context::CLAUDE_ENV,
+        Cli::Agy => &AGY_ENV,
+        Cli::Codex | Cli::Vibe => &[],
+    };
+    identity.into_iter().chain(own.iter().copied()).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
+}
+
+impl Engine {
+    fn boxed_cli(&self, plan: &TurnPlan, skills: Option<&str>, login: &str, schema: &Value) -> Result<Boxed, String> {
+        let a = &plan.agent;
+        let seat = &self.seat_of(&a.key)?;
+        let (style, cap) = (self.style(a), self.ctx.config.mork.context_cap());
+        if seat.cli == Cli::Codex {
+            let thread = plan.session.as_deref().filter(|_| plan.resume).map(str::to_owned);
+            let (model, effort) = (Some(seat.model.clone()), Some(seat.effort));
+            let live = Live::Codex { thread, images: Vec::new(), model, effort };
+            return Ok((cli::codex::app_server_argv(seat, &[], style.as_deref(), cap), live, None));
+        }
+        if seat.cli == Cli::Agy {
+            return Ok((super::pump::agy_argv(plan, seat, &schema.to_string()), Live::Agy, None));
+        }
+        if seat.cli == Cli::Vibe {
+            let (argv, live) = self.vibe_turn(plan, seat, &[])?;
+            return Ok((argv, live, None));
+        }
+        let session = match &plan.session {
+            Some(id) => id.to_string(),
+            None => random::uuid().map_err(|e| e.to_string())?,
+        };
+        let dirs = cli::claude::Dirs { images: None, skills, program: Some(owned::BINARY), login: Some(login) };
+        let argv = cli::claude::argv(seat, &session, plan.resume, schema, dirs, style.as_deref(), cap);
+        Ok((argv, Live::Claude { session: session.clone() }, Some(session)))
+    }
+
+    pub(super) fn reply_schema(&self, a: &Agent, cli: Cli) -> Value {
+        mork_core::agents::reply::schema_of(&self.state, a, cli, self.ctx.config.mork.project.is_some())
+    }
+
+    fn boxed_turn(&self, plan: &TurnPlan, skills: Option<&str>, login: &str) -> Result<(Job, Option<String>), String> {
+        let a = &plan.agent;
+        let seat = &self.seat_of(&a.key)?;
+        let now = clock::now_ms();
+        let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
+        let schema = self.reply_schema(a, seat.cli);
+        let (argv, live, session) = self.boxed_cli(plan, skills, login, &schema)?;
+        let places = WallPlaces::default();
+        let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, "", &places, BTreeMap::new(), None, now);
+        spec.mounts.clear();
+        spec.wall = WallMode::None;
+        spec.live = Some(live);
+        // The session is out of a short retry's sight there: each try sends its whole request.
+        let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
+        let mut job = job_of(spec, turn_prompt(plan, None, &[], ""), files);
+        job.continues = plan.short.as_ref().and(plan.request.clone());
+        job.opening = plan.corrects.is_none() && (!plan.resume || job.continues.is_some());
+        job.specification_bytes = plan.specification_bytes;
+        job.entity_not_found_retried = plan.entity_not_found_retried;
+        (job.corrects, job.retry_of) = (plan.corrects.clone(), plan.retry_of.clone());
+        job.staged.clone_from(&plan.staged);
+        Ok((job, session))
+    }
+
+    /// Writes the turn's `end` file, with why.
+    pub(super) fn ask_end(&self, id: &JobId, dir: &JobDir, why: &str) {
+        if let Err(e) = files::write_whole(&dir.end(), why.as_bytes()) {
+            self.log(&format!("{id}: its stop couldn't be written: {e}"));
         }
     }
 }

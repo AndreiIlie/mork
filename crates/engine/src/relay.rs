@@ -1,57 +1,26 @@
-//! The host's end of a relay: a command typed in a sandbox or a container, run by the engine as the seat there. A
-//! sandbox's arrive on one loopback port, kept for it alone, its key checked first; a container's by its Mini-Mork.
+//! The host's end of a relay: a command typed in a container runs as its seat.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
-use std::os::fd::{AsRawFd, RawFd};
+use std::io::{self, BufRead, BufReader};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use mork_core::ctl::{Asked, Typed};
-use mork_types::CardId;
 use mork_types::mini::Ask;
 use mork_types::protocol::{self, ErrorBody, ErrorCode};
-use mork_types::relay::{self, File, Line, Request, Said};
-use mork_types::sandbox::{Key, Sandbox};
+use mork_types::relay::{File, Request, Said};
 use serde_json::{Value, json};
 
 use crate::jobs::mini::Asking;
 use crate::sockets::{Conn, Incoming, Shared};
-use crate::web::http::{self, Head};
-use crate::web::key::constant_time_eq;
 
-const BODY: Duration = Duration::from_secs(30);
-// A comment this often shows each end that the other is still there.
 const BEAT: Duration = Duration::from_secs(10);
-
-/// Where a request was typed, which alone says whose it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Place {
-    Sandbox { name: String, card: CardId },
-    Container { name: String },
-}
-
-impl Place {
-    fn name(&self) -> &str {
-        let (Self::Sandbox { name, .. } | Self::Container { name }) = self;
-        name
-    }
-
-    fn noun(&self) -> &'static str {
-        if matches!(self, Self::Container { .. }) { "container" } else { "sandbox" }
-    }
-
-    fn no_slot(&self) -> &'static str {
-        if matches!(self, Self::Container { .. }) { mork_core::container::NO_SLOT } else { mork_core::sandbox::NO_SLOT }
-    }
-}
 
 /// Whose request it is, and what a repeat of it is known by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relayed {
-    pub from: Place,
+    pub from: String,
     /// The ID every try of the request shares.
     pub request: String,
     /// The SHA-256 of its body.
@@ -61,7 +30,7 @@ pub struct Relayed {
 impl Relayed {
     /// What its outcome is saved under.
     pub fn key(&self) -> String {
-        format!("{}/{}", self.from.name(), self.request)
+        format!("{}/{}", self.from, self.request)
     }
 }
 
@@ -72,138 +41,9 @@ pub struct Way {
     pub tx: mpsc::Sender<Incoming>,
 }
 
-// Who typed a command, told what to print.
-trait Caller {
-    fn say(&mut self, said: Said) -> io::Result<()>;
-    // Fails once nobody waits for the answer.
-    fn beat(&mut self) -> io::Result<()>;
-}
-
 /// Whether `id` can be a request's: a relay sends a random one.
 pub(crate) fn is_request_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-}
-
-#[derive(Debug)]
-struct Gate {
-    from: Place,
-    key: Key,
-    way: Way,
-}
-
-/// The open port of one sandbox.
-#[derive(Debug)]
-pub struct Serving {
-    pub sandbox: String,
-    port: u16,
-    /// Kept across a reload's exec, so no other program can take the port meanwhile.
-    pub fd: RawFd,
-    stop: Arc<AtomicBool>,
-}
-
-impl Serving {
-    /// Answers `s`'s relay on its port: on `kept`, a reload's still open listener, when it is that port's.
-    pub fn open(
-        s: &Sandbox,
-        kept: Option<TcpListener>,
-        shared: Arc<Shared>,
-        tx: mpsc::Sender<Incoming>,
-    ) -> io::Result<Self> {
-        let vm = s.vm.as_ref().ok_or_else(|| io::Error::other("the sandbox has no key yet"))?;
-        let kept = kept.filter(|l| l.local_addr().is_ok_and(|a| a.port() == s.port));
-        let listener = kept.map_or_else(|| TcpListener::bind((Ipv4Addr::LOCALHOST, s.port)), Ok)?;
-        let from = Place::Sandbox { name: vm.name.clone(), card: s.card.clone() };
-        let gate = Gate { from, key: vm.key.clone(), way: Way { shared, tx } };
-        let stop = Arc::new(AtomicBool::new(false));
-        let serving =
-            Self { sandbox: vm.name.clone(), port: s.port, fd: listener.as_raw_fd(), stop: Arc::clone(&stop) };
-        let gate = Arc::new(gate);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                if stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                let (Ok(stream), gate) = (stream, Arc::clone(&gate)) else { continue };
-                std::thread::spawn(move || {
-                    let _ = handle(stream, &gate);
-                });
-            }
-        });
-        Ok(serving)
-    }
-
-    /// Closes the port: its key opens nothing any more.
-    pub fn close(self) {
-        self.stop.store(true, Ordering::SeqCst);
-        // The accept it waits in returns only for a connection.
-        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
-    }
-}
-
-fn handle(mut stream: TcpStream, gate: &Gate) -> io::Result<()> {
-    stream.set_write_timeout(Some(BODY))?;
-    let Some((head, extra)) = http::read_head(&mut stream)? else { return Ok(()) };
-    // Read whole before any answer: closing with unread bytes could reset the connection before it arrives.
-    let body = read_body(&head, &mut stream, extra)?;
-    let id = head.header(relay::REQUEST_HEADER).unwrap_or_default().to_owned();
-    if !is_request_id(&id) {
-        return http::write_status(&mut stream, 400, "Bad Request");
-    }
-    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")?;
-    let mut out = Out { stream, id };
-    match admitted(&head, &body, gate) {
-        Ok(request) => {
-            let hash = crate::files::sha256_hex(&body);
-            let by = Relayed { from: gate.from.clone(), request: out.id.clone(), hash };
-            answer(&mut out, &request, by, &gate.way)?;
-        }
-        Err(e) => out.say(refusal(&e))?,
-    }
-    out.stream.shutdown(Shutdown::Write)
-}
-
-fn read_body(head: &Head, stream: &mut TcpStream, mut bytes: Vec<u8>) -> io::Result<Vec<u8>> {
-    let length = head.header("content-length").and_then(|l| l.parse::<usize>().ok()).unwrap_or(0);
-    if length > relay::MAX_BODY || bytes.len() > length {
-        http::write_status(stream, 413, "Content Too Large")?;
-        return Err(io::Error::from(io::ErrorKind::InvalidData));
-    }
-    stream.set_read_timeout(Some(BODY))?;
-    let at = bytes.len();
-    bytes.resize(length, 0);
-    stream.read_exact(&mut bytes[at..])?;
-    Ok(bytes)
-}
-
-fn admitted(head: &Head, body: &[u8], gate: &Gate) -> Result<Request, ErrorBody> {
-    let refused = |words: String| ErrorBody::new(ErrorCode::Refused, words);
-    let key = head.header(relay::KEY_HEADER).unwrap_or_default();
-    if !constant_time_eq(key.as_bytes(), gate.key.0.as_bytes()) {
-        return Err(refused("this port answers one sandbox alone, and the request lacks its key".into()));
-    }
-    let spoken = head.header(relay::PROTOCOL_HEADER).and_then(|p| p.parse::<u32>().ok());
-    if !spoken.is_some_and(|p| relay::PROTOCOLS.contains(&p)) {
-        return Err(refused(format!("this build of Mork takes relay protocols {:?} alone", relay::PROTOCOLS)));
-    }
-    serde_json::from_slice(body).map_err(|e| ErrorBody::new(ErrorCode::Invalid, format!("relay request: {e}")))
-}
-
-struct Out {
-    stream: TcpStream,
-    id: String,
-}
-
-impl Caller for Out {
-    fn say(&mut self, said: Said) -> io::Result<()> {
-        let line = serde_json::to_string(&Line { id: self.id.clone(), said })?;
-        self.stream.write_all(format!("{}{line}\n\n", relay::EVENT).as_bytes())?;
-        self.stream.flush()
-    }
-
-    fn beat(&mut self) -> io::Result<()> {
-        self.stream.write_all(b":\n\n")?;
-        self.stream.flush()
-    }
 }
 
 fn wrong(line: impl std::fmt::Display) -> Said {
@@ -221,7 +61,7 @@ struct Far {
     answered: bool,
 }
 
-impl Caller for Far {
+impl Far {
     fn say(&mut self, said: Said) -> io::Result<()> {
         self.answered |= !matches!(said, Said::Waiting(_));
         if self.asking.ask(Ask::Answer { n: self.n, said }) { Ok(()) } else { Err(io::ErrorKind::BrokenPipe.into()) }
@@ -242,12 +82,11 @@ pub fn contained(n: u64, request: &Request, by: Relayed, asking: Asking, way: &W
     }
 }
 
-fn answer(out: &mut impl Caller, request: &Request, by: Relayed, way: &Way) -> io::Result<()> {
+fn answer(out: &mut Far, request: &Request, by: Relayed, way: &Way) -> io::Result<()> {
     let typed = match request.words.split_first() {
         Some((first, rest)) if first == "ctl" => mork_core::ctl::read(rest),
         Some((first, rest)) if first == "manual" => mork_core::ctl::manual(rest),
-        Some((first, _)) if first == "test" => Typed::Wrong(format!("mork test: {}", by.from.no_slot())),
-        _ => Typed::Wrong(format!("in a {}, mork takes `mork ctl <command>` and `mork manual <name>`", by.from.noun())),
+        _ => Typed::Wrong("in a container, mork takes `mork ctl <command>` and `mork manual <name>`".into()),
     };
     let asked = match typed {
         Typed::Print(text) => return out.say(Said::Done { out: text, err: String::new(), code: 0 }),
@@ -255,12 +94,12 @@ fn answer(out: &mut impl Caller, request: &Request, by: Relayed, way: &Way) -> i
         Typed::Send(asked) => *asked,
     };
     let sent_as = asked.sent_as.clone();
-    let cmd = match command(asked, request, by.from.noun()) {
+    let cmd = match command(asked, request) {
         Ok(cmd) => cmd,
         Err(line) => return out.say(wrong(line)),
     };
     // What the agents' socket takes at most.
-    if matches!(by.from, Place::Container { .. }) && cmd.to_string().len() > protocol::MAX_LINE {
+    if cmd.to_string().len() > protocol::MAX_LINE {
         return out.say(refusal(&ErrorBody::new(ErrorCode::TooLarge, "the command is over 1 MiB")));
     }
     if !way.shared.ready.load(Ordering::SeqCst) {
@@ -274,7 +113,7 @@ fn answer(out: &mut impl Caller, request: &Request, by: Relayed, way: &Way) -> i
     passed
 }
 
-fn command(asked: Asked, request: &Request, noun: &str) -> Result<Value, String> {
+fn command(asked: Asked, request: &Request) -> Result<Value, String> {
     let Some(file) = asked.file else { return Ok(asked.cmd) };
     match request.files.get(file.path()) {
         Some(File::Text(text)) => {
@@ -282,13 +121,13 @@ fn command(asked: Asked, request: &Request, noun: &str) -> Result<Value, String>
             file.filled(&text, asked.sent_as.as_deref())
         }
         Some(File::Unread(why)) => Err(file.unread(why)),
-        None => Err(file.unread(format!("the {noun}'s relay didn't send it"))),
+        None => Err(file.unread("the container's relay didn't send it".to_owned())),
     }
 }
 
 // The engine's lines, as its sockets write them, until the command's answer. One that ends without it, the engine
 // gone, leaves the relay to ask again.
-fn pass(out: &mut impl Caller, ours: UnixStream) -> io::Result<()> {
+fn pass(out: &mut Far, ours: UnixStream) -> io::Result<()> {
     ours.set_read_timeout(Some(BEAT))?;
     let mut reader = BufReader::new(ours);
     let mut line = Vec::new();

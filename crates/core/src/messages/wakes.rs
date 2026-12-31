@@ -1,5 +1,5 @@
 //! What wakes a project's orchestrator (fac-265): one line Mork writes for each stream event it relays and for a
-//! card that ended. The haiku's prompt is made of these lines alone, so no seat's words may be in one.
+//! card that ended.
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::Card;
@@ -75,13 +75,11 @@ pub fn settled(state: &State, card: &Card) -> bool {
         matches!(&x.what, ActionWhat::RemoveClone { card: c, run, .. } if *c == card.id && *run == card.run)
             && matches!(x.status, ActionStatus::Held)
     });
-    // So is its sandbox, which may hold a handoff of its own.
-    let boxed = state.sandboxes.get(&card.id).is_some_and(|s| s.run == card.run);
     // And the container of its builder, whose clone's handoff is copied as it goes.
     let builder = crate::container::clones::builder(&card.id);
     let contained = crate::container::clones::owns(card)
         && state.containers.values().any(|c| c.agent == builder && c.run == card.run);
-    !closing && !held && !boxed && !contained && !crate::agents::closing::clone_going(state, id)
+    !closing && !held && !contained && !crate::agents::closing::clone_going(state, id)
 }
 
 /// The line for a card whose run ended, done or closed, and what it left among the notes `notes` lists under its

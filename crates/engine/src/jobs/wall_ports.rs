@@ -33,14 +33,10 @@ pub(crate) fn start(
         OpenOptions::new().create(true).truncate(false).read(true).write(true).open(home.root().join(FILE))?;
     lock_for_edit(&file)?;
     OpenOptions::new().create(true).append(true).open(home.root().join(TUNNELS))?;
-    // A living sandbox is known only once the state loads: until then the last run's ports stay reserved, or every
-    // port when its list can't be read.
-    let last: BTreeSet<u16> = serde_json::from_reader(&file).unwrap_or_else(|_| (1..=u16::MAX).collect());
     let assets = crate::web::resolve_assets(bin, config.mork.web_assets.as_deref());
     let web =
         config.mork.web_port.and_then(|port| crate::web::start(home, port, assets.clone())).map(|addr| addr.port());
-    let mut ports = service_ports(config, web);
-    ports.extend(last);
+    let ports = service_ports(config, web);
     file.rewind()?;
     file.set_len(0)?;
     serde_json::to_writer(&file, &ports)?;

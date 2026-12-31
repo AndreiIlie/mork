@@ -62,7 +62,7 @@ pub(super) fn overview(state: &State, card: &Card, outside: &Outside, config: &C
                 at,
                 start_ms: st.start_ms,
                 end_ms: st.end_ms,
-                summary: stage_summary(state, card, review_ref, outside, st.kind, flags, config),
+                summary: stage_summary(state, card, review_ref, st.kind, flags, config),
                 round: stage_round(st.kind, review_ref),
                 deliverable: None,
                 seats: Vec::new(),
@@ -397,7 +397,6 @@ fn stage_summary(
     state: &State,
     card: &Card,
     review: Option<&Review>,
-    outside: &Outside,
     kind: RawKind,
     flags: (bool, bool, bool, bool),
     config: &Config,
@@ -409,9 +408,9 @@ fn stage_summary(
             plan_progress(card).map(|(d, t)| format!("{d}/{t} tasks")).unwrap_or_default()
         }
         RawKind::Spec | RawKind::Build | RawKind::Fix => String::new(),
-        RawKind::Verify(None) if current => verify_sub(state, card, outside, config).unwrap_or_default(),
-        RawKind::Verify(Some(n)) if current => current_round_summary(state, card, outside, n, config),
-        RawKind::Review(_) if current => review_sub(state, card, outside).unwrap_or_default(),
+        RawKind::Verify(None) if current => verify_sub(state, card, config).unwrap_or_default(),
+        RawKind::Verify(Some(n)) if current => current_round_summary(state, card, n, config),
+        RawKind::Review(_) if current => review_sub(state, card).unwrap_or_default(),
         RawKind::Verify(Some(n)) | RawKind::Review(Some(n)) => round_summary(review, n),
         RawKind::Land if current => land_sub(state, card, config).unwrap_or_default(),
         RawKind::Land => ended_word(card, is_last, "landed"),
@@ -439,12 +438,12 @@ pub(super) fn standing(state: &State, card: &Card) -> Vec<String> {
     standing.into_iter().rev().filter_map(|n| decisions::decision_words(n)).map(str::to_owned).collect()
 }
 
-fn current_round_summary(state: &State, card: &Card, outside: &Outside, round: u32, config: &Config) -> String {
+fn current_round_summary(state: &State, card: &Card, round: u32, config: &Config) -> String {
     if let Some(t) = card.triage.as_ref().filter(|t| t.round == round) {
         let label = t.label().map(|l| format!("{l} · ")).unwrap_or_default();
         return format!("{label}{} to triage", t.items.len());
     }
-    verify_sub(state, card, outside, config).unwrap_or_default()
+    verify_sub(state, card, config).unwrap_or_default()
 }
 
 fn ended_word(card: &Card, is_last: bool, done_word: &str) -> String {

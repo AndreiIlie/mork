@@ -128,7 +128,7 @@ fn row(state: &State, a: &Agent, outside: &Outside, ctx: Ctx<'_>) -> AgentRow {
         label: setting.as_ref().map(|s| s.model.label.clone()).unwrap_or_else(|| a.seat.to_string()),
         effort: setting.as_ref().map(|s| s.effort.as_str().to_owned()).unwrap_or_default(),
         difficulty: a.difficulty.clone(),
-        light: agent_light(state, &a.key, outside),
+        light: agent_light(state, &a.key),
         doing: doing(state, &a.key, outside),
         context: outside.agents.get(&a.key).and_then(|s| s.context).or_else(|| {
             crate::agents::costs::stored_context(ctx.config, a).and_then(|c| c.window.map(|w| (c.used, w)))

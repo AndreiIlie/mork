@@ -16,8 +16,8 @@ impl Engine {
         let dir = self.job_dir(job);
         let io = self.state.jobs.get(job).map_or_else(|| dir.io(), |j| dir.mork_io(&j.spec));
         let spec = self.state.jobs.get(job).map(|j| &j.spec);
-        let boxed = spec.filter(|s| s.is_boxed()).map(|s| if s.container.is_some() { "container" } else { "sandbox" });
-        let (hidden, images) = if boxed.is_some() { (images.len(), &[][..]) } else { (0, images) };
+        let contained = spec.is_some_and(|s| s.container.is_some());
+        let (hidden, images) = if contained { (images.len(), &[][..]) } else { (0, images) };
         let mut shown = Vec::new();
         for (rel, src) in images {
             // Written beneath its `io/` through no link: the turn may have planted one there.
@@ -35,8 +35,8 @@ impl Engine {
             text.push_str("\n\nAttached images; view each with Read:\n");
             text.push_str(&shown.join("\n"));
         }
-        if let Some(place) = boxed.filter(|_| hidden > 0) {
-            text.push_str(&format!("\n\n{hidden} image(s) came with this message and can't be shown in a {place}."));
+        if hidden > 0 {
+            text.push_str(&format!("\n\n{hidden} image(s) came with this message and can't be shown in a container."));
         }
         let delivery = Delivery { uuid: message_uuid(job.as_str(), seq), text, images: shown };
         if let Err(e) = folder::deliver(&dir, seq, &delivery) {

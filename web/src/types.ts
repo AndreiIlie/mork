@@ -523,17 +523,6 @@ export type Command =
       action: ActionId;
       note: string;
     } }
-  | { "test.lease": {
-      kind: string;
-      command: Array<string>;
-    } }
-  | { "test.resume": {
-      lease: LeaseId;
-    } }
-  | { "test.done": {
-      lease: LeaseId;
-      exit: number;
-    } }
   | { door: {
       target: string;
       op: string;
@@ -716,7 +705,6 @@ export type Doing =
   | { is: "working" } & {
       step: string;
     }
-  | { is: "waiting-for-slot" }
   | { is: "waiting-on-you" }
   | { is: "error" } & {
       words: string;
@@ -924,8 +912,6 @@ export type LastView = {
   ended_ms: number;
   commits: number | null;
 };
-
-export type LeaseId = string;
 
 export type LimitView = {
   cli: Cli;

@@ -134,20 +134,12 @@ impl Home {
     pub fn build_home(&self) -> PathBuf {
         self.root.join("build-home")
     }
-    /// The orchestrator waker's home and working folder (fac-265): in no seat's wall.
-    pub fn waker_home(&self) -> PathBuf {
-        self.root.join("waker-home")
-    }
     pub fn clones(&self) -> PathBuf {
         self.root.join("clones")
     }
     /// Mork's own copies of cards' attachments, by project, card and version: no wall shows it, only a version it is given.
     pub fn attachments(&self) -> PathBuf {
         self.root.join("attachments")
-    }
-    /// Each sandbox's one-time Git source, read-only in its VM.
-    pub fn sandboxes(&self) -> PathBuf {
-        self.root.join("sandboxes")
     }
     /// A folder per seat's container: its sockets, its Mini-Mork's lock and log, and its copy of the build.
     pub fn containers(&self) -> PathBuf {

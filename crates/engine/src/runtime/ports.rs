@@ -39,9 +39,6 @@ fn checkout_refused(state: &State, home: &Home, event: &Event, config: &Config) 
 }
 
 fn claims_busy_port(state: &State, change: &Change) -> bool {
-    if let Change::PutSandbox(s) = change {
-        return state.sandboxes.get(&s.card).is_none_or(|prior| prior.port != s.port) && busy(s.port);
-    }
     let Change::PutCard(card) = change else { return false };
     if !card.stage.is_live() {
         return false;

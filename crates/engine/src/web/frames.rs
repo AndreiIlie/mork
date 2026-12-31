@@ -1,4 +1,4 @@
-//! Minimal RFC 6455 WebSocket framing, both sides, and SHA-1 accept key (fac-671).
+//! Minimal RFC 6455 WebSocket framing, server side, and SHA-1 accept key (fac-671).
 
 use std::io::{self, Read, Write};
 
@@ -89,19 +89,12 @@ pub struct MessageReader {
     max_len: usize,
     buf: Vec<u8>,
     in_text: bool,
-    // The side whose frames it reads: a client's are masked and hold one line.
-    of_client: bool,
 }
 
 impl MessageReader {
     /// Creates a reader capping assembled text messages at `max_len` bytes.
     pub fn new(max_len: usize) -> Self {
-        Self { max_len, buf: Vec::new(), in_text: false, of_client: true }
-    }
-
-    /// Creates a reader of a server's messages, as [`MessageReader::new`] is one of a client's.
-    pub fn of_server(max_len: usize) -> Self {
-        Self { of_client: false, ..Self::new(max_len) }
+        Self { max_len, buf: Vec::new(), in_text: false }
     }
 
     /// Reads the next complete message; `Ok(None)` on clean EOF at a frame boundary.
@@ -117,7 +110,7 @@ impl MessageReader {
     }
 
     fn validate_frame(&self, frame: &FrameHeader) -> Result<(), ReadError> {
-        if frame.rsv != 0 || frame.masked != self.of_client {
+        if frame.rsv != 0 || !frame.masked {
             return Err(ReadError::Protocol(1002));
         }
         if frame.opcode >= 0x8 {
@@ -150,7 +143,7 @@ impl MessageReader {
                 }
                 let raw = std::mem::take(&mut self.buf);
                 let text = String::from_utf8(raw).map_err(|_| ReadError::Protocol(1007))?;
-                if self.of_client && text.contains('\n') {
+                if text.contains('\n') {
                     return Err(ReadError::Protocol(1008));
                 }
                 Ok(Some(Message::Text(text)))
@@ -225,30 +218,6 @@ pub fn write_pong(w: &mut impl Write, data: &[u8]) -> io::Result<()> {
 /// Writes one unmasked server-to-client Close frame with a 16-bit status code.
 pub fn write_close(w: &mut impl Write, code: u16) -> io::Result<()> {
     write_frame(w, OP_CLOSE, &code.to_be_bytes())
-}
-
-/// Writes one client-to-server text frame, masked with `mask`.
-pub fn write_masked_text(w: &mut impl Write, text: &str, mask: [u8; 4]) -> io::Result<()> {
-    write_masked(w, OP_TEXT, text.as_bytes(), mask)
-}
-
-/// Writes one masked client-to-server Ping frame.
-pub fn write_masked_ping(w: &mut impl Write, mask: [u8; 4]) -> io::Result<()> {
-    write_masked(w, OP_PING, b"", mask)
-}
-
-/// Writes one masked client-to-server Pong frame.
-pub fn write_masked_pong(w: &mut impl Write, data: &[u8], mask: [u8; 4]) -> io::Result<()> {
-    write_masked(w, OP_PONG, &data[..data.len().min(125)], mask)
-}
-
-fn write_masked(w: &mut impl Write, opcode: u8, payload: &[u8], mask: [u8; 4]) -> io::Result<()> {
-    let mut head = head(opcode, payload.len());
-    head[1] |= 0x80;
-    head.extend_from_slice(&mask);
-    head.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i & 3]));
-    w.write_all(&head)?;
-    w.flush()
 }
 
 fn head(opcode: u8, len: usize) -> Vec<u8> {

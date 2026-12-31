@@ -48,15 +48,8 @@ fn checks_range(purpose: &Purpose) -> Option<(&Sha, &Sha)> {
     }
 }
 
-fn scan(
-    ctx: &crate::jobs::context::Context,
-    keys: &[String],
-    project: &str,
-    base: &Sha,
-    head: &Sha,
-) -> Result<(), PreparationError> {
-    let mut secrets = crate::secrets::Secrets::gather(&ctx.home, &ctx.config, &ctx.telemetry);
-    super::sandboxes::mask(&mut secrets, keys);
+fn scan(ctx: &crate::jobs::context::Context, project: &str, base: &Sha, head: &Sha) -> Result<(), PreparationError> {
+    let secrets = crate::secrets::Secrets::gather(&ctx.home, &ctx.config, &ctx.telemetry);
     let mirror = ctx.home.mirrors().join(project);
     match crate::git::mirror::added_secret(&ctx.home, &mirror, base.as_str(), head.as_str(), &secrets) {
         Ok(None) => Ok(()),
@@ -68,7 +61,6 @@ fn scan(
 pub(super) fn prepares(purpose: &Purpose) -> bool {
     match purpose {
         Purpose::Clone { .. } | Purpose::Candidate { .. } => true,
-        Purpose::Sandbox { step, .. } => *step == mork_types::sandbox::Step::Create,
         Purpose::Bundle { base_in, recover, refresh, .. } => {
             base_in.is_some() || recover.is_some() || refresh.is_some()
         }
@@ -128,11 +120,10 @@ impl Engine {
         true
     }
 
-    // A new clone of a review's round or of a sandbox's commit replaces the folder under whoever still works in it.
+    // A new clone of a review's round replaces the folder under whoever still works in it.
     fn clone_busy(&self, purpose: &Purpose, card: &CardId) -> bool {
         matches!(purpose, Purpose::Clone { .. })
-            && (self.state.cards.get(card).is_some_and(|c| c.mode == Mode::Review)
-                || self.state.sandboxes.contains_key(card))
+            && self.state.cards.get(card).is_some_and(|c| c.mode == Mode::Review)
             && (self.pipe.work.uses(card) || self.runs_in_clone(card))
     }
 
@@ -148,7 +139,6 @@ impl Engine {
         let pending = Preparation { purpose: purpose.clone(), run: work.card.run, cancelled: false };
         self.pipe.work.preparing.insert(purpose.key(), pending);
         let lock = self.pipe.locks.of(&work.card.project);
-        let keys = super::sandboxes::keys(&self.state);
         let (purpose, tx) = (purpose.clone(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
@@ -158,7 +148,7 @@ impl Engine {
                 Some((base, head, ctx, plan)) => {
                     plan.map_or_else(&mut prepare, |plan| plan.map_err(PreparationError::Failed)).and_then(|plan| {
                         if work.project.active_checks().is_some() {
-                            scan(&ctx, &keys, &work.card.project, &base, &head)?;
+                            scan(&ctx, &work.card.project, &base, &head)?;
                         }
                         Ok(plan)
                     })

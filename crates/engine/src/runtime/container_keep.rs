@@ -17,7 +17,6 @@ use crate::jobs::container_work::{KEPT, ORDER, Order, Work, hand};
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::{Folder, Line};
-use crate::jobs::sandbox_work;
 use crate::{clock, files, random};
 
 const LONGEST: Duration = Duration::from_secs(15 * 60);
@@ -84,7 +83,8 @@ impl Packing<'_> {
         container_work::received(&dir.out(), &dir.io(), false).map_err(io::Error::other)?;
         let into = self.folder.keeping().join("unpacked");
         super::work::fresh_dir(&into).map_err(io::Error::other)?;
-        sandbox_work::unpack(self.c.home.root(), &dir.io().join(KEPT), &into.join("all")).map_err(io::Error::other)?;
+        crate::jobs::container_work::unpack(self.c.home.root(), &dir.io().join(KEPT), &into.join("all"))
+            .map_err(io::Error::other)?;
         Ok(into)
     }
 

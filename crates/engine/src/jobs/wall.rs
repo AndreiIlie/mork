@@ -49,7 +49,7 @@ pub fn argv(spec: &JobSpec) -> Vec<String> {
     argv_with(spec, true)
 }
 
-/// The argv of a walled command without a supervisor (a waker's run, a preview): no status descriptor, since no
+/// The argv of a walled command without a supervisor (a preview): no status descriptor, since no
 /// supervisor reads one.
 pub fn argv_short(spec: &JobSpec) -> Vec<String> {
     argv_with(spec, false)
@@ -129,11 +129,6 @@ pub struct WallPlaces {
     /// Files shown empty and read-only (fac-389), each bound from an empty file (source, then destination): a
     /// walled Codex turn's user config, which its app-server would read.
     pub blanked: Vec<(String, String)>,
-    /// The operator's Claude Code sessions folder (fac-265), bound read-only under the waker home's `.claude`:
-    /// only the orchestrator waker's wall has it.
-    pub sessions: Option<String>,
-    /// The operator's Claude Code sockets folder (fac-265), bound read-only where it is; the waker's alone.
-    pub sockets: Option<String>,
     /// A turn's attachments: each kept version's folder, then where the wall shows it read-only.
     pub attached: Vec<(String, String)>,
     /// The job's card clone on the host, then where the wall shows it (fac-875): every path listed beneath
@@ -190,9 +185,6 @@ fn moved(path: &str, from: &str, to: &str) -> Option<String> {
     let rel = Path::new(path).strip_prefix(from).ok()?;
     Some(if rel.as_os_str().is_empty() { to.to_owned() } else { Path::new(to).join(rel).display().to_string() })
 }
-
-/// Where the waker sees Claude Code's sessions, relative to its HOME.
-pub const SESSIONS_AT: &str = ".claude/sessions";
 
 /// Where a wall holds its project's data folder.
 pub const DATA_AT: &str = "/data";
@@ -369,12 +361,6 @@ fn folders(p: &WallPlaces) -> Vec<Mount> {
     m.extend(p.attached.iter().map(|(src, dest)| Mount::RoAt { src: src.clone(), dest: dest.clone() }));
     if let Some(d) = &p.data {
         m.push(Mount::RoTryAt { src: d.clone(), dest: DATA_AT.into() });
-    }
-    if let Some(s) = &p.sessions {
-        m.push(Mount::RoTryAt { src: s.clone(), dest: format!("{}/{SESSIONS_AT}", p.agent_home) });
-    }
-    if let Some(k) = &p.sockets {
-        m.push(Mount::RoTryAt { src: k.clone(), dest: k.clone() });
     }
     m
 }

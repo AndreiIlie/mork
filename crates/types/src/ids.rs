@@ -118,7 +118,7 @@ impl_id!(ProjectId);
 #[serde(transparent)]
 pub struct ActionId(pub String);
 impl_id!(ActionId);
-/// A test or engine lease (4.9): `test-<n>`, `engine-<card>`.
+/// An engine lease for a card, `engine-<card>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct LeaseId(pub String);

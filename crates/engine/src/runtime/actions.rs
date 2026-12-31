@@ -135,7 +135,6 @@ impl Engine {
             home: self.opts.home.clone(),
             config: self.ctx.config.clone(),
             telemetry: self.ctx.telemetry.clone(),
-            sandbox_keys: super::sandboxes::keys(&self.state),
             action,
             card,
             heads,

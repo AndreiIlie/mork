@@ -1,4 +1,4 @@
-//! The words after `mork ctl` and `mork manual`, read the same way on a socket and through a sandbox's relay: a text
+//! The words after `mork ctl` and `mork manual`, read the same way on a socket and through a container's relay: a text
 //! to print, or a command to send. Subcommands and options come from the catalog, so neither can drift (1.7.1).
 
 mod task_file;

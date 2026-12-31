@@ -1,9 +1,19 @@
 use mork_core::state::{Change, State};
 use mork_types::container::Container;
-use rusqlite::Transaction;
+use mork_types::relay::Outcome;
+use rusqlite::{OptionalExtension, Transaction};
 
-use super::sandbox::OUTCOME;
-use super::{Result, drop_entity, put_entity};
+use super::{Result, Store, drop_entity, put_entity};
+
+const OUTCOME: &str = "relay-outcome";
+
+impl Store {
+    pub(crate) fn relay_outcome(&self, id: &str) -> Result<Option<Outcome>> {
+        let sql = "SELECT data FROM entities WHERE kind = ?1 AND id = ?2";
+        let data: Option<String> = self.conn.query_row(sql, [OUTCOME, id], |r| r.get(0)).optional()?;
+        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+    }
+}
 
 const KIND: &str = "container";
 
@@ -15,6 +25,7 @@ pub(super) fn load(s: &mut State, data: &str) -> Result<()> {
 
 pub(super) fn write(tx: &Transaction<'_>, c: &Change) -> Result<()> {
     match c {
+        Change::PutRelayOutcome(o) => put_entity(tx, OUTCOME, &o.id, &serde_json::to_string(o)?),
         Change::PutContainer(b) => put_entity(tx, KIND, &b.name, &serde_json::to_string(b)?),
         Change::RemoveContainer { name } => {
             // Its outcomes go with it: no other container has its random name.

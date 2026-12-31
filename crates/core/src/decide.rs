@@ -46,7 +46,7 @@ pub enum JobEnd {
     /// It ended with no complete result (no `result` event), not stopped: a failed turn.
     Failed { words: String },
     /// Its supervisor died with no end, and no complete result: cut (1.4.6). `lost` says what a turn in a
-    /// sandbox or container lost, which is never run again unasked.
+    /// container lost, which is never run again unasked.
     Cut { session: SessionSeen, lost: Option<String> },
     /// A recorded stop (1.4.5).
     Stopped,
@@ -122,11 +122,6 @@ pub enum Event {
         text: String,
         /// What makes it once only (`reload:<id>`), journaled with it so a repeat is seen.
         key: Option<String>,
-    },
-    /// The engine chose what a new sandbox is called and made of, before it asks Docker for it.
-    SandboxNamed {
-        card: CardId,
-        vm: Box<mork_types::sandbox::Vm>,
     },
     /// The engine chose a new container's name and found its Docker's socket, or why there is none.
     ContainerNamed {
@@ -204,13 +199,8 @@ pub enum Event {
         project: mork_types::ProjectId,
         commit: Option<String>,
     },
-    /// Time passed: leases to free, queues to start, fetches and polls due.
+    /// Time passed: queues to start, fetches and polls due.
     Tick,
-    /// A test-slot client's connection ended (4.9.3).
-    LeaseClosed {
-        lease: mork_types::LeaseId,
-    },
-    /// The engine started, or a reload took over: leases wait for their holders (4.9.4).
     Started,
     /// The announced resets feed was read (fac-843): the reset it announces ahead on `pool`, or none.
     FeedReset {
@@ -290,8 +280,6 @@ pub enum Intent {
     WriteRecord { card: CardId },
     /// Read a card's PR again right before its merge call (4.11.2.4).
     ReadPr { card: CardId },
-    /// A test slot freed: the engine asks again for the `test.lease` calls that wait (4.9.2).
-    SlotFreed,
     /// Copy review card `review`'s proofs into `card`'s clone, for round `round`'s fix (fac-263).
     CopyProofs { review: CardId, card: CardId, round: u32 },
     /// Remove a handoff's copy, `dir` under `project`'s records, its note deleted (fac-287).
@@ -361,7 +349,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
             crate::container_login::replaced(state, (*cli, account.as_deref(), *confirmed), jobs, ctx)
         }
         Event::EngineSays { place, text, key } => crate::messages::engine_says(state, place, text, key.as_deref(), ctx),
-        Event::SandboxNamed { card, vm } => crate::sandbox::named(state, card, vm),
         Event::ContainerNamed { agent, made } => crate::container::named(state, agent, made, ctx),
         Event::ContainerSaid { name, said } => crate::container::said(state, name, said, ctx),
         Event::JobRecorded { job } => turns::recorded(state, job),
@@ -396,7 +383,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::TokenRead { project, refused } => token::token(state, project, refused.as_deref(), ctx),
         Event::ChecksFolderSeen { project, commit } => events::checks_folder(project, commit.as_ref()),
         Event::Tick => events::tick(state, ctx),
-        Event::LeaseClosed { lease } => crate::queue::leases::closed(state, lease, ctx),
         Event::Started => events::started(state, ctx),
         Event::FeedReset { pool, entry } => crate::agents::resets::feed_seen(state, pool, entry.as_ref(), ctx),
     }

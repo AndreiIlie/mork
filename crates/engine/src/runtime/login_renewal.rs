@@ -277,7 +277,7 @@ impl Engine {
     // The seat whose turn runs Codex on the host, and so renews the shared login by itself.
     fn host_codex(&self) -> Option<AgentKey> {
         let of = |j: &&mork_types::state::Job| {
-            let there = j.spec.container.is_none() && j.spec.sandbox.is_none();
+            let there = j.spec.container.is_none();
             j.settled.is_none() && there && super::watch::cli_of_argv(&j.spec.argv) == Some(Cli::Codex)
         };
         self.state.jobs.values().find(of).map(|j| j.owner.clone())

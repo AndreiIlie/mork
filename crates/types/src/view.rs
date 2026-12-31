@@ -132,7 +132,7 @@ pub enum AgentLight {
     /// Its own ask is open.
     Asking,
     Error,
-    /// Waiting for a turn or a test slot.
+    /// Waiting for a turn.
     Waiting,
     Idle,
 }
@@ -278,7 +278,7 @@ pub struct CarriedCard {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SlotState {
-    /// Its engine checks or suite, or an agent's `mork test`, wait for a slot.
+    /// Its engine checks or suite wait for a slot.
     Waiting,
     /// The engine holds a slot for its checks or suite.
     Running,
@@ -483,7 +483,6 @@ pub enum Doing {
     Working {
         step: String,
     },
-    WaitingForSlot,
     WaitingOnYou,
     Error {
         words: String,

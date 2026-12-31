@@ -7,31 +7,9 @@ use serde_json::Value;
 
 use super::{ContextReport, StreamState, limits, turn};
 
-/// Leading bytes of Mork's own lines in a sandboxed Claude stream.
-pub const MARK_PREFIX: &str = "{\"mork\":";
-/// Mark kind written when Docker stops answering during a sandboxed turn.
-pub const CONNECTION_LOST: &str = "connection_lost";
-/// Mark kind written when Docker answers again after a lost connection.
-pub const CONNECTION_BACK: &str = "connection_back";
-/// Mark kind written when Docker dropped unread output from a sandboxed turn.
-pub const OUTPUT_LOST: &str = "output_lost";
-
-/// Formats one of Mork's own stream lines with `mork` first so recovery spots it past a saved offset.
-pub fn mark_line(kind: &str, at: i64, why: &str) -> String {
-    format!("{MARK_PREFIX}{},\"at\":{at},\"why\":{}}}\n", serde_json::json!(kind), serde_json::json!(why))
-}
-
-/// Whether the stream's last connection mark reported a lost Docker connection.
-pub fn retrying(st: &StreamState) -> bool {
-    st.retry.is_some()
-}
-
 /// Reads one complete line of the stream into the state. Reading a line twice changes nothing.
 pub fn read_line(st: &mut StreamState, line: &str) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else { return };
-    if let Some(kind) = ev.get("mork").and_then(Value::as_str) {
-        return noted(st, kind, &ev);
-    }
     match ev.get("type").and_then(Value::as_str) {
         Some("system") if ev.get("subtype").and_then(Value::as_str) == Some("init") => {
             st.session_started = true;
@@ -69,23 +47,6 @@ pub fn read_line(st: &mut StreamState, line: &str) {
         Some("rate_limit_event") => rate_limits(st, &ev),
         _ => {}
     }
-}
-
-// A line of Mork's own, written into the stream of a Claude that runs in a sandbox.
-fn noted(st: &mut StreamState, kind: &str, ev: &Value) {
-    let words = match kind {
-        CONNECTION_LOST => "The connection to Docker was lost. The turn may still be running, and Mork keeps trying.",
-        CONNECTION_BACK => "The connection to Docker is back.",
-        OUTPUT_LOST => "Some of the turn's output is missing here: Docker no longer had it.",
-        _ => return,
-    };
-    if kind == OUTPUT_LOST {
-        st.output_lost = true;
-    } else {
-        st.retry = (kind == CONNECTION_LOST).then(|| words.to_owned());
-    }
-    let at = ev.get("at").and_then(Value::as_i64).unwrap_or_default();
-    turn::detail(st, &format!("mork\0{kind}\0{at}"), None, Text, words);
 }
 
 // A staged message reached the model when its command started, until it ended; nothing counts past the first result.
@@ -421,7 +382,7 @@ pub struct Dirs<'a> {
     pub images: Option<&'a str>,
     /// The running build's skills, loaded as the `mork` plugin (fac-88), versioned with the build.
     pub skills: Option<&'a str>,
-    /// Mork's program where Claude runs in a sandbox; elsewhere the running binary itself.
+    /// Mork's program where Claude runs in a container; elsewhere the running binary itself.
     pub program: Option<&'a str>,
     /// Where the login it was handed is, in a container: it signs in with nothing else.
     pub login: Option<&'a str>,

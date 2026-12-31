@@ -111,7 +111,8 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
     }
     let mut config: Config = toml::from_str(text).map_err(|e| located(text, &e))?;
     let table = toml::de::DeTable::parse(text).map_err(|e| located(text, &e))?;
-    config.project_order = check_projects(text, table.get_ref())?;
+    config.project_order =
+        file_order(table.get_ref(), "projects").into_iter().map(mork_types::ProjectId::new).collect();
     config.pool_order = file_order(table.get_ref(), "pools");
     config.seats.remove("planner");
     config.seats.remove("baseline");
@@ -171,23 +172,6 @@ fn slice(text: &str, s: &mork_types::config::SliceConfig) -> Result<(), ConfigEr
         return Err(ConfigError::Value { line: key_line(text, &["slice"], "memory_high"), message });
     }
     Ok(())
-}
-
-fn check_projects(text: &str, table: &toml::de::DeTable<'_>) -> Result<Vec<mork_types::ProjectId>, ConfigError> {
-    let projects = table.get("projects").and_then(|v| v.get_ref().as_table());
-    for (key, value) in projects.into_iter().flat_map(|p| p.iter()) {
-        let name = key.get_ref().as_ref();
-        if let Some(project) = value.get_ref().as_table()
-            && let Some((waits, _)) = project.get_key_value("orchestrator_waits")
-            && project.contains_key("orchestrator_session")
-        {
-            return Err(ConfigError::Value {
-                line: line_of(text, waits.span().start),
-                message: format!("project `{name}` must choose either `orchestrator_waits` or `orchestrator_session`"),
-            });
-        }
-    }
-    Ok(file_order(table, "projects").into_iter().map(mork_types::ProjectId::new).collect())
 }
 
 // A top-level table's keys in the order the file gives them, which the parsed maps lose.

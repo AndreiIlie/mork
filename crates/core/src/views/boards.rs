@@ -3,11 +3,10 @@ use std::collections::BTreeMap;
 use mork_types::card::{BoardCard, Card, Landing, Stage};
 use mork_types::state::Agent;
 use mork_types::view::{AgentLight, BoardGroup, BoardRow, BoardView, CarriedCard, LiveMarks, MergeQueue};
-use mork_types::{AgentKey, CardId, ProjectId};
+use mork_types::{CardId, ProjectId};
 
 use super::findings::{folded_parent, folded_review};
 use super::order::{by_number, live_cards};
-use super::outside::Outside;
 use super::status::{agent_light, card_light, slot_state, stage_word};
 use crate::decide::Ctx;
 use crate::state::State;
@@ -20,14 +19,14 @@ pub const UNSORTED: &str = "Unsorted";
 const BACKLOG: &str = "Backlog";
 
 /// Every configured board, in the config's order.
-pub fn boards(state: &State, outside: &Outside, ctx: Ctx<'_>) -> Vec<BoardView> {
-    ctx.config.ordered_projects().map(|project| board(state, project, outside, ctx)).collect()
+pub fn boards(state: &State, ctx: Ctx<'_>) -> Vec<BoardView> {
+    ctx.config.ordered_projects().map(|project| board(state, project, ctx)).collect()
 }
 
-fn board(state: &State, project: &ProjectId, outside: &Outside, ctx: Ctx<'_>) -> BoardView {
+fn board(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> BoardView {
     let live: Vec<&Card> =
         live_cards(state).into_iter().filter(|c| c.project == *project && folded_parent(state, c).is_none()).collect();
-    let row = |id: &CardId| row(state, id, outside);
+    let row = |id: &CardId| row(state, id);
     let drawn = |id: &CardId| live.iter().any(|c| crate::lifecycle::carried::cards(c).any(|k| k == id));
     let mut rest: Vec<&BoardCard> = state.board.values().filter(|b| b.project == *project && !drawn(&b.id)).collect();
     rest.sort_by(|a, b| by_number(a.id.as_str(), b.id.as_str()));
@@ -40,7 +39,7 @@ fn board(state: &State, project: &ProjectId, outside: &Outside, ctx: Ctx<'_>) ->
         unnotified: unnotified(ctx.config, Some(project)),
         project: project.clone(),
         live: group("Live".to_owned(), live.iter().map(|c| with_carried(state, c, row(&c.id))).collect()),
-        merge: merge_queue(state, project, outside, ctx),
+        merge: merge_queue(state, project, ctx),
         areas: areas(&open, row),
         done: group(done_name, done.iter().map(|b| row(&b.id)).collect()),
     }
@@ -101,12 +100,12 @@ pub(super) fn queue_cards<'a>(state: &'a State, project: &ProjectId) -> Vec<&'a 
     line
 }
 
-fn merge_queue(state: &State, project: &ProjectId, outside: &Outside, ctx: Ctx<'_>) -> MergeQueue {
+fn merge_queue(state: &State, project: &ProjectId, ctx: Ctx<'_>) -> MergeQueue {
     let base = ctx.config.projects.get(project).map(|p| p.base.clone()).unwrap_or_default();
     let line = queue_cards(state, project);
-    let slot = line.first().map(|c| (row(state, &c.id, outside), step_words(c, &base)));
+    let slot = line.first().map(|c| (row(state, &c.id), step_words(c, &base)));
     let waiting: Vec<(BoardRow, i64)> =
-        line.iter().skip(1).map(|c| (row(state, &c.id, outside), crate::queue::order::place(c))).collect();
+        line.iter().skip(1).map(|c| (row(state, &c.id), crate::queue::order::place(c))).collect();
     MergeQueue { base, slot, in_line: waiting.len(), waiting }
 }
 
@@ -128,7 +127,7 @@ fn step_words(c: &Card, base: &str) -> String {
 }
 
 // A review card has no board entry: its title is its run's. Working roles include a folded review's seats (fac-680).
-fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
+fn row(state: &State, id: &CardId) -> BoardRow {
     let card = state.cards.get(id);
     let title = state.board.get(id).map(|b| b.title.clone()).or_else(|| card.map(|c| c.title.clone()));
     let live = card.filter(|c| c.stage.is_live()).map(|c| {
@@ -143,25 +142,16 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
                 a.place == c.id.as_str() || rev
             })
             .collect();
-        let keys: Vec<&AgentKey> = state
-            .agents
-            .values()
-            .filter(|a| {
-                let owner = crate::messages::places::card_of(state, a.place.as_str());
-                owner.as_ref() == Some(&c.id) || owner.as_ref().is_some_and(|id| Some(id) == folded.as_ref())
-            })
-            .map(|a| &a.key)
-            .collect();
         LiveMarks {
             light: card_light(state, c),
             stage: stage_word(state, c),
             working: seats
                 .iter()
-                .filter(|a| agent_light(state, &a.key, outside) == AgentLight::Working)
+                .filter(|a| agent_light(state, &a.key) == AgentLight::Working)
                 .map(|a| a.role)
                 .collect(),
             progress: super::pipeline::progress(state, c),
-            slot: slot_state(state, c, &keys, outside),
+            slot: slot_state(state, c),
         }
     });
     BoardRow {
@@ -177,5 +167,5 @@ fn row(state: &State, id: &CardId, outside: &Outside) -> BoardRow {
 /// Whether a project has no orchestrator wake configured (fac-982): a setting read, never proof of a delivery.
 pub(super) fn unnotified(config: &mork_types::config::Config, project: Option<&ProjectId>) -> bool {
     let project = project.and_then(|p| config.projects.get(p));
-    project.is_some_and(|p| !p.wake_configured())
+    project.is_some_and(|p| !p.orchestrator_waits)
 }
