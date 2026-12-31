@@ -7,7 +7,7 @@ description: "Use before running a project's checks, its linter or its tests fro
 
 Tests and checks run in a slot the engine hands out, so that cards don't starve each other's machine.
 A researcher's run takes a project slot and a machine test run, but not its card's slot.
-In a Docker container none of these forms works: run the project's checks and tests directly there, as your prompt says, and a review finding's script too (`sh .git/mork/findings/existing/<n>/index.sh`, from the clone's root).
+In a Docker container none of these forms works: run the project's checks directly there, as your prompt says, and only the tests of what you touched or need to prove, with the project's own test runner, and a review finding's script too (`sh .git/mork/findings/existing/<n>/index.sh`, from the clone's root).
 Mork runs any configured checks and suite itself after the last `built`: in the builder's clone, where they count only while Git finds nothing changed or new, or, for a commit that Mork made on the head of the card's pull request, in a verification container of its own.
 
 - **The project's tests of what you touched:** `mork test --run <program> [arguments…]`, the exact command you want as separate words, never one quoted string, for a narrow crate, test or filter (`mork test --run cargo test -p my-crate --test my_test`).
@@ -32,8 +32,8 @@ Mork runs any configured checks and suite itself after the last `built`: in the 
 - **The project's linter:** use `mork test --checks` where checks are configured.
   For Mork, `cargo xtask checks` checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, the comment rules, clippy, the audits, cited doc paths at HEAD and `web/` (class checks, typecheck and build).
   A bare linter command (`npx eslint`) may pick up a global one with no config, and there is no `--lint` form.
-- **Not the suite:** only verification runs a project's whole suite, in a clone of its own, once the card's gates pass, and the merge queue again when the base moved.
-  Never run the suite's command through `--run` either.
+- **Not the suite:** only verification runs a project's whole suite, once the card's gates pass, and the merge queue again when the base moved: in a clone of its own, or for a container card where the lines above say.
+  Never run the suite's command yourself, through `--run` or directly in a container: the one a container's prompt names is Mork's to run, and only Mork's run counts.
 - **What it prints:** `--run` and `--checks` keep the whole output in `~/mork-test/` (`run.log`, `checks.log`, each replaced by the next run of its form) and print a summary: what failed, the last lines and the log's path.
   Read more of the log with `grep` or `sed -n`; a leading `--full` (`mork test --full --run …`) passes the whole output through instead.
 - **Any other long run's log** goes under your working folder where git doesn't see it (`target/`, or `.git/`), never `/tmp`, which is emptied after every turn.

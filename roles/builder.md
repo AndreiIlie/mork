@@ -103,9 +103,9 @@ The `built` that submits it is the last deliverable's, a fix's or a join's.
 On it, set `review` to the linked review foreman's difficulty, one number from 1.0 to 5.9 rated as the instance's guideline says, and leave `handoff` null.
 In that turn, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch first, commit every change, and pass any configured checks and the tests of what it touched.
 
-**A full card's build runs:** to show the build works, the builder runs only the checks gate and the project's existing test command on what it touched.
+**A full card's build runs:** to show the build works, the builder runs only the checks gate and the tests of what it touched, with the project's existing test runner.
 Use `mork test --checks`, `--file`, or `--run` on a narrow target.
-In a container, where `mork test` is refused, run the project's checks command and those tests directly.
+In a container, where `mork test` is refused, run the project's checks command and only those tests directly, never the full suite: Mork runs any configured suite itself during verification, and only that run counts.
 For that, it writes no script or harness of its own, starts no server, seeds no data, takes no screenshot, and probes nothing it started and no running app or server.
 
 **Exceptions:**

@@ -119,11 +119,11 @@ fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
     let Some(p) = project else { return String::new() };
     let checks = p.active_checks().map(mork_types::config::Checks::command);
     let test = Some(p.test.as_str()).filter(|t| !t.trim().is_empty());
-    let named: Vec<String> = [("install", p.install.as_deref()), ("checks", checks), ("test", test)]
+    let named: Vec<String> = [("install", p.install.as_deref()), ("checks", checks)]
         .into_iter()
         .filter_map(|(what, command)| command.map(|c| format!("{what} `{c}`")))
         .collect();
-    if named.is_empty() {
+    if named.is_empty() && test.is_none() {
         return String::new();
     }
     let whose = match (builds, p.install.is_some()) {
@@ -134,8 +134,21 @@ fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
         (false, true) => NO_INSTALL.to_owned(),
         (false, false) => String::new(),
     };
-    let named = named.join(", ");
-    format!("The project's commands, for you to run directly in the clone when you need them: {named}.\n{whose}")
+    let yours = if named.is_empty() {
+        String::new()
+    } else {
+        let named = named.join(", ");
+        format!("The project's commands, for you to run directly in the clone when you need them: {named}.\n")
+    };
+    yours + &test.map(suite_words).unwrap_or_default() + &whose
+}
+
+fn suite_words(command: &str) -> String {
+    format!(
+        "The project's full test suite is `{command}`. Don't run it: Mork runs it itself during verification, and only \
+         that run counts. The command shows which test runner the project uses: with that runner, run only the tests \
+         of what you touched or need to prove.\n"
+    )
 }
 
 fn own_runs(install: bool, checks: bool, test: bool) -> String {
@@ -159,7 +172,7 @@ fn own_runs(install: bool, checks: bool, test: bool) -> String {
     let singular = (install && !checks && !test) || (!install && !checks && test);
     let (them, they) = if singular { ("it", "it runs") } else { ("them", "they run") };
     format!(
-        "Mork runs {them} in this clone too: {}. Your turns wait while {they}. A result counts only if HEAD and \
+        "Mork runs {them} in this clone itself: {}. Your turns wait while {they}. A result counts only if HEAD and \
          `git status` are as clean after it as before, new files included. So stop your scripts before you end \
          `built`, and have Git ignore what your tools leave.\n",
         parts.join(", and ")
@@ -183,7 +196,7 @@ reaches a server you start here, but for a card's preview while the operator has
 
 const REST: &str = "\
 `mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `mork test`, `watch` \
-and `door file.get` don't: run checks and tests directly.\n\
+and `door file.get` don't: run the checks, and only the tests of what you touched or need to prove, directly.\n\
 A background task of your own ends with your turn. To leave a script running, start it with \
 `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
 Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
@@ -191,4 +204,5 @@ the login file in `/run/mork/login` or a copy of it.\n\
 You can't be shown images, and your replies and messages can carry none.\n";
 
 /// What `mork test` is told in a container.
-pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks and tests directly in it";
+pub const NO_SLOT: &str = "a container takes no test slot: run the project's own checks, and only the tests of what you \
+touched or need to prove, directly in it";
