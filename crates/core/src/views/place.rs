@@ -66,7 +66,6 @@ pub fn place(state: &State, place: &str, tail: Option<u64>, outside: &Outside, c
         plan: card.and_then(|c| c.plan.as_ref().map(super::pipeline::plan_view)),
         notes: card.map(|c| notes(state, c)).unwrap_or_default(),
         sessions: card.map(|c| sessions(state, c, outside, ctx)).unwrap_or_default(),
-        outputs: card.and_then(|c| outside.outputs.get(&c.id).cloned()).unwrap_or_default(),
         lists: lists(state, place, outside),
         summaries: match (&kind, card) {
             (PlaceKind::Card { .. } | PlaceKind::Spec { .. }, Some(c)) => summaries(state, c),
@@ -113,8 +112,8 @@ fn lists(state: &State, place: &str, outside: &Outside) -> Vec<AgentList> {
 // An agent's row but its steps and turn, which only its own place's rows show.
 fn row(state: &State, a: &Agent, outside: &Outside, ctx: Ctx<'_>) -> AgentRow {
     let mut setting = models::setting(ctx.config, a);
-    let mut pending = models::pending(state, ctx.config, a);
-    let mut choices = models::choices_for(state, ctx.config, a);
+    let mut pending = models::pending(ctx.config, a);
+    let mut choices: Vec<_> = models::choices().collect();
     let accounts = models::accounts_for(ctx.config, &choices);
     let settings = setting.iter_mut().chain(&mut pending).map(|s| &mut s.model);
     for choice in choices.iter_mut().chain(settings) {

@@ -118,7 +118,7 @@ pub fn moved(p: &mut Poster<'_>, mut c: Card, target: &Sha, v: &Value, ctx: Ctx<
                 base: project.base.clone(),
                 remote: remote.clone(),
                 landed: target.clone(),
-                quiet: c.contained || project.container.is_some(),
+                quiet: true,
             });
         }
         let span = after.is_none().then(|| (None, target.clone()));
@@ -272,18 +272,18 @@ pub(crate) fn merge_span(seen: &PrSeen, head: &str) -> Option<(Option<Sha>, Sha)
 }
 
 /// Finishes a landing and schedules a build for Mork's new tip. `span` can record a landed
-/// commit with no known previous base. `keep` takes the head into the mirror first (fac-171).
+/// commit with no known previous base. `fetched`: the mirror was fetched for it (fac-171).
 pub fn landed_at(
     p: &mut Poster<'_>,
     mut c: Card,
     tip: Option<Sha>,
     new_tip: Option<Sha>,
     span: Option<(Option<Sha>, Sha)>,
-    keep: bool,
+    fetched: bool,
     ctx: Ctx<'_>,
 ) {
     if let Some(commit) = new_tip.clone().filter(|_| ctx.config.mork.project.as_ref() == Some(&c.project)) {
-        p.intent(Intent::StartJob { purpose: Purpose::Build { commit, contained: c.contained } });
+        p.intent(Intent::StartJob { purpose: Purpose::Build { commit, contained: true } });
     }
     c.stage = Stage::Done;
     c.landing = None;
@@ -304,7 +304,7 @@ pub fn landed_at(
             crate::lifecycle::carried::status_write(p, &c, of, &pc.statuses.merged, true);
         }
     }
-    clone_goes(p, &id, c.run, keep);
+    clone_goes(p, &id, c.run);
     crate::agents::closing::card_ended(p, &id, false, ctx.config);
     let evidence = c.routing_landing.as_ref();
     let mut row =
@@ -319,10 +319,10 @@ pub fn landed_at(
     let count = p.state.landings.get(&project).copied().unwrap_or_default() + 1;
     p.other.push(crate::state::Change::PutLandings { project: project.clone(), count });
     p.journal("card.landed", Some(id.as_str()), row);
-    after_landing(p, &c, tip, keep, ctx);
+    after_landing(p, &c, tip, fetched, ctx);
 }
 
-fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx: Ctx<'_>) {
+fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, fetched: bool, ctx: Ctx<'_>) {
     let (id, project) = (&c.id, &c.project);
     crate::reviews::end::end(p, c, ctx);
     super::joins::early(p, c, tip.clone().or(c.head.clone()), ctx);
@@ -330,30 +330,16 @@ fn after_landing(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, keep: bool, ctx
         super::refresh::seen(p, project.as_str(), tip);
     }
     // Manual merges already fetched in pr_merged::read; approval merges fetch now so waiting PRs check conflicts.
-    if !keep && has_waiting_pr(p, id, project.as_str()) {
+    if !fetched && has_waiting_pr(p, id, project.as_str()) {
         p.fetch(project.as_str());
     }
     crate::lifecycle::overlaps::clear(p, id);
     super::train::maintain(p, project, ctx);
 }
 
-/// An ended card's clone goes: its head taken into the mirror first when `keep`, as a PR merged outside Mork's is. One in
-/// a container keeps what it holds as the container goes.
-pub(crate) fn clone_goes(p: &mut Poster<'_>, id: &CardId, run: u32, keep: bool) {
-    if keep && !p.card(id).is_some_and(|c| crate::container::clones::owns(&c)) {
-        p.intent(Intent::StartJob {
-            purpose: Purpose::Bundle {
-                card: id.clone(),
-                base_in: None,
-                recover: None,
-                refresh: None,
-                writer: None,
-                pushed: false,
-            },
-        });
-    } else {
-        p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });
-    }
+/// An ended card's clone goes with its builder's container, which keeps what it holds.
+pub(crate) fn clone_goes(p: &mut Poster<'_>, id: &CardId, run: u32) {
+    p.act(ActionWhat::RemoveClone { card: id.clone(), run, keep_proofs: false });
 }
 
 fn has_waiting_pr(p: &Poster<'_>, landed: &CardId, project: &str) -> bool {

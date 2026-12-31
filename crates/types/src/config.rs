@@ -6,22 +6,22 @@ use serde::{Deserialize, Serialize};
 
 pub mod bench;
 mod container;
-mod npm_ci;
 mod pools;
 mod seats;
+mod toolchain;
 pub mod view;
 
 pub use crate::checks::Checks;
 pub use crate::job::SliceConfig;
 pub use crate::ports::Ports;
 pub use container::ContainerConfig;
-pub use npm_ci::{NpmCi, Toolchain};
 pub use pools::{BUILT_IN_POOLS, PoolConfig};
 pub use seats::{
     AGY_3P_BUCKET, AGY_PRICES, CLAUDE_BLOCKED, CODEX_PRICES, Cli, Effort, MISTRAL_5_0_FLASH, MISTRAL_5_FLASH,
     MODEL_CATALOG, OPUS, ReviewKind, SEAT_NAMES, SOL, Seat, SeatOverride, VIBE_CURRENCY_UNITS_PER_USD, VIBE_PRICES,
-    Wall, agy_bucket, cli_of_model, foreman_seat, offered, vibe_units_per_usd,
+    agy_bucket, cli_of_model, foreman_seat, offered, vibe_units_per_usd,
 };
+pub use toolchain::Toolchain;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,18 +59,10 @@ pub struct MorkConfig {
     pub notifications: bool,
     #[serde(default = "default_max_test_runs")]
     pub max_test_runs: u64,
-    #[serde(default = "default_ports")]
-    pub ports: Vec<u16>,
-    #[serde(default)]
-    pub domains: Vec<String>,
     #[serde(default = "d_port_range")]
     pub port_range: String,
     #[serde(default)]
     pub toolchains: Vec<Toolchain>,
-    #[serde(default)]
-    pub caches: Vec<String>,
-    #[serde(default)]
-    pub cache_files: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     #[serde(default = "d_poll")]
@@ -377,14 +369,9 @@ pub struct ProjectConfig {
     #[serde(default)]
     pub statuses: Statuses,
     #[serde(default)]
-    pub copy: Vec<String>,
-    #[serde(default)]
     pub install: Option<String>,
-    /// Reuses `node_modules` snapshots in place of `install` (fac-986); none, every checkout installs.
-    #[serde(default)]
-    pub npm_ci: Option<NpmCi>,
     /// A long-lived shell command each full card's clone serves its preview with (fac-196), run
-    /// after `install` in a wall of its own or in its builder's container, `MORK_PORT` its card's port; none, no preview.
+    /// after `install` in its builder's container, `MORK_PORT` its card's port; none, no preview.
     #[serde(default)]
     pub preview: Option<String>,
     /// The whole suite's shell command; empty, the project has none.
@@ -396,38 +383,24 @@ pub struct ProjectConfig {
     pub infra_exits: Vec<u8>,
     #[serde(default)]
     pub checks: Option<Checks>,
-    /// Ports its walls may reach besides the config's: numbers and `"<from>-<to>"` ranges (4.1).
-    #[serde(default)]
-    pub ports: Vec<Ports>,
-    #[serde(default)]
-    pub domains: Vec<String>,
+    /// The host's loopback ports its containers may reach: numbers and `"<from>-<to>"` ranges.
     #[serde(default)]
     pub host_ports: Vec<Ports>,
-    #[serde(default)]
-    pub toolchains: Vec<Toolchain>,
     #[serde(default = "default_slots")]
     pub slots: u64,
-    /// A folder of datasets, bound read-only at `/data` in its cards' walls when it exists (fac-173).
-    pub data: Option<String>,
     /// Whether this project's orchestrator reads queued wakes with `mork ctl wakes` (fac-663).
     #[serde(default)]
     pub orchestrator_waits: bool,
     /// Issue-tracker URLs for a project whose cards and PRs track external tickets (fac-721).
     #[serde(default)]
     pub tickets: Option<TicketsConfig>,
-    #[serde(default)]
-    pub container: Option<ContainerConfig>,
+    pub container: ContainerConfig,
 }
 
 impl ProjectConfig {
     /// The checks to run; none when the setting is absent or its command is blank.
     pub fn active_checks(&self) -> Option<&Checks> {
         self.checks.as_ref().filter(|k| !k.command().trim().is_empty())
-    }
-
-    /// Every port its `ports` names, a range's each, in order (4.1, 1.10.10).
-    pub fn port_list(&self) -> Vec<u16> {
-        self.ports.iter().flat_map(|p| p.from..=p.to).collect()
     }
 }
 
@@ -441,9 +414,6 @@ fn d_true() -> bool {
 }
 pub fn default_max_test_runs() -> u64 {
     3
-}
-pub fn default_ports() -> Vec<u16> {
-    vec![443, 80, 53]
 }
 fn d_port_range() -> String {
     "26000-26999".into()

@@ -1,5 +1,5 @@
 // A reload's last steps in the old app (1.8.6.4 and .5): `pin.next`, then the exec of the target,
-// with the lock and the listeners kept open.
+// with the lock and the listener kept open.
 
 use mork_core::decide::Event;
 use std::os::fd::AsRawFd;
@@ -17,8 +17,8 @@ impl Engine {
         if clock::instant() < at {
             return;
         }
-        // Outward work and snapshot settlement under way get up to 10 s to finish; the rest is left to recovery.
-        let busy = !self.pipe.in_flight.is_empty() || !self.pipe.snapshots.settling.is_empty();
+        // Outward work under way gets up to 10 s to finish; the rest is left to recovery.
+        let busy = !self.pipe.in_flight.is_empty();
         // A login's renewal is waited for to its own end: cut halfway, it can lose the refresh token.
         if self.renewing() || busy && clock::instant() < at + std::time::Duration::from_secs(10) {
             return;
@@ -33,7 +33,7 @@ impl Engine {
         self.previews_end();
         // Batches written during preview teardown settle before exec (fac-665).
         self.settle_waiting_wakes();
-        let fds = [self.keep.lock.as_raw_fd(), self.keep.mork, self.keep.agent];
+        let fds = [self.keep.lock.as_raw_fd(), self.keep.mork];
         for &fd in &fds {
             if let Err(e) = mork_sys::keep_across_exec(fd) {
                 self.reload_failed(&format!("a descriptor couldn't be kept: {e}"));

@@ -17,7 +17,7 @@ use crate::clock;
 pub struct Delivery {
     pub uuid: String,
     pub text: String,
-    /// The images' paths, as the turn sees them.
+    /// Empty: no image reaches a turn.
     pub images: Vec<String>,
 }
 
@@ -52,7 +52,6 @@ pub enum Driver {
 #[derive(Debug)]
 pub struct Codex {
     prompt: String,
-    images: Vec<String>,
     schema: Option<Value>,
     thread: Option<String>,
     turn: Option<String>,
@@ -88,10 +87,9 @@ impl Driver {
                     "message": {"role": "user", "content": prompt}});
                 (Self::Claude { session: session.clone(), done: false }, vec![first.to_string()])
             }
-            Live::Codex { thread, images, model, effort } => {
+            Live::Codex { thread, model, effort, .. } => {
                 let codex = Codex {
                     prompt: prompt.to_owned(),
-                    images: images.clone(),
                     schema,
                     thread: None,
                     turn: None,
@@ -111,12 +109,11 @@ impl Driver {
             }
             // The job's input is its one line already.
             Live::Agy => (Self::Agy, vec![prompt.trim_end().to_owned()]),
-            Live::Vibe { session, new_session, cwd, images, model, effort, web, style } => {
+            Live::Vibe { session, new_session, cwd, model, effort, web, style, .. } => {
                 let params = vibe::StartParams {
                     session: session.as_deref(),
                     new_session: new_session.as_deref(),
                     cwd,
-                    images,
                     model,
                     effort: *effort,
                     web: *web,
@@ -218,14 +215,6 @@ impl Driver {
             Self::Claude { .. } | Self::Agy => None,
             Self::Codex(c) => c.steer(),
             Self::Vibe(v) => v.steer(),
-        }
-    }
-
-    /// Optional clean interrupt request before tearing down the job's wall.
-    pub fn interrupt(&mut self) -> Option<String> {
-        match self {
-            Self::Vibe(v) => v.interrupt(),
-            Self::Claude { .. } | Self::Codex(_) | Self::Agy => None,
         }
     }
 
@@ -366,8 +355,7 @@ impl Codex {
     }
 
     fn turn_start(&self, thread: &str) -> String {
-        let mut input = vec![json!({"type": "text", "text": self.prompt})];
-        input.extend(self.images.iter().map(|p| json!({"type": "localImage", "path": p})));
+        let input = [json!({"type": "text", "text": self.prompt})];
         let mut params = json!({"threadId": thread, "input": input});
         if let Some(schema) = &self.schema {
             params["outputSchema"] = schema.clone();
@@ -391,8 +379,7 @@ impl Codex {
     fn steer(&mut self) -> Option<String> {
         let (thread, turn) = (self.thread.as_deref()?, self.turn.as_deref()?);
         let delivery = self.waiting.pop_front()?;
-        let mut input = vec![json!({"type": "text", "text": delivery.text})];
-        input.extend(delivery.images.iter().map(|p| json!({"type": "localImage", "path": p})));
+        let input = [json!({"type": "text", "text": delivery.text})];
         let params =
             json!({"threadId": thread, "expectedTurnId": turn, "input": input, "clientUserMessageId": delivery.uuid});
         let id = self.next_id;

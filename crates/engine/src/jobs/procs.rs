@@ -6,54 +6,11 @@ use std::time::Duration;
 
 use crate::clock;
 
-/// Single-read snapshot of `/proc/<pid>/stat` fields needed to verify process liveness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProcStat {
-    pub state: char,
-    pub ppid: i32,
-    pub start_time: u64,
-}
-
-impl ProcStat {
-    /// Whether the process has not exited (excludes zombie and dead states).
-    pub fn is_alive(self) -> bool {
-        !matches!(self.state, 'Z' | 'X' | 'x')
-    }
-}
-
-/// Reads `/proc/<pid>/stat` once and returns its state, parent pid, and start time.
-pub fn stat(pid: i32) -> Option<ProcStat> {
-    if pid <= 0 {
-        return None;
-    }
-    let raw = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    parse_stat(&raw)
-}
-
-fn parse_stat(raw: &str) -> Option<ProcStat> {
-    let (_, rest) = raw.rsplit_once(')')?;
-    let mut fields = rest.split_whitespace();
-    let mut state_chars = fields.next()?.chars();
-    let state = state_chars.next()?;
-    if state_chars.next().is_some() {
-        return None;
-    }
-    let ppid = fields.next()?.parse().ok()?;
-    // Field 22 (`starttime`) is 18 fields after field 4 (`ppid`), so skip 17.
-    let start_time = fields.nth(17)?.parse().ok()?;
-    Some(ProcStat { state, ppid, start_time })
-}
-
 /// A process's start time, in clock ticks since boot (`/proc/<pid>/stat`, field 22).
 pub fn start_time(pid: i32) -> Option<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let (_, rest) = stat.rsplit_once(')')?;
     rest.split_whitespace().nth(19)?.parse().ok()
-}
-
-/// A process's pid namespace (`pid:[…]`).
-pub fn pidns(pid: i32) -> Option<String> {
-    fs::read_link(format!("/proc/{pid}/ns/pid")).ok().map(|p| p.to_string_lossy().into_owned())
 }
 
 pub fn boot_id() -> String {
@@ -63,14 +20,6 @@ pub fn boot_id() -> String {
 pub fn all_pids() -> Vec<i32> {
     let Ok(rd) = fs::read_dir("/proc") else { return Vec::new() };
     rd.filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok()).collect()
-}
-
-/// The processes in a pid namespace; none for an empty one.
-pub fn in_namespace(ns: &str) -> Vec<i32> {
-    if ns.is_empty() {
-        return Vec::new();
-    }
-    all_pids().into_iter().filter(|&p| pidns(p).as_deref() == Some(ns)).collect()
 }
 
 pub fn environ_var(pid: i32, key: &str) -> Option<String> {
@@ -117,9 +66,9 @@ pub fn is_zombie(pid: i32) -> bool {
         .unwrap_or(false)
 }
 
-/// Unwalled, a job's processes: its process group, every process whose environment carries its
+/// A job's processes: its process group, every process whose environment carries its
 /// `MORK_JOB` (1.4.4.1), and, asked by its supervisor (`sup`), every descendant it adopted.
-pub fn unwalled(pgid_of_job: Option<i32>, job: &str, sup: Option<i32>) -> Vec<i32> {
+pub fn of_job(pgid_of_job: Option<i32>, job: &str, sup: Option<i32>) -> Vec<i32> {
     let me = std::process::id().cast_signed();
     all_pids()
         .into_iter()
@@ -151,35 +100,12 @@ pub fn wait_until_gone(limit: Duration, alive: impl Fn() -> Vec<i32>) -> Vec<i32
     }
 }
 
-/// SIGTERM to all of a wall's processes but its init, waiting for none.
-pub fn term_walled(ns: &str, init: i32) {
-    if ns.is_empty() || pidns(std::process::id().cast_signed()).as_deref() == Some(ns) {
-        return;
-    }
-    let others: Vec<i32> = in_namespace(ns).into_iter().filter(|&p| p != init && !is_zombie(p)).collect();
-    signal_all(&others, libc_sig::TERM);
-}
-
-/// Ends a walled job (1.4.4.2): SIGTERM to all but the init; after 5 s, SIGKILL to the init;
-/// then up to 10 s for none to remain. Returns those that wouldn't go.
-pub fn end_walled(ns: &str, init: i32) -> Vec<i32> {
-    // Never the empty namespace, nor the caller's own: that is everyone's, not a wall's.
-    if ns.is_empty() || pidns(std::process::id().cast_signed()).as_deref() == Some(ns) {
-        return Vec::new();
-    }
-    let others = || -> Vec<i32> { in_namespace(ns).into_iter().filter(|&p| p != init && !is_zombie(p)).collect() };
-    signal_all(&others(), libc_sig::TERM);
-    let _ = wait_until_gone(Duration::from_secs(5), others);
-    let _ = mork_sys::kill(init, libc_sig::KILL);
-    wait_until_gone(Duration::from_secs(10), || in_namespace(ns).into_iter().filter(|&p| !is_zombie(p)).collect())
-}
-
-/// Ends an unwalled job: SIGTERM to its processes, after 5 s SIGKILL to what is left.
-pub fn end_unwalled(pgid_of_job: Option<i32>, job: &str, sup: Option<i32>) -> Vec<i32> {
-    signal_all(&unwalled(pgid_of_job, job, sup), libc_sig::TERM);
-    let left = wait_until_gone(Duration::from_secs(5), || unwalled(pgid_of_job, job, sup));
+/// Ends a job: SIGTERM to its processes, after 5 s SIGKILL to what is left.
+pub fn end_job(pgid_of_job: Option<i32>, job: &str, sup: Option<i32>) -> Vec<i32> {
+    signal_all(&of_job(pgid_of_job, job, sup), libc_sig::TERM);
+    let left = wait_until_gone(Duration::from_secs(5), || of_job(pgid_of_job, job, sup));
     signal_all(&left, libc_sig::KILL);
-    wait_until_gone(Duration::from_secs(10), || unwalled(pgid_of_job, job, sup))
+    wait_until_gone(Duration::from_secs(10), || of_job(pgid_of_job, job, sup))
 }
 
 /// Signal numbers, without a libc dependency in this crate.

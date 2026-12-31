@@ -25,7 +25,7 @@ use crate::paths::Home;
 /// The files of the job's `io/`: what this program is asked for, and what the container brought out.
 pub const ORDER: &str = "candidate.json";
 pub const RESULT: &str = "candidate.out";
-/// Names the image of such a job in its environment, and tells it from one in a wall.
+/// Names the image of such a job in its environment.
 pub const IMAGE_ENV: &str = "MORK_CANDIDATE_IMAGE";
 
 // In the job's folder under `candidates/`: the order again, written before Docker is asked for anything, and beside it

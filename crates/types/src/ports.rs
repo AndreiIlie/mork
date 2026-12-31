@@ -1,4 +1,4 @@
-//! A project's ports, or ranges of them, its walls may reach (4.1).
+//! Ports, or ranges of them, as a project's settings name them.
 
 use std::collections::BTreeSet;
 use std::fmt;

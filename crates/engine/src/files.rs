@@ -8,13 +8,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
-/// A path whose contents must be replaced by an empty file or directory in a wall.
-#[derive(Debug, Clone)]
-pub struct HiddenPath {
-    pub path: PathBuf,
-    pub directory: bool,
-}
-
 /// Existing child directories, excluding symlinks; an absent parent has no children.
 pub fn child_dirs(root: &Path) -> io::Result<Vec<PathBuf>> {
     let entries = match fs::read_dir(root) {
@@ -31,64 +24,6 @@ pub fn child_dirs(root: &Path) -> io::Result<Vec<PathBuf>> {
     }
     dirs.sort();
     Ok(dirs)
-}
-
-/// Matching names below a trusted root, without descending through links, node_modules, .git or target.
-/// Vanished paths are skipped; every other scan error is returned.
-pub fn hidden_names(root: &Path, patterns: &[String]) -> io::Result<Vec<HiddenPath>> {
-    let mut hidden = Vec::new();
-    if patterns.is_empty() {
-        return Ok(hidden);
-    }
-    let Some(root) = unless_missing(fs::canonicalize(root))? else { return Ok(hidden) };
-    let mut pending = vec![root];
-    while let Some(dir) = pending.pop() {
-        let Some(entries) = unless_missing(fs::read_dir(dir))? else { continue };
-        for entry in entries {
-            let Some(entry) = unless_missing(entry)? else { continue };
-            let name = entry.file_name();
-            let Some(kind) = unless_missing(entry.file_type())? else { continue };
-            let directory = kind.is_dir();
-            if patterns.iter().any(|p| name_matches(p.as_bytes(), name.as_encoded_bytes())) {
-                hidden.push(HiddenPath { path: entry.path(), directory });
-            } else if directory && !["node_modules", ".git", "target"].iter().any(|n| name == *n) {
-                pending.push(entry.path());
-            }
-        }
-    }
-    Ok(hidden)
-}
-
-fn unless_missing<T>(result: io::Result<T>) -> io::Result<Option<T>> {
-    match result {
-        Ok(value) => Ok(Some(value)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-fn name_matches(pattern: &[u8], name: &[u8]) -> bool {
-    let (mut p, mut n, mut star, mut retry) = (0, 0, None, 0);
-    while n < name.len() {
-        if pattern.get(p) == Some(&b'*') {
-            star = Some(p);
-            p += 1;
-            retry = n;
-        } else if pattern.get(p) == name.get(n) {
-            p += 1;
-            n += 1;
-        } else if let Some(at) = star {
-            p = at + 1;
-            retry += 1;
-            n = retry;
-        } else {
-            return false;
-        }
-    }
-    while pattern.get(p) == Some(&b'*') {
-        p += 1;
-    }
-    p == pattern.len()
 }
 
 pub(crate) fn require_regular(file: fs::File) -> io::Result<fs::File> {

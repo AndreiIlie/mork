@@ -1,21 +1,14 @@
 //! Every `unsafe` block of the workspace lives here (1.12.2), each with its `// SAFETY:` line.
 //! Callers use the safe wrappers only.
 
-mod interface_addresses;
-pub use interface_addresses::interface_addresses;
-mod landlock;
 mod proc;
-mod seccomp;
 mod tcp_connect;
-pub mod wall_bridge;
 
-pub use landlock::{LandlockAbi, Restriction, abi as landlock_abi, restrict_self};
 pub use proc::{
-    ForkOutcome, close_fds_from, fork, install_end_flag, install_term_flag, keep_for, kill, monotonic_ms,
-    prepare_bridge_spawn, prepare_foreground_spawn, prepare_guard_spawn, prepare_held_spawn, prepare_wall_spawn,
-    redirect_stdio, set_child_subreaper, set_no_new_privs, setsid, term_requested, try_reap,
+    ForkOutcome, fork, install_end_flag, install_term_flag, keep_for, kill, prepare_child_spawn,
+    prepare_foreground_spawn, prepare_guard_spawn, prepare_held_spawn, redirect_stdio, set_child_subreaper, setsid,
+    term_requested, try_reap,
 };
-pub use seccomp::install_wall_filter;
 pub use tcp_connect::{is_connected, start_connect};
 
 use std::io;
@@ -191,7 +184,7 @@ pub fn file_from_fd(fd: std::os::fd::RawFd) -> io::Result<std::fs::File> {
 }
 
 /// Opens a file for reading without following a symlink at its last component (`O_NOFOLLOW`):
-/// a file a wall could have replaced is read as itself or not at all (M1.1). A FIFO doesn't block.
+/// a file an agent could have replaced is read as itself or not at all (M1.1). A FIFO doesn't block.
 pub fn open_no_follow(path: &std::path::Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -200,21 +193,8 @@ pub fn open_no_follow(path: &std::path::Path) -> io::Result<std::fs::File> {
         .open(path)
 }
 
-/// Creates (or truncates) a file for writing without following a symlink at its last
-/// component: a link planted in a clone is never written through (R9).
-pub fn create_no_follow(path: &std::path::Path) -> io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-}
-
 /// Opens `rel` beneath `dir` for reading, following no symlink and never leaving `dir`: a file
-/// an agent put in its `io/` is read as itself, never as a link's target (M2.1). A FIFO doesn't block.
+/// an agent wrote is read as itself, never as a link's target (M2.1). A FIFO doesn't block.
 pub fn open_beneath(dir: &std::path::Path, rel: &std::path::Path) -> io::Result<std::fs::File> {
     open_file_beneath(&dir_of(dir)?, rel)
 }
@@ -237,8 +217,8 @@ pub fn open_beneath_no_symlinks(dir: &std::path::Path, rel: &std::path::Path) ->
     open_file_beneath(&base, rel)
 }
 
-/// Opens `rel` beneath `dir` for appending, `0600` when created, following no symlink: a log a
-/// wall replaced with a link is never written through (R9).
+/// Opens `rel` beneath `dir` for appending, `0600` when created, following no symlink: a log an
+/// agent replaced with a link is never written through (R9).
 pub fn append_beneath(dir: &std::path::Path, rel: &std::path::Path) -> io::Result<std::fs::File> {
     let base = dir_of(dir)?;
     let flags = libc::O_WRONLY | libc::O_APPEND | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
@@ -246,7 +226,7 @@ pub fn append_beneath(dir: &std::path::Path, rel: &std::path::Path) -> io::Resul
 }
 
 /// Opens the folder `rel` beneath the open folder `dir`, following no symlink: a walk down an
-/// agent's `io/` stays in the folders it opened, whatever an agent swaps in since.
+/// agent's folder stays in the folders it opened, whatever an agent swaps in since.
 pub fn open_dir_beneath(dir: &std::fs::File, rel: &std::path::Path) -> io::Result<std::fs::File> {
     openat2(dir, rel, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0, BENEATH)
 }

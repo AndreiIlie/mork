@@ -77,7 +77,7 @@ pub struct MessageView {
     pub choice: Option<u32>,
 }
 
-/// A message image's path outside the wall and its bridge URL when published or pasted.
+/// A message image's path on the host and its bridge URL when published or pasted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageView {
     pub path: String,

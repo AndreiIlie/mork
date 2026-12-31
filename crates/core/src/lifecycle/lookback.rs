@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use mork_types::card::{Card, Mode};
 use mork_types::decisions::is_withdrawal;
-use mork_types::lookback::{Baseline, Counts, Cursor, INPUT_FILE, Read, Run, Trigger};
+use mork_types::lookback::{Baseline, Counts, Cursor, Read, Run, Trigger};
 use mork_types::{CardId, ProjectId, Sha};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::agents::choice::{self, Why};
 use crate::agents::foremen;
@@ -84,8 +84,6 @@ pub(super) fn begin(
     let id = next_id(state, project.as_str());
     let title = format!("{} on {project}", read.spec().button);
     let mut c = Card::new(id.clone(), project.as_str(), &title, Mode::Report, 1, ctx.now);
-    c.contained = crate::container::selected(project.as_str(), ctx);
-    crate::container::clones::startable(&c, ctx)?;
     let trigger = match start {
         Start::Manual => Trigger::Manual,
         Start::Scheduled(_) => Trigger::Scheduled,
@@ -95,8 +93,6 @@ pub(super) fn begin(
     if let Start::Auto(quota, _) = &start {
         window.pool = Some(quota.pool.clone());
     }
-    // A look-back's containers serve no preview, so its card takes none of the host's ports.
-    c.port = if c.contained { None } else { super::start::port(p, ctx) };
     c.description = description(&window, ctx.now);
     c.lookback = Some(window);
     c.first_seq = p.next_seq;
@@ -188,31 +184,22 @@ pub fn fetched(card: &mut Card, tip: &Sha) {
     card.description = description(run, card.started_ms);
 }
 
-pub(super) fn cloned(card: &mut Card, result: &Value) {
-    if let Some(inputs) = result.get("lookback") {
-        written(card, inputs.get("from").and_then(Value::as_str).map(Sha::new), INPUT_FILE);
-    }
-}
-
-fn written(card: &mut Card, from: Option<Sha>, inputs: &str) {
-    let Some(run) = card.lookback.as_mut() else { return };
-    if from.is_some() {
-        run.from = from;
-    }
-    run.inputs = Some(inputs.to_owned());
-    card.description = description(run, card.started_ms);
-}
-
-/// Whether a look-back's seats run in containers and its inputs are still to be written.
+/// Whether a look-back's inputs are still to be written.
 pub fn unprepared(card: &Card) -> bool {
-    card.contained && card.stage.is_live() && card.lookback.as_ref().is_some_and(|r| r.inputs.is_none())
+    card.stage.is_live() && card.lookback.as_ref().is_some_and(|r| r.inputs.is_none())
 }
 
-/// The inputs of a contained look-back were written, once for all its seats, which read them at `inputs`.
+/// The inputs of a look-back were written, once for all its seats, which read them at `inputs`.
 pub(crate) fn prepared(state: &State, card: &CardId, from: Option<&Sha>, inputs: &str, ctx: Ctx<'_>) -> Decision {
     let mut d = Decision::default();
     let Some(mut c) = state.cards.get(card).filter(|c| unprepared(c)).cloned() else { return d };
-    written(&mut c, from.cloned(), inputs);
+    if let Some(run) = c.lookback.as_mut() {
+        if from.is_some() {
+            run.from = from.cloned();
+        }
+        run.inputs = Some(inputs.to_owned());
+        c.description = description(run, c.started_ms);
+    }
     let mut p = Poster::for_ctx(state, ctx);
     p.put_card(c);
     p.finish(&mut d);

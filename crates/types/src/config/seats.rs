@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use super::Config;
@@ -10,20 +8,8 @@ use super::Config;
 pub struct SeatOverride {
     pub tools: Option<Vec<String>>,
     pub web: Option<bool>,
-    pub credentials: Option<String>,
-    pub env: Option<BTreeMap<String, String>>,
     /// Claude Code's advisor model (fac-5): `advisorModel` in the turn's settings. Claude seats only.
     pub advisor: Option<String>,
-    /// Whether its turns run in a wall (fac-25).
-    pub wall: Option<Wall>,
-}
-
-/// A seat's wall (fac-25): its turns walled, or run with none, its deny list in Claude's settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Wall {
-    Full,
-    None,
 }
 
 /// The CLIs a seat runs.
@@ -113,11 +99,8 @@ pub struct Seat {
     /// `CLAUDE_BLOCKED` (fac-127).
     pub tools: Option<Vec<String>>,
     pub web: bool,
-    pub credentials: Option<String>,
-    pub env: BTreeMap<String, String>,
     /// The advisor model a Claude seat consults mid-turn (fac-5), if any.
     pub advisor: Option<String>,
-    pub wall: Wall,
 }
 
 /// The tools a Claude seat never gets, by name: they wait on someone, outlive the turn or leave its
@@ -253,12 +236,7 @@ pub fn foreman_seat(review: bool) -> &'static str {
 pub const SEAT_NAMES: &[&str] = &["builder", "foreman", "review-foreman", "reviewer", "researcher"];
 
 impl Config {
-    /// The seat's wall applies to any pair it runs.
-    pub fn seat_wall(&self, name: &str) -> Wall {
-        self.seats.get(name).and_then(|o| o.wall).unwrap_or(Wall::Full)
-    }
-
-    /// Builds a seat from an explicit pair and its configured tools and wall.
+    /// Builds a seat from an explicit pair and its configured tools.
     pub fn seat(&self, name: &str, cli: Cli, model: String, label: String, effort: Effort) -> Seat {
         let o = self.seats.get(name).cloned().unwrap_or_default();
         Seat {
@@ -270,10 +248,7 @@ impl Config {
             label,
             tools: o.tools,
             web: o.web.unwrap_or(true),
-            credentials: o.credentials,
-            env: o.env.unwrap_or_default(),
             advisor: o.advisor.filter(|_| cli == Cli::Claude),
-            wall: o.wall.unwrap_or(Wall::Full),
         }
     }
 }

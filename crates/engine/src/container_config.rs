@@ -11,12 +11,9 @@ pub(crate) fn valid_image(image: &str) -> bool {
 
 /// Refuses a `[projects.<name>.container]` whose image can't be a local one's name.
 pub(crate) fn check(text: &str, name: &str, project: &ProjectConfig) -> Result<(), ConfigError> {
-    let Some(container) = &project.container else { return Ok(()) };
-    let message = if !valid_image(&container.image) {
-        INVALID_IMAGE
-    } else {
+    if valid_image(&project.container.image) {
         return Ok(());
-    };
+    }
     let line = key_line(text, &["projects", name, "container"], "image");
-    Err(ConfigError::Value { line, message: format!("project `{name}`'s container: {message}") })
+    Err(ConfigError::Value { line, message: format!("project `{name}`'s container: {INVALID_IMAGE}") })
 }

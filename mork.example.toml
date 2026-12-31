@@ -4,19 +4,8 @@
 # Optional: set `project = "mork"` only if you are developing Mork itself
 # (enables self-rebuilds on Mork's own repo).
 
-# Model requests and login refresh for Claude Code and Codex with ChatGPT sign-in.
-domains = ["api.anthropic.com", "platform.claude.com", "chatgpt.com", "auth.openai.com"]
-
-# Bound read-only into every sandbox wall; each `bin` joins PATH in order.
-toolchains = [
-  { path = "/usr/local", bin = "bin" },
-  { path = "/home/you/.rustup" },
-  { path = "/home/you/.cargo/bin", bin = "." },
-]
-# Optional download caches shared read-write across private per-seat homes.
-caches = [".cargo/registry", ".npm/_cacache"]
-cache_files = [".cargo/.package-cache", ".cargo/.package-cache-mutate"]
-env = { RUSTUP_HOME = "/home/you/.rustup" }
+# Where the CLIs that Mork runs on the host to renew logins and read usage are; each `bin` joins their PATH in order.
+toolchains = [{ path = "/usr/local", bin = "bin" }]
 context_cap = 400000
 fresh_context_percent = 70
 max_test_runs = 4
@@ -46,7 +35,6 @@ monthly = 20
 
 # Optional Mistral Vibe Pro pool: sign in with `mork login vibe` and verify Pro with PAYG off.
 # Mork derives the monthly rate from the verified `vibe_budget` allowance and currency.
-# Add "api.mistral.ai", "auth.mistral.ai", "console.mistral.ai", "chat.mistral.ai" to [mork] domains.
 # [pools.vibe]
 # monthly = 15
 
@@ -55,8 +43,6 @@ repo = "/path/to/my-app"
 base = "main"
 board = { kind = "markdown", path = "/path/to/my-app-board" }
 forge = { kind = "local" }
-# npm and Cargo registries for this project's builds.
-domains = ["registry.npmjs.org", "index.crates.io", "static.crates.io"]
 slots = 3
 # Optional: omit `test` or set it to "" when the project has no verification suite.
 test = "cargo test"

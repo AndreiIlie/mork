@@ -83,12 +83,12 @@ impl Choosing {
 fn probe(home_root: &Path) -> Result<(), String> {
     let (mut reader, writer) = io::pipe().map_err(|e| e.to_string())?;
     let argv = wrap(Launch::Slice, ["/bin/sh", "-c", "echo $$ >&3"].map(String::from).into(), &[]);
-    super::proclog::record(home_root, "slice-probe", &argv, "", false);
+    super::proclog::record(home_root, "slice-probe", &argv, "");
     let mut cmd = Command::new(&argv[0]);
     super::launch::without_git_env(&mut cmd);
     cmd.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     use std::os::fd::AsRawFd;
-    mork_sys::prepare_wall_spawn(&mut cmd, Some(writer.as_raw_fd()), true);
+    mork_sys::prepare_child_spawn(&mut cmd, Some(writer.as_raw_fd()));
     let mut child = cmd.spawn().map_err(|e| format!("{SYSTEMD_RUN} didn't start: {e}"))?;
     drop(writer);
     let start = clock::instant();

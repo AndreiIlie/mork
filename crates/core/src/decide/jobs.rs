@@ -122,7 +122,6 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
     // Non-bundle work settling after a card ended must never revive it, retry, or raise asks (fac-664).
     if let Some(c) = card.as_ref().filter(|c| !c.stage.is_live() && !matches!(purpose, Purpose::Bundle { .. })) {
         if crate::queue::order::is_train(Some(purpose)) {
-            let _ = crate::queue::candidates::stale(p, c, purpose);
             crate::queue::train::maintain(p, c.project.as_str(), ctx);
         }
         return settlement(end);
@@ -135,7 +134,7 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
                 // The train's job stopped is its candidate's given up, or its card's stopped: its
                 // `resume` makes the candidate again (fac-68).
                 Some(mut c) if crate::queue::order::is_train(Some(purpose)) => {
-                    if !crate::queue::candidates::stale(p, &c, purpose) {
+                    if crate::queue::candidates::current(&c, purpose) {
                         c.failed_job = Some(purpose.clone());
                         p.put_card(c.clone());
                     }
@@ -184,24 +183,17 @@ fn finished(
         return Settlement::Applied;
     }
     match purpose {
-        Purpose::Clone { at, .. } if card.mode == Mode::Review => review_cloned(p, card, at, v, None, ctx),
         Purpose::Clone { at, .. } => {
             clones::started_at(p, &mut card, at);
             crate::lifecycle::start::cloned(p, card, v, ctx);
         }
-        Purpose::SeatClone { agent, at, round: Some(n), .. } => review_cloned(p, card, at, v, Some((agent, *n)), ctx),
+        Purpose::SeatClone { agent, at, round: Some(n), .. } => review_cloned(p, card, at, v, (agent, *n), ctx),
         Purpose::SeatClone { agent, at, .. } => clones::made(p, &card, agent, at, ctx),
         Purpose::Opening { .. } => return opening_read(p, card, purpose, v),
-        Purpose::Install { cloned: Some(c), .. } => {
-            let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_else(|_| c.resolved.clone());
-            crate::reviews::gate::ready(p, card, &Cloned { resolved, ..(**c).clone() }, true, ctx);
+        Purpose::Install { .. } if card.stage != Stage::Starting => {
+            answered(p, purpose);
         }
-        Purpose::Install { cloned: None, .. } if card.stage != Stage::Starting => {
-            if clones::owns(&card) {
-                answered(p, purpose);
-            }
-        }
-        Purpose::Install { cloned: None, .. } => crate::lifecycle::start::made(p, card, ctx),
+        Purpose::Install { .. } => crate::lifecycle::start::made(p, card, ctx),
         Purpose::Bundle { base_in, pushed, .. } => match serde_json::from_value::<CloneStatus>(v.clone()) {
             Ok(s) => {
                 let (id, card) = (card.id.clone(), bundled(p, card, base_in.as_ref().filter(|_| !pushed)));
@@ -230,13 +222,13 @@ fn finished(
     Settlement::Applied
 }
 
-// The review's one clone on the host, or that of a seat in its container for its round.
+// The clone of a review's seat in its container, for its round.
 fn review_cloned(
     p: &mut Poster<'_>,
     mut card: Card,
     at: &mork_types::Sha,
     v: &Value,
-    seat: Option<(&mork_types::AgentKey, u32)>,
+    seat: (&mork_types::AgentKey, u32),
     ctx: Ctx<'_>,
 ) {
     let resolved = serde_json::from_value(v["resolved"].clone()).unwrap_or_default();
@@ -247,10 +239,7 @@ fn review_cloned(
         p.put_card(card.clone());
     }
     let cloned = Cloned { at: at.clone(), resolved, threads, rebased };
-    match seat {
-        Some(seat) => rounds::made(p, card, seat, &cloned, ctx),
-        None => crate::reviews::gate::ready(p, card, &cloned, false, ctx),
-    }
+    rounds::made(p, card, seat, &cloned, ctx);
 }
 
 fn opening_read(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose, v: &Value) -> Settlement {

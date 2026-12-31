@@ -223,14 +223,8 @@ pub(crate) fn clear_approvals(p: &mut Poster<'_>, c: &mut Card, k: &mut Candidat
     }
 }
 
-/// Why no review can start in a container project: what it needs would come from the host.
+/// Why no review can start in the project: its commands don't fit a container.
 pub(crate) fn startable(project: &str, ctx: Ctx<'_>) -> Result<(), String> {
-    let Some(p) = ctx.config.projects.get(project).filter(|p| p.container.is_some()) else { return Ok(()) };
-    let copies = "it lists `copy` files, which come from your own checkout and would have to leave it";
-    let why = (!p.copy.is_empty()).then(|| copies.to_owned()).or_else(|| runs::unfit(p));
-    why.map_or(Ok(()), |why| {
-        Err(format!(
-            "{project} runs its seats in containers ([projects.{project}.container]), so no review starts there: {why}"
-        ))
-    })
+    let why = ctx.config.projects.get(project).and_then(runs::unfit);
+    why.map_or(Ok(()), |why| Err(format!("no review of {project} can start: {why}")))
 }

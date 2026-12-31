@@ -15,7 +15,7 @@ pub struct DoorCall {
     /// Its place: the ask is raised there, and its news posted there.
     pub place: crate::PlaceId,
     pub card: Option<CardId>,
-    /// The job whose wall sent it.
+    /// The turn's job that sent it.
     pub job: Option<JobId>,
     /// Its logical turn: the first of the job's corrections and retries. The same request in it
     /// is the same call.

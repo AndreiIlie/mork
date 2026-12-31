@@ -350,9 +350,6 @@ pub struct PlaceView {
     /// its children's as spawned. Their steps and turns are `agents`' alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<AgentRow>,
-    /// The files its agents' turns produced, in its room and its DMs, newest first (fac-105).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub outputs: Vec<crate::seen::OutputFile>,
     /// The step lists of its agents whose turn runs, shown above its input (fac-128): a card's
     /// room's agents' and its children's, a DM's own agent's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

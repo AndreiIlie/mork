@@ -5,7 +5,6 @@ use std::borrow::Cow;
 
 use mork_types::config::{Cli, Seat, agy_bucket};
 use mork_types::cost::Tokens;
-use mork_types::job::WallMode;
 use mork_types::seen::StepStatus;
 use serde_json::{Value, json};
 
@@ -33,17 +32,6 @@ pub fn argv(seat: &Seat, conversation: Option<&str>, schema: &str) -> Vec<String
         a.extend(["--conversation".into(), c.to_owned()]);
     }
     a
-}
-
-/// Refuses an agy turn its wall wouldn't hold, whatever chose its seat: its tools are approved unasked (fac-657).
-pub fn walled(seat: &Seat, wall: WallMode) -> Result<(), String> {
-    if seat.cli == Cli::Agy && wall == WallMode::None {
-        return Err(format!(
-            "the `{}` seat would run agy unwalled: an agy seat runs walled alone, its tools approved unasked",
-            seat.name
-        ));
-    }
-    Ok(())
 }
 
 /// What a job's stdin holds: an agy turn's prompt as its one `user` event, any other's text as it is. The job keeps the

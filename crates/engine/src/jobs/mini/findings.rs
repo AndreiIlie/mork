@@ -12,7 +12,7 @@ use mork_types::review::registry::{Handed, HandedFolder};
 
 use super::record::{BEAT, CHUNK, Told};
 use crate::jobs::findings::{self, Content, Left, Said, Unread, pack, packed, plain};
-use crate::snapshots::tree;
+use crate::tree;
 use crate::{clock, encoding, files};
 
 /// What a turn's findings are listed in, beside a folder for each content.

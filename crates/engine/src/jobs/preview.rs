@@ -1,15 +1,12 @@
-//! A card's preview worker (fac-196): one long-lived walled process,
-//! the engine's own and no turn's, its output appended to its clone's log. Its guard ends it with the app.
+//! A card's preview worker (fac-196): one long-lived process that its container's Mini-Mork keeps, its output appended
+//! to its clone's log. Its guard ends it with the Mini-Mork.
 
 use std::io;
-use std::path::Path;
 use std::process::{Child, ExitStatus, Stdio};
 use std::time::Duration;
 
-use mork_types::job::JobSpec;
-
+use super::launch;
 use super::procs::libc_sig;
-use super::{launch, proclog, wall};
 use crate::clock;
 
 /// A running worker; dropping it ends it.
@@ -22,16 +19,6 @@ pub struct Worker {
 pub fn logged(kind: &str, log: &str, command: &str) -> [String; 3] {
     let started = format!("echo 'mork: {kind} started at {}'", clock::now_ms());
     ["sh".into(), "-c".into(), format!("exec >>{log} 2>&1; {started}; {command}")]
-}
-
-/// Starts `command`, a `kind` of worker, in `spec`'s wall under a guard leading its own group, its output appended
-/// to the clone's `log`, opened by the walled shell.
-pub fn start(home_root: &Path, spec: &JobSpec, kind: &str, log: &str, command: &str) -> io::Result<Worker> {
-    let mut spec = spec.clone();
-    spec.argv = logged(kind, log, command).into();
-    let argv = wall::argv_short(&spec);
-    proclog::record(home_root, kind, &argv, &spec.cwd, true);
-    Worker::run(&argv)
 }
 
 impl Worker {

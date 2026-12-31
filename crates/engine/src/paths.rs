@@ -44,9 +44,6 @@ impl Home {
     pub fn run_dir(&self) -> PathBuf {
         self.root.join("run")
     }
-    pub fn agent_sock(&self) -> PathBuf {
-        self.run_dir().join("agent.sock")
-    }
     pub fn state_db(&self) -> PathBuf {
         self.root.join("state.db")
     }
@@ -59,13 +56,9 @@ impl Home {
     pub fn job(&self, id: &str) -> PathBuf {
         self.jobs().join(id)
     }
-    /// The seats' own `io/` folders (fac-654), each its `$MORK_IO` for its lifetime.
+    /// The folders that older builds gave their seats for files.
     pub fn seat_ios(&self) -> PathBuf {
         self.root.join("io")
-    }
-    /// The seat's `io/` folder, named by its first turn's job id (`Agent::io`).
-    pub fn seat_io(&self, id: &str) -> PathBuf {
-        self.seat_ios().join(id)
     }
     pub fn boards(&self) -> PathBuf {
         self.root.join("boards")
@@ -73,17 +66,15 @@ impl Home {
     pub fn tools(&self) -> PathBuf {
         self.root.join("tools")
     }
+    /// The homes that older builds gave their seats.
     pub fn homes(&self) -> PathBuf {
         self.root.join("homes")
-    }
-    pub fn seat_home(&self, io: &str) -> PathBuf {
-        self.homes().join(&crate::files::sha256_hex(io.as_bytes())[..16])
     }
     pub fn login_home(&self) -> PathBuf {
         self.root.join("login-home")
     }
     /// What the account commands on the host work in: Codex's private home, a Claude sign-in's folder and each command's
-    /// temporary one. No wall shows it.
+    /// temporary one.
     pub fn login_runs(&self) -> PathBuf {
         self.root.join("login-runs")
     }
@@ -94,18 +85,11 @@ impl Home {
     pub fn claude_login(&self, name: &str) -> PathBuf {
         self.logins().join(crate::login_files::claude_dir(name))
     }
-    pub fn caches(&self) -> PathBuf {
-        self.root.join("caches")
-    }
     pub fn work(&self) -> PathBuf {
         self.root.join("work")
     }
     pub fn builds(&self) -> PathBuf {
         self.root.join("builds")
-    }
-    /// The installed browsers (fac-114): read-only in every wall, put there outside Mork.
-    pub fn browsers(&self) -> PathBuf {
-        self.root.join("browsers")
     }
     /// The orchestrators' queued wake lines (fac-340): kept so a reload doesn't lose them.
     pub fn wakes(&self) -> PathBuf {
@@ -124,20 +108,10 @@ impl Home {
     pub fn pins_log(&self) -> PathBuf {
         self.root.join("pins.log")
     }
-    pub fn agent_home(&self) -> PathBuf {
-        self.root.join("agent-home")
-    }
-    pub fn own_home(&self) -> PathBuf {
-        self.root.join("own-home")
-    }
-    /// The self-build job's own home, apart from the shared agent-home that card jobs write.
-    pub fn build_home(&self) -> PathBuf {
-        self.root.join("build-home")
-    }
     pub fn clones(&self) -> PathBuf {
         self.root.join("clones")
     }
-    /// Mork's own copies of cards' attachments, by project, card and version: no wall shows it, only a version it is given.
+    /// Mork's own copies of cards' attachments, by project, card and version.
     pub fn attachments(&self) -> PathBuf {
         self.root.join("attachments")
     }
@@ -152,17 +126,9 @@ impl Home {
     pub fn mirrors(&self) -> PathBuf {
         self.root.join("mirrors")
     }
-    /// The merge train's clones, one per candidate, `<card>-<tag>` (fac-68).
+    /// The clones that older builds made for candidates, `<card>-<tag>` (fac-68).
     pub fn trains(&self) -> PathBuf {
         self.root.join("trains")
-    }
-    /// Cargo build outputs shared by a project's train runs across candidate cleanup.
-    pub(crate) fn train_target(&self, project: &mork_types::ProjectId) -> PathBuf {
-        self.root.join("train-targets").join(project.as_str())
-    }
-    /// The `npm ci` snapshots, a folder per project (fac-986): in no wall but one entry, read-only, for its restore.
-    pub fn snapshots(&self) -> PathBuf {
-        self.root.join("snapshots")
     }
     /// A review card's handoff, set aside while its clone is made again (fac-287).
     pub fn handoffs(&self) -> PathBuf {
@@ -193,7 +159,7 @@ impl Home {
     pub fn logs(&self) -> PathBuf {
         self.root.join("logs")
     }
-    /// The door's targets (fac-1): engine-only, never in a wall.
+    /// The door's targets (fac-1): engine-only.
     pub fn targets(&self) -> PathBuf {
         self.root.join("targets.toml")
     }
@@ -202,7 +168,7 @@ impl Home {
     pub fn door(&self) -> PathBuf {
         self.root.join("door")
     }
-    /// The local web bridge's owner-only secret key (fac-671): never in a wall.
+    /// The local web bridge's owner-only secret key (fac-671).
     pub fn web_key(&self) -> PathBuf {
         self.root.join("web.key")
     }

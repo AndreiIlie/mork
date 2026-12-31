@@ -184,7 +184,7 @@ pub(crate) fn lock_file(logins: &Path, rel: &Path, label: &str) -> io::Result<Fi
 }
 
 // Held by a Claude pool's sign-in and by Mork's renewal of its login, each to its end. It lies in the logins root, which
-// no wall shows: a seat can write in its pool's own folder.
+// no container mounts: a seat can write in its pool's own folder.
 fn claude_lock_file(home: &Home, pool: &str) -> io::Result<File> {
     let logins = home.logins();
     fs::create_dir_all(&logins)?;
@@ -204,7 +204,7 @@ pub fn try_hold_claude(home: &Home, pool: &str) -> io::Result<Option<File>> {
     Ok(mork_sys::try_lock_exclusive(&file)?.then_some(file))
 }
 
-/// Refuses a Claude pool's folder that could lead a CLI in no wall to other files: a seat can plant a link there.
+/// Refuses a Claude pool's folder that could lead a CLI on the host to other files: a seat of an older build could plant a link there.
 pub fn claude_unlinked(logins: &Path, pool: &str) -> io::Result<()> {
     let dir = claude_dir(pool);
     for entry in mork_sys::read_dir_of(&mork_sys::open_beneath(logins, &dir)?)? {

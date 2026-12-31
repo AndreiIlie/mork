@@ -3,15 +3,15 @@
 
 use mork_types::ask::AskKind;
 use mork_types::card::{Candidate, Card, Landing};
-use mork_types::config::{Config, ReviewKind};
+use mork_types::config::Config;
 use mork_types::landing::HeldRound;
 use mork_types::lease::Pass;
 use mork_types::review::test_changes::TestChanges;
 use mork_types::suites::SuiteNews;
-use mork_types::work::{CheckRun, FinalRun, Purpose};
+use mork_types::work::{FinalRun, Purpose};
 use mork_types::{CardId, Sha};
 
-use super::candidates::{current, stale};
+use super::candidates::current;
 use super::members::{hold, say};
 use super::run_faults::{infra, unchanged};
 use super::train::maintain;
@@ -21,7 +21,7 @@ use crate::lifecycle::check_pass::{earned, stands};
 use crate::lifecycle::gates::{Found, has_checks, verdict};
 use crate::post::Poster;
 use crate::reviews::gate;
-use crate::state::{Change, State};
+use crate::state::Change;
 
 pub(crate) const NO_SUITE: &str = "no suite configured";
 
@@ -96,7 +96,7 @@ pub(super) fn start_owed(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
     super::leases::start_job(p, purpose, ctx);
 }
 
-// A run of its candidate: its checks against `on`, or its suite, walled.
+// A run of its candidate: its checks against `on`, or its suite.
 pub(super) fn start(
     p: &mut Poster<'_>,
     c: Card,
@@ -111,13 +111,7 @@ pub(super) fn start(
         return checked(p, c, k, &on, TestChanges::default(), ctx);
     }
     let (card, clone, apart) = (c.id.clone(), k.clone, k.apart);
-    let cargo_target = cargo_target(p, &c, &k);
-    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target, apart }, ctx);
-}
-
-fn cargo_target(p: &Poster<'_>, c: &Card, k: &Candidate) -> Option<mork_types::ProjectId> {
-    // A run in a container shares no build folder with another's.
-    (k.cargo && !outside_review(p.state, c) && !clones::owns(c)).then(|| c.project.clone())
+    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target: None, apart }, ctx);
 }
 
 fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx<'_>) {
@@ -168,8 +162,7 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: T
 fn held(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: &Sha, rid: &CardId) {
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone, on, apart) = (c.id.clone(), k.clone, on.clone(), k.apart);
-    let cargo_target = cargo_target(p, &c, &k);
-    let purpose = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target, apart };
+    let purpose = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target: None, apart };
     c.landing = Some(Landing::Test(Candidate { checked: false, ..k }));
     let why =
         format!("{rid}, the operator's review of its branch, is under way: its review card waits for `done {rid}`");
@@ -188,10 +181,9 @@ pub fn reviewed(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
     maintain(p, project.as_str(), ctx);
 }
 
-/// Whether a card's review round is under way, or a failed one's proofs are still being copied: its verification
-/// waits for it (fac-377).
+/// Whether a card's review round is under way: its verification waits for it (fac-377).
 pub fn round_open(p: &Poster<'_>, c: &Card) -> bool {
-    gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.pending().is_some() || r.proofs_pending())
+    gate::card_for(p, c).and_then(|rc| rc.review).is_some_and(|r| r.pending().is_some())
 }
 
 /// A failed round of our card under verification: held until its suite ends too, never cutting it short (fac-375, fac-680).
@@ -218,9 +210,8 @@ pub(crate) fn suite(p: &mut Poster<'_>, c: Card, k: Candidate, ctx: Ctx<'_>) {
     };
     let image = contained::image(p.state, &c);
     let same = |x: &Pass| x.project == c.project && x.tree == tree && x.command == [test];
-    // A container card whose image isn't known has no pass to compare with.
-    let known = image.is_some() || !clones::owns(&c);
-    if known && p.state.passes.iter().any(|x| same(x) && x.image.as_deref() == image) {
+    // A card whose image isn't known has no pass to compare with.
+    if image.is_some() && p.state.passes.iter().any(|x| same(x) && x.image.as_deref() == image) {
         let within = image.map(|i| format!(", in image {i}")).unwrap_or_default();
         let text = format!("The suite passed on this tree before ({tree}{within}): it isn't run again.");
         say(p, &c.id, "the suite's pass remembered", &text);
@@ -257,7 +248,7 @@ fn suite_result(p: &mut Poster<'_>, c: &Card, k: &Candidate, run: &FinalRun, tes
 /// The candidate's run: the checkout unchanged around it, its checks and its suite passed; a failure is kept for
 /// its verification's end; what can't be trusted holds the card, with a red ask (decision 14).
 pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: Ctx<'_>) {
-    if stale(p, &c, purpose) {
+    if !current(&c, purpose) {
         return;
     }
     let Some(Landing::Test(mut k)) = c.landing.clone() else { return };
@@ -265,11 +256,11 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     // Checks that can't be trusted first: with their folder dirty nothing ran at all (4.7.2).
     let checks = run.checks.as_ref().map(|r| verdict(r, c.project.as_str(), ctx));
     let Some(mut c) = in_container(p, c, &k, purpose, &run, checks.as_ref(), ctx) else { return };
-    let checks_tied = run.checks.as_ref().and_then(|r| contained::checks_tied(&c, r));
+    let checks_tied = run.checks.as_ref().and_then(contained::checks_tied);
     if let Some(Err(why)) = &checks {
         let tied = contained::ran_there(&c, ". They", checks_tied, "");
         let words = format!("the checks on {} can't be trusted: {why}{tied}", commit.short());
-        let again = anew(p, &mut c, purpose, &run);
+        let again = anew(p, &mut c, purpose);
         return hold(p, c, again, AskKind::Checks, &words);
     }
     if !clones::by_builder(&c)
@@ -277,7 +268,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     {
         contained::suite_uncounted(p, &c, purpose, &run, "void");
         let tied = contained::ran_there(&c, ". It", contained::run_tied(purpose, &run), "");
-        let again = anew(p, &mut c, purpose, &run);
+        let again = anew(p, &mut c, purpose);
         return hold(p, c, again, AskKind::Error, &format!("its run's result is discarded: {why}{tied}"));
     }
     let report = run.checks.as_ref().and_then(|r| r.report.as_ref());
@@ -294,7 +285,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     if let Some(words) = infra(c.project.as_str(), &run, ctx) {
         contained::suite_uncounted(p, &c, purpose, &run, "untrusted");
         let tied = contained::ran_there(&c, ". It", contained::run_tied(purpose, &run), "");
-        let again = anew(p, &mut c, purpose, &run);
+        let again = anew(p, &mut c, purpose);
         return hold(p, c, again, AskKind::Error, &format!("{words}{tied}"));
     }
     if let Some(words) = failed_install(p, &mut c, &k, &run) {
@@ -310,15 +301,13 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
     maintain(p, project.as_str(), ctx);
 }
 
-// What `/resume` runs after a held run: in a clone made anew once a plain command left its output there, and always in a
-// new verification container.
-fn anew(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose, run: &FinalRun) -> Purpose {
-    let plain = !clones::owns(c) && run.checks.as_ref().is_some_and(CheckRun::is_plain);
-    let again = if plain || verify::serves(c) { super::members::fresh_train_retry(p, c, purpose) } else { None };
+// What `/resume` runs after a held run: a verification container's in a new one.
+fn anew(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Purpose {
+    let again = if verify::serves(c) { super::members::fresh_train_retry(p, c, purpose) } else { None };
     again.unwrap_or_else(|| purpose.clone())
 }
 
-// A container card's run: its checks are recorded, and a void one sends the card back, which leaves nothing to weigh:
+// Its checks are recorded, and a void one sends the card back, which leaves nothing to weigh:
 // only its builder can clean its clone. A run in any other clone is weighed as it is.
 fn in_container(
     p: &mut Poster<'_>,
@@ -490,9 +479,4 @@ fn remember(p: &mut Poster<'_>, pass: Pass) {
 
 pub(crate) fn verification_gates(c: &Card, ctx: Ctx<'_>) -> &'static str {
     if configured_suite(c, ctx.config).is_some() { "review round and suite" } else { "review round" }
-}
-
-/// Whether a card is an outside review's entry, a colleague's PR or any branch's (fac-847).
-pub fn outside_review(state: &State, c: &Card) -> bool {
-    gate::entry(c) && gate::kind(state, c) == ReviewKind::Outside
 }

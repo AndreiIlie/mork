@@ -232,12 +232,9 @@ pub(super) fn resolve(state: &State, from: &Sender, card: &CardId, n: u64, decli
     d
 }
 
-// Which findings a card has to resolve: a container card's are numbered before a verdict accepts any.
+// Which findings a card has to resolve: they are numbered before a verdict accepts any.
 fn raised(c: &Card) -> String {
     let all = c.review.as_ref().map_or(&[][..], |r| &r.raised);
-    if !crate::container::rounds::reviews(c) {
-        return format!("it has {}, from #1", all.len());
-    }
     let all: Vec<String> = all.iter().map(|x| format!("#{}", x.n)).collect();
     if all.is_empty() {
         "no verdict accepted any yet".into()

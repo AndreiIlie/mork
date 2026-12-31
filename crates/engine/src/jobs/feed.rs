@@ -1,11 +1,9 @@
-//! A live turn's stdin (fac-389): its supervisor speaks the prompt, then each message delivered into its folder, as
-//! the turn's stream asks. Nothing here waits: the supervisor's one thread goes on watching its job.
+//! A live turn's stdin (fac-389): its container's Mini-Mork speaks the prompt, then each message delivered into its folder, as
+//! the turn's stream asks. Nothing here waits: the thread that follows the turn goes on watching it.
 
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::fd::AsRawFd;
-use std::process::ChildStdin;
 
 use mork_types::job::Live;
 use serde_json::Value;
@@ -83,17 +81,6 @@ impl Pending {
     }
 }
 
-impl Feed<ChildStdin> {
-    /// The turn's stdin, once it started; the pipe dropped, the turn reads its end.
-    pub fn attach(&mut self, pipe: Option<ChildStdin>) {
-        let Some(pipe) = pipe else { return };
-        match mork_sys::set_nonblocking(pipe.as_raw_fd()) {
-            Ok(()) => self.speak_to(pipe),
-            Err(e) => eprintln!("supervisor: the turn's stdin can't be written without waiting: {e}"),
-        }
-    }
-}
-
 impl<W: Write> Feed<W> {
     /// The feed of a turn that speaks live input, its opening lines waiting. Nothing that was handed on `before` is handed
     /// on twice.
@@ -156,13 +143,6 @@ impl<W: Write> Feed<W> {
         if self.write(&mut pipe).is_ok() && !(last && self.pending.is_empty() && self.steer.is_empty()) {
             self.pipe = Some(pipe);
         }
-    }
-
-    /// Queues a clean interrupt request if the live driver supports one and returns true when queued.
-    pub fn interrupt(&mut self) -> bool {
-        let Some(line) = self.driver.interrupt() else { return false };
-        self.pending.push(line);
-        true
     }
 
     /// Why the turn's CLI wasn't given its task.

@@ -38,7 +38,6 @@ pub struct Outside {
     /// Each card's clone folder, where a finding's `file:line` opens (5.7.5).
     pub clones: BTreeMap<CardId, String>,
     /// The files the card's agents' turns produced, newest first (fac-105).
-    pub outputs: BTreeMap<CardId, Vec<mork_types::seen::OutputFile>>,
     /// Each live card's suite runs' counts so far, by job (fac-697).
     pub suites: BTreeMap<JobId, SuiteProgress>,
 }

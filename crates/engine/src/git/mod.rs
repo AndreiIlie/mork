@@ -169,12 +169,6 @@ pub fn archive(home: &Home, repo: &Path, options: &[&str], commit: &str, tar: &P
     }
 }
 
-/// A checkout's HEAD commit, read from its `.git` files with no git process (a folder read
-/// every two seconds), supporting checkout roots, subfolders and linked worktrees: `None` when it can't be read so.
-pub fn head_of(dir: &Path) -> Option<String> {
-    refs::head_of(dir)
-}
-
 /// Reads `git merge-tree --write-tree -z` output: the merged tree and, when `conflicted`, the sorted,
 /// deduplicated conflicted paths (`--name-only`); `None` when no tree id leads the output.
 pub(crate) fn parse_merge_tree(text: &str, conflicted: bool) -> Option<(String, Vec<String>)> {
@@ -191,5 +185,3 @@ pub(crate) fn parse_merge_tree(text: &str, conflicted: bool) -> Option<(String, 
     }
     Some((tree.to_owned(), conflicts))
 }
-
-mod refs;

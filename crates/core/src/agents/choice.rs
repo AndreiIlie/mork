@@ -11,8 +11,7 @@ use mork_types::state::{Agent, AgentStatus, Choice};
 use mork_types::{AgentKey, CardId};
 use serde_json::{Value, json};
 
-use super::models::Standing;
-use super::pools::{self, Reservations, walls_kept};
+use super::pools::{self, Reservations};
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::State;
@@ -138,15 +137,13 @@ pub(crate) enum Eligible {
     Runs { quote: pools::Quote },
 }
 
-/// The one rule for a scored pair: the catalog offers its model on its CLI, which takes its effort and the seat's wall
-/// keeps, and its pool is priced and open.
+/// The one rule for a scored pair: the catalog offers its model on its CLI, which takes its effort,
+/// and its pool is priced and open.
 // why: shared eligibility check across choice, held, and lookback headroom without a wrapper struct.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn eligible(
     state: &State,
     ctx: Ctx<'_>,
-    seat: &str,
-    at: Standing,
     key: &Key,
     account: Option<&str>,
     pool: &str,
@@ -154,8 +151,7 @@ pub(crate) fn eligible(
     retry: Option<i64>,
 ) -> Eligible {
     let offered = mork_types::config::offered(key.cli, &key.model);
-    let walled = walls_kept(ctx.config.seat_wall(seat), seat, at, key.cli);
-    if !offered || !key.cli.takes(&key.model, key.effort) || !walled {
+    if !offered || !key.cli.takes(&key.model, key.effort) {
         return Eligible::Barred;
     }
     if ctx.config.pool_monthly(pool).is_none() {
@@ -182,10 +178,9 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
     let seat = a.seat.as_str();
     let card = card_of(p, a);
     let pin = card.as_ref().and_then(pinned_pool);
-    let at = super::models::standing_on(p.state, card.as_ref());
     let view: Vec<&Agent> = p.all_agents().collect();
     let reserved = reserved(p, &view, ctx);
-    let penalties = penalties(p, &view, a, card.as_ref(), at, ctx.config);
+    let penalties = penalties(p, &view, a, card.as_ref(), ctx.config);
     let mut field = Field::default();
     for (key, row) in ctx.scores.rows(seat, d.topic) {
         let penalty = penalties.of(&key.model);
@@ -195,7 +190,7 @@ fn field<'a>(p: &Poster<'_>, ctx: Ctx<'a>, a: &Agent, d: &Deciding, demand: f64,
                 continue;
             }
             let allowed = without != Some(pool.as_str()) && !a.refused_clis.contains(&key.cli);
-            let check = eligible(p.state, ctx, seat, at, key, account, &pool, &reserved, None);
+            let check = eligible(p.state, ctx, key, account, &pool, &reserved, None);
             if !matches!(check, Eligible::Barred) {
                 field.scored += 1;
             }
@@ -246,18 +241,11 @@ impl Penalties<'_> {
 
 // A reviewer's penalties, as the decision has its seats: none for any other seat, nor a builder's on a colleague's
 // card or one no longer live.
-fn penalties<'a>(
-    p: &Poster<'_>,
-    view: &[&'a Agent],
-    a: &Agent,
-    card: Option<&Card>,
-    at: Standing,
-    config: &Config,
-) -> Penalties<'a> {
+fn penalties<'a>(p: &Poster<'_>, view: &[&'a Agent], a: &Agent, card: Option<&Card>, config: &Config) -> Penalties<'a> {
     let Some(rc) = card.filter(|_| a.role == Role::Reviewer) else { return Penalties::default() };
     let live = |id: &&CardId| p.card(id).is_some_and(|c| c.stage.is_live());
     let reviewed = crate::reviews::gate::reviewed_card_id(p.state, rc).filter(live);
-    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, &a.key, &rc.id, at, config) }
+    Penalties { builders: builders(view, reviewed), reviewers: reviewers(view, &a.key, &rc.id, config) }
 }
 
 fn on_card(a: &Agent, card: &CardId) -> bool {
@@ -278,17 +266,11 @@ fn builders<'a>(view: &[&'a Agent], card: Option<&CardId>) -> BTreeSet<&'a str> 
 }
 
 // The review card's other live reviewers, counted by the maker of the offered pair each runs next.
-fn reviewers(
-    view: &[&Agent],
-    me: &AgentKey,
-    card: &CardId,
-    at: Standing,
-    config: &Config,
-) -> BTreeMap<&'static str, u32> {
+fn reviewers(view: &[&Agent], me: &AgentKey, card: &CardId, config: &Config) -> BTreeMap<&'static str, u32> {
     let mut out = BTreeMap::new();
     for o in view {
         let other = o.role == Role::Reviewer && &o.key != me && o.retiring.is_none() && on_card(o, card);
-        if let Some(m) = super::models::next(config, o, at).and_then(|c| maker(&c.model)).filter(|_| other) {
+        if let Some(m) = super::models::next(config, o).and_then(|c| maker(&c.model)).filter(|_| other) {
             *out.entry(m).or_insert(0) += 1;
         }
     }
@@ -367,8 +349,7 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         return None;
     }
     let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
-    let at = super::models::standing_on(state, card);
-    let Some(c) = super::models::next(ctx.config, a, at) else {
+    let Some(c) = super::models::next(ctx.config, a) else {
         return Some(if a.pending.is_some() || a.choice.is_some() { Why::PoolClosed } else { Why::Start });
     };
     if c.by != ENGINE {
@@ -385,7 +366,7 @@ pub(super) fn hold_reason(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<Why>
         let key = rows.find(|(k, _)| (k.cli, k.model.as_str(), k.effort) == (c.cli, c.model.as_str(), c.effort));
         let account = c.account.as_deref();
         let pool = pools::pool(c.cli, &c.model, account);
-        let runs = |k: &Key| eligible(state, ctx, &a.seat, at, k, account, &pool, &Reservations::default(), retry);
+        let runs = |k: &Key| eligible(state, ctx, k, account, &pool, &Reservations::default(), retry);
         return (!key.is_some_and(|(k, _)| matches!(runs(k), Eligible::Runs { .. }))).then_some(Why::PoolClosed);
     }
     let q = pools::quote(state, ctx, c.account.as_deref(), c.cli, &c.model, &Reservations::default(), retry);
@@ -421,13 +402,12 @@ pub(crate) fn rechoose(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 // moves the room, mid-turn or not, only when the room's own rule would; else both hold.
 fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Option<&str>, ctx: Ctx<'_>) -> bool {
     let Some(mut room) = p.agent(room) else { return false };
-    let Some(mut pair) = super::foremen::rooms_pair(p, &room) else { return false };
+    let Some(mut pair) = super::foremen::rooms_pair(ctx, &room) else { return false };
     let same = |c: &Choice| {
         (c.cli, c.account.as_deref(), &c.model, c.effort)
             == (pair.cli, pair.account.as_deref(), &pair.model, pair.effort)
     };
-    let at = super::models::standing_on(p.state, card_of(p, dm).as_ref());
-    if super::models::next(ctx.config, dm, at).is_some_and(same) {
+    if super::models::next(ctx.config, dm).is_some_and(same) {
         let hit = pools::pool(pair.cli, &pair.model, pair.account.as_deref());
         if !room_moves(p.state, &room, &pair, reported == Some(hit.as_str()), ctx) {
             return false;
@@ -442,7 +422,7 @@ fn follow_room(p: &mut Poster<'_>, dm: &mut Agent, room: &AgentKey, reported: Op
         if matches!(room.status, AgentStatus::Waiting { .. }) {
             super::seats::end_wait(&mut room);
         }
-        let Some(next) = super::foremen::rooms_pair(p, &room) else { return false };
+        let Some(next) = super::foremen::rooms_pair(ctx, &room) else { return false };
         pair = next;
         p.put_agent(room.clone());
     }
@@ -487,8 +467,7 @@ pub(crate) fn after_limit(p: &mut Poster<'_>, a: &mut Agent, ctx: Ctx<'_>, repor
 /// Excludes the refusing CLI from the seat's engine choices and tries to choose again. `Err` explains the wait or pick.
 pub(crate) fn after_refusal(p: &mut Poster<'_>, a: &mut Agent, cli: Cli, ctx: Ctx<'_>) -> Result<(), String> {
     a.refused_clis.insert(cli);
-    let at = super::models::standing(p.state, a);
-    if let Some(c) = super::models::next(ctx.config, a, at).filter(|c| c.by != ENGINE) {
+    if let Some(c) = super::models::next(ctx.config, a).filter(|c| c.by != ENGINE) {
         let who = if c.by == "operator" { "the operator's".into() } else { format!("{}'s", c.by) };
         return Err(format!("Its pair stays: it is {who} pick."));
     }

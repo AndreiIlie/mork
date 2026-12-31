@@ -10,7 +10,6 @@ import http.client
 import json
 import os
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -20,8 +19,8 @@ import builder
 import common
 from builder import BUILDER, CLONE, FOREMAN, RESEARCHER, asked, begun, card, ends, in_clone, release, round_asked, there
 from common import (
-    BIN, CARD, HOME, IMAGE, ROOT, SEATS, SOLO_PROJECT, check, cleaned, container, ctl, did, docker, entities,
-    environment, folder, git, held_with, host_project, idle, inside, install, kill_main, kill_mini, lay_out, log,
+    CARD, HOME, ROOT, SOLO_PROJECT, check, cleaned, container, ctl, did, docker, entities,
+    git, held_with, idle, inside, install, kill_main, kill_mini, lay_out, log, other_project,
     messages, play, quiet, reload, resume, run_inside, scene, sign_in, start, tell, turns, wait, within, write,
 )
 
@@ -190,40 +189,14 @@ def lists(entries):
     other_ports.append(entries)
 
 
-def through_a_wall():
-    """What the host's side of a wall's `host_ports` brings from the preview's port. This drives that program as a wall
-    does, by a listener that it is handed: no seat of this run has a wall."""
-    at = f"{HOME}/demo-wall/job"
-    os.makedirs(at, exist_ok=True)
-    spec = json.load(open(f"{folder(turns(BUILDER)[-1])}/job.json"))
-    write(f"{at}/job.json", json.dumps(spec | {"net": {"domains": [], "host_ports": [port()]}}))
-    near, far = socket.socketpair()
-    with near, far, socket.create_server(("127.0.0.2", port())) as inner:
-        proxy = subprocess.Popen([BIN, "wall-proxy", at], stdin=far, env=environment())
-        try:
-            socket.send_fds(near, [b"\x01"], [inner.fileno()])
-            near.shutdown(socket.SHUT_WR)
-            near.settimeout(20)
-            if near.recv(1) != b"\x01":
-                raise RuntimeError("the wall's proxy didn't begin")
-            with socket.create_connection(("127.0.0.2", port()), 20) as c, contextlib.suppress(ConnectionResetError):
-                c.sendall(b"GET / HTTP/1.0\r\n\r\n")
-                return c.recv(4096).decode()
-            return ""
-        finally:
-            proxy.kill()
-            proxy.wait()
-
-
 def prepare():
     global first
     first = free_ports(8)
     other_ports.append([first, first + 1])
-    alone = f'{SEATS}[seats.builder]\nwall = "none"\n[seats.review-foreman]\nwall = "none"\n'
-    solo = f'{SOLO_PROJECT}host_ports = {other_ports[-1]}\n[projects.solo.container]\nimage = "{IMAGE}"\n'
-    lay_out(f'port_range = "{first}-{first + 7}"', 'preview = "exec node tools/page.js"\nhost_ports = []', alone + solo,
+    solo = f'{SOLO_PROJECT}host_ports = {other_ports[-1]}\n'
+    lay_out(f'port_range = "{first}-{first + 7}"', 'preview = "exec node tools/page.js"\nhost_ports = []', solo,
             ["A full card with a page.", "Another card."])
-    host_project(["A card of another project."])
+    other_project(["A card of another project."])
     good = install("The other build")
     # Added after `install(...)`, so that OTHER_COMMIT stays fixed.
     os.makedirs(f"{ROOT}/repo/tools")
@@ -310,7 +283,7 @@ def seats():
 
 
 def overlapping():
-    scene("5. Another project comes to list the preview's port, and no container or wall reaches it there")
+    scene("5. Another project comes to list the preview's port, and no container reaches it there")
     lists([first, first + 1, port()])
     ok, said = ctl("start", "solo-1", "--mode", "report", "--difficulty", "2.0")
     if not ok:
@@ -345,8 +318,6 @@ def overlapping():
     idle(SAME_PROJECT)
     check("another card of the project gets nothing on that port", *gets_nothing(SAME_PROJECT))
     check("neither does the other project, still", *gets_nothing(OTHER_SEAT))
-    said = through_a_wall()
-    check("nor what a wall whose project lists it is brought from the host", said == "", said)
     said = from_seat(RESEARCHER)
     check("the card's own researcher does", now and f'"pid":{now["pid"]}' in said, said)
     ok, said = ctl("close", "demo-2", "only its container was wanted")
@@ -362,9 +333,9 @@ def stopping():
           (sleeping(LEFT), sleeping(UNRELATED)) == (0, 1), (sleeping(LEFT), sleeping(UNRELATED)))
     check("the card's researcher gets nothing there either", *gets_nothing(RESEARCHER))
     with service(port(), "the host's own"):
-        said = from_seat(OTHER_SEAT), through_a_wall()
-        check("a service of the host's own on that port is reached by the project that lists it, and by a wall",
-              said[0] == "the host's own" and said[1].endswith("the host's own"), said)
+        said = from_seat(OTHER_SEAT)
+        check("a service of the host's own on that port is reached by the project that lists it", said == "the host's own",
+              said)
         with socket.create_connection(("127.0.0.1", port()), 10) as c:
             c.sendall(b"GET / HTTP/1.1\r\n\r\n")
             heard = c.recv(4096)

@@ -9,18 +9,9 @@ use crate::config::{ConfigError, key_line, table_line};
 pub(crate) fn check(text: &str, config: &mut Config) -> Result<(), ConfigError> {
     check_skills(text, config)?;
     check_pools(text, config)?;
-    check_domains(text, &["mork"], &config.mork.domains)?;
     for (name, project) in &config.projects {
         let table = ["projects", name.as_str()];
-        check_domains(text, &table, &project.domains)?;
         crate::container_config::check(text, name.as_str(), project)?;
-        let npm_ci = project.npm_ci.as_ref();
-        if let Some((key, why)) = npm_ci.and_then(|n| crate::snapshots::key::refused(n, project.install.is_some())) {
-            return Err(ConfigError::Value {
-                line: key_line(text, &["projects", name.as_str(), "npm_ci"], key),
-                message: format!("project `{name}` {why}"),
-            });
-        }
         if let Some(range) = project.host_ports.iter().find(|r| r.from < 1024) {
             return Err(ConfigError::Value {
                 line: key_line(text, &table, "host_ports"),
@@ -58,7 +49,7 @@ pub(crate) fn web_url(s: &str) -> bool {
     authority.is_some_and(web_authority) && !has_ws_or_ctrl(s)
 }
 
-// Unlike the wall's `destination`, a link's host may be internationalized, and its user info is skipped.
+// A link's host may be internationalized, and its user info is skipped.
 fn web_authority(authority: &str) -> bool {
     let hostport = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
     if let Some(rest) = hostport.strip_prefix('[') {
@@ -364,77 +355,4 @@ fn check_tunnels(text: &str, config: &Config) -> Result<(), ConfigError> {
         }
     }
     Ok(())
-}
-
-pub(crate) fn caches(text: &str, config: &mut mork_types::config::MorkConfig) -> Result<(), ConfigError> {
-    use std::path::Path;
-    let folders = &config.caches;
-    for (key, entries) in [("caches", folders), ("cache_files", &config.cache_files)] {
-        for name in entries {
-            let invalid = name.split('/').any(|p| matches!(p, "" | "." | "..") || p.contains('\0'));
-            let under_file =
-                Path::new(name).ancestors().skip(1).any(|p| config.cache_files.iter().any(|f| Path::new(f) == p));
-            if invalid || under_file || (key == "cache_files" && folders.contains(name)) {
-                return Err(ConfigError::Value {
-                    line: key_line(text, &["mork"], key),
-                    message: format!("invalid or conflicting {key} entry: {name:?}"),
-                });
-            }
-        }
-    }
-    let folders = folders.clone();
-    for entries in [&mut config.cache_files, &mut config.caches] {
-        entries
-            .retain(|entry| !Path::new(entry).ancestors().skip(1).any(|p| folders.iter().any(|f| Path::new(f) == p)));
-        entries.sort();
-        entries.dedup();
-    }
-    Ok(())
-}
-
-fn check_domains(text: &str, table: &[&str], entries: &[String]) -> Result<(), ConfigError> {
-    for entry in entries {
-        if destination(entry, Some(443)).is_none() {
-            return Err(ConfigError::Value {
-                line: key_line(text, table, "domains"),
-                message: format!("invalid domains entry {entry:?} in {}: expected host or host:port", table.join(".")),
-            });
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn destination(entry: &str, default: Option<u16>) -> Option<(&str, u16)> {
-    let (host, suffix) = if let Some(rest) = entry.strip_prefix('[') {
-        let (ip, port) = rest.split_once(']')?;
-        ip.parse::<std::net::Ipv6Addr>().ok()?;
-        (ip, port)
-    } else {
-        let cut = entry.find(':').unwrap_or(entry.len());
-        let (host, suffix) = entry.split_at(cut);
-        if !hostname(host) {
-            return None;
-        }
-        (host, suffix)
-    };
-    if suffix.is_empty() {
-        return Some((host, default?));
-    }
-    let digits = suffix.strip_prefix(':')?;
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    Some((host, digits.parse::<u16>().ok().filter(|p| *p > 0)?))
-}
-
-fn hostname(host: &str) -> bool {
-    let name = host.strip_suffix('.').unwrap_or(host);
-    name.len() <= 253
-        && name.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
 }

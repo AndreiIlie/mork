@@ -396,7 +396,7 @@ pub(crate) fn secret_found(p: &mut Poster<'_>, mut card: Card, purpose: &Purpose
             card.gates.checking = None;
             super::fixes::send_back(p, card, &words);
         }
-    } else if !crate::queue::candidates::stale(p, &card, purpose) {
+    } else if crate::queue::candidates::current(&card, purpose) {
         if crate::reviews::gate::entry(&card) {
             crate::queue::members::hold(p, card, purpose.clone(), AskKind::Checks, &words);
         } else {
@@ -421,7 +421,7 @@ pub fn check_ended(p: &mut Poster<'_>, mut card: Card, run: CheckRun, fork: &Sha
     let id = card.id.clone();
     let found = verdict(&run, card.project.as_str(), ctx);
     runs::checked(p, &card, &run, &found, false);
-    let tied = runs::checks_tied(&card, &run);
+    let tied = runs::checks_tied(&run);
     if let Some(why) = &run.void {
         return super::fixes::send_back(p, card, &runs::void_words("the checks", why, tied));
     }

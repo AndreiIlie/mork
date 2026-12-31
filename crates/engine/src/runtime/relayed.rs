@@ -58,7 +58,7 @@ impl Engine {
         let working = self.state.agents.get(&key).map(|a| &a.status);
         let job = if let Some(AgentStatus::Working { job }) = working { Some(job.clone()) } else { None };
         self.relay = cmd.filter(changes_something).map(|_| by);
-        let answer = self.request(conn, req, Some(Sender::Agent(key)), job);
+        let answer = self.request(conn, req, Sender::Agent(key), job);
         self.relay = None;
         answer
     }

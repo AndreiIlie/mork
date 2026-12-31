@@ -132,7 +132,7 @@ fn add(
         }
         (project.cloned().unwrap_or(own), card, Some(key.clone()))
     } else {
-        let p = project.cloned().ok_or("outside a wall, notes.add requires --project")?;
+        let p = project.cloned().ok_or("outside a seat, notes.add requires --project")?;
         (p, None, None)
     };
     known(&project, ctx)?;

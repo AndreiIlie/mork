@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use mork_engine::cli::claude_hooks::Hook;
 use mork_engine::paths::Home;
 use mork_engine::runtime::{self, Options};
 use mork_engine::{clock, config, jobs};
@@ -69,31 +68,12 @@ pub fn run(args: &[String]) -> i32 {
             None => usage("mork container-build <build folder>"),
         },
         Some("container-candidate") => jobs::container_candidate::main(rest),
-        Some("wall-proxy") => match rest.first() {
-            Some(dir) => jobs::wall_proxy::main(Path::new(dir)),
-            None => usage("mork wall-proxy <job folder>"),
-        },
-        Some("wall-exec") => {
-            eprintln!("{}", jobs::wall_exec::run(rest));
-            126
-        }
         Some("version") => local::version(rest),
         Some("image") => local::image(rest),
         Some("container") => container::run(rest),
         Some("--check-config") => local::check_config(),
-        Some("work") => match rest.first() {
-            Some(order) => match jobs::work::run(Path::new(order)) {
-                Ok(code) => code,
-                Err(e) => {
-                    eprintln!("mork work: {e}");
-                    1
-                }
-            },
-            None => usage("mork work <order.json>"),
-        },
         Some("manual") => ctl::print(mork_core::ctl::manual(rest)),
-        Some("claude-agent-hook") => claude_hook(Hook::Agent),
-        Some("claude-path-hook") => claude_hook(Hook::Path),
+        Some("claude-agent-hook") => agent_hook(),
         // The door's dispatcher (fac-1, fac-86): the engine's own local child, reaching a target
         // over the operator's ssh alias with the box's own tools, nothing of Mork's installed there.
         Some("door-dispatch") => jobs::door_dispatch::main(rest),
@@ -177,8 +157,8 @@ fn usage(text: &str) -> i32 {
     2
 }
 
-fn claude_hook(hook: Hook) -> i32 {
-    match hook.check(std::io::stdin().lock()) {
+fn agent_hook() -> i32 {
+    match mork_engine::cli::claude_hooks::no_subagents(std::io::stdin().lock()) {
         Ok(()) => 0,
         Err(reason) => {
             eprintln!("{reason}");

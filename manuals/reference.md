@@ -68,7 +68,7 @@ A forge with `kind = "bitbucket"` requires `workspace` and `slug` and accepts an
 Bitbucket keeps the review token, its `approver=` line and the separate operator merge token.
 A forge with `kind = "github"` requires `owner`, `repo` and `token`, the absolute path to a file containing only its token.
 The engine uses it for Git and all API calls.
-Walls mask the configured file and logs redact the credential.
+Logs redact the credential, and no container mounts the file.
 Both hosted forges accept `merge = "manual"` (the default) or `merge = "approval"`.
 In manual mode the operator merges on the forge and the card lands when the poller reads the merge.
 To keep automatic merging on approval, existing Bitbucket projects must explicitly select `approval`.
@@ -83,14 +83,12 @@ A project's `checks` and `test` commands are independently optional.
 Omit `test` or set it to `""` or whitespace when the project has no verification suite: its review still runs without running a fake test, and the Suite row says `no suite configured`.
 
 Set `checks` to a plain shell command string (`checks = "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings"`) or the legacy table `{ command, folder }`; a blank command in either form disables checks.
-A plain `checks` command runs via `sh -c` with the exact configured text from the clone's root, with no appended arguments, no report file and no checks checkout mounted or read.
+A plain `checks` command runs via `sh -c` with the exact configured text from the clone's root, with no appended arguments and no report file.
 Exit 0 passes, any ordinary non-zero exit (including silent exits, 134 and 139) fails checks and returns the exit code and the masked last 60 lines of combined output to the builder or colleague review, and launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and configured `infra_exits` hold behind a red `checks` ask for `/resume`, reporting the observed exit and diagnostics without asserting a cause.
-An initial host plain check runs in the card's own clone and counts only when the clone is at the submitted commit and clean before it and at that commit with tracked files unchanged after it, otherwise returning to the builder to clean up.
-Host integration candidates remove untracked files left by a plain check before any suite starts, populate `origin/<base>` (plus `origin/<dest>` when a PR's destination differs, and the local base branch except on review cards or when the branch shares its name) from the base commit with no Git remote set, and remake their clone when a held plain run resumes or a stale pass rechecks.
 Legacy `checks = { command, folder }` keeps its `--base <fork> --json <report>` arguments, report validation and clean checks-folder rules through migration.
 
-Every checks pass records its commit, base, command kind and text, legacy folder and folder commit, and container image; passes recorded before state version 86 carry no record and run once more.
-A pass is reused only while every applicable field matches the current settings, folder commit and container image (and base when reusing the submitted head's pass).
+Every checks pass records its commit, base, command kind and text, legacy folder and container image; passes recorded before state version 86 carry no record and run once more.
+A pass is reused only while every applicable field matches the current settings and container image (and base when reusing the submitted head's pass).
 A stale pass runs again before verification starts, when verification completes, at the front of the merge queue and before any unstarted local base move runs on retry or recovery (where the card keeps its queue place); published PRs are not rechecked for settings changes.
 A held or slot-waiting checks run whose setting was removed moves on instead of holding.
 `infra_exits` applies to the suite, `install` and plain `checks`.
@@ -98,8 +96,8 @@ A held or slot-waiting checks run whose setting was removed moves on instead of 
 ### git_author
 
 Set `git_author = "Alex Smith <alex@example.org>"` in `[projects.<name>]` to choose that project's Git identity.
-The project's seats use it in their `.gitconfig`, and the merge queue uses it as both author and committer for merges it creates.
-Projects that omit `git_author` and seats without a project use the required `[git] author`.
+The project's seats commit under it, and the merge queue uses it as both author and committer for merges it creates.
+Projects that omit `git_author` use the required `[git] author`.
 
 ### backup
 
@@ -107,65 +105,40 @@ In `mork.toml`, `backup = "origin"` in a `[projects.<name>.forge]` table with `k
 After each local landing the engine pushes the current `refs/heads/<base>` to the same branch on that remote, never forced.
 The local base stays the base of record; no PR, API or token is used.
 Without `backup`, or on a hosted project, nothing changes.
-In a project with a `container` section the push runs with the checkout's hooks off.
+The push runs with the checkout's hooks off.
 
 The push uses SSH's BatchMode and a two-minute time limit under the project's outward-action lock, so its next landing may wait for that attempt.
 Failure leaves the card done and the queue free once the attempt ends, with a held action and a red ask carrying git's words; `action.retry` runs it again.
 Scheduling another backup clears no failure; a successful push drops the same project's earlier held backups and closes their asks.
 A push interrupted by a restart runs again.
 
-### toolchains
+### toolchains and env
 
-In `mork.toml`, `[mork] toolchains` lists folders shown read-only in every wall; `[projects.<name>] toolchains` adds that project's folders after the global ones.
-An entry has `path` and optional `bin`, a folder inside it added to `PATH`.
-These entries also list ordinary folders inside the operator's otherwise hidden home.
-For agy, put the executable in a dedicated directory and list that directory in the global `toolchains` with `bin = "."`.
-A walled job showing its card's clone at `/work/<project>` refuses to start while a folder its wall binds, such as a toolchain or a legacy checks checkout, is at, inside or above that path, in the wall or through the host's links; its error names the folder.
+In `mork.toml`, `[mork] toolchains` lists the folders of the programs that Mork runs on the host itself: the CLIs that renew logins and read usage, `mork login`, and what they start, such as `node`.
+An entry has `path` and optional `bin`, a folder inside it added to those programs' `PATH`, in order and before `/usr/local/bin`, `/usr/bin` and `/bin`.
+For a CLI of its own folder, such as agy, list that folder with `bin = "."`.
+`[mork] env` adds variables to their environment.
+No seat and no project command reads either: a container's programs come from its image.
 
-An entry's optional `hide = ["ACCESS*", ".env"]` lists names shown empty and read-only beneath that folder, including every alias such as `/data`.
-The default is no hidden names.
-Names match whole, case-sensitive; `*` matches any run of characters.
-Each wall's start scans below the listed folder without following links, skipping `node_modules`, `.git` and `target` folders.
-Matching directories are emptied as a whole.
+### host_ports and port_range
 
-### domains and host_ports
-
-In `mork.toml`, `[mork] domains` lists destinations for all walled agent turns.
-A card also uses `[projects.<name>] domains`.
-List exact host names such as `"registry.npmjs.org"` for port 443 or `"registry.example:8443"` for one other port.
-Names are case-insensitive.
-Enclose IPv6 literals in brackets.
-Both lists default to empty.
-Configure the hosts for the model APIs and package registries your seats use before starting their turns.
-`domains` limits walled turns alone: a seat in a Docker container (`container`, below) reaches any site.
-
-`[projects.<name>] host_ports` lists host loopback ports as numbers or inclusive ranges, for example `host_ports = [3306, "6300-6302"]`.
+`[projects.<name>] host_ports` lists host loopback ports as numbers or inclusive ranges, for example `host_ports = [3306, "6300-6302"]`, that the project's containers reach.
 Each port must be at least 1024, including the first port in a range.
 The list defaults to empty.
-A card also gets its preview port.
 The default `[mork] port_range` is `"26000-26999"`, outside Linux's default ephemeral range.
-When assigning a preview port, Mork skips live cards' preview ports, the configured web port, every local tunnel port and ports it cannot bind on `127.0.0.1`.
+When assigning a preview port, Mork skips live cards' preview ports, the configured web port, every local tunnel port, every port that any project lists in `host_ports` and ports it cannot bind on `127.0.0.1`.
 With `web_port = 0` it skips the port assigned by the OS.
-For a full card whose seats run in containers it also skips every port that any project lists in `host_ports`.
 The bound web bridge port and every configured tunnel port are excluded even when listed.
-Each bridged port appears at the same port on the turn's private loopback, alongside its own test servers.
-A seat in a Docker container (`container`, below) gets the `host_ports` of its project too, by another path.
-While the preview of a card in containers runs, nothing reaches its port through `host_ports`, from a wall or a container of any project, even when a list names it, a later edit included.
+While a card's preview runs, nothing reaches its port through `host_ports`, from a container of any project, even when a list names it, a later edit included.
 The protection lasts as long as the preview's own listener, with Mork away too; after that the port is a listed port like any other.
 The card's other seats reach the preview at `127.0.0.1:<port>` in their own containers by a path of its own, so for them that port always means the preview, whatever `host_ports` lists.
 
-The supervisor runs `mork wall-proxy <job folder>` for the lifetime of each walled turn with the lists saved in its job.
-The proxy named by `HTTPS_PROXY` and `HTTP_PROXY` accepts CONNECT for a listed host and port.
-It rejects other destinations before DNS and returns 403 for plain HTTP requests.
-An address on the machine itself also requires a bridged port.
-The proxy carries bytes in both directions once the tunnel is open.
-
 ### container
 
-In `mork.toml`, `[projects.<name>.container]` gives every seat of that project's report cards, full cards, and branch or PR reviews a Docker container of its own: the foreman or builder, its reviewers and researchers and their direct-message seats.
+Every project needs `[projects.<name>.container]` in `mork.toml`: `mork --check-config`, a start and a reload refuse one without it, naming the project and the missing section.
+It gives every seat of that project's report cards, full cards, and branch or PR reviews a Docker container of its own: the foreman or builder, its reviewers and researchers and their direct-message seats.
 It is an early stage, for a disposable project: with live accounts two report cards have run, one on Claude and one on Codex.
 Everything else has been shown only with made-up accounts at a stand-in provider, and full cards and standalone reviews only with stand-ins for both CLIs.
-Nothing changes in a project without the section.
 
 ```toml
 [projects.trial.container]
@@ -181,17 +154,14 @@ A full card is planned, built and fixed in its containers, Mork takes its builde
 Its review's foreman and reviewers have containers of their own.
 A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
 On the host Git alone works for these cards, in Mork's own repository, to prepare bundles, landings and pushes and to take in what a container made, plus the forge calls that open, update, read and merge a full card's PR, and forge reads, thread reads and posting for a PR review.
-A report card's `start` is refused with nothing made in a project that lists `copy` files, and creates no host working clone, host `install` or host preview port.
-A full card's `start` is refused with nothing made in a project that lists `copy` files.
-It is refused too when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
+A full card's `start` is refused with nothing made when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
 And it is refused while the Git config of the checkout at `repo` leaves a landed commit a way to have a command run there, as "Git in the operator's checkout" below says.
-`review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project that lists `copy` files or whose `checks` no container can run, as above; `review.branch` is also refused while a review of that branch that began on the host is live, and automatic PR reviews pass such a project over.
+`review.branch`, `review`, `review.merge` and `rereview` of an ended PR review are refused with nothing made in a project whose `checks` no container can run, as above, and automatic PR reviews pass such a project over.
 A full card runs `preview` and `demo` in its builder's container, as `### preview` says.
-A look-back runs as a report card does and is refused with nothing made for the same `copy` files: scheduled and automatic look-backs pass such a project over.
+A look-back runs as a report card does.
 Fork PRs stay excluded.
-No seat of a container card runs on the host instead, and nothing of a container card does but Git and forge calls, even if the section is removed while the card lives.
-In Mork's own project that holds for the build that a full card's landing owes: `### build` says how one without the section is refused.
-A card already live when the section is added goes on as it was, and an adopted review never mixes host and container seats with its card.
+No seat runs on the host instead, and nothing of a card does but Git and forge calls.
+A finished card of the time when seats ran on the host stays readable, and nothing of it runs again: a PR review that ended then opens in containers when its PR gets a new commit.
 Its seats run Claude, Codex, agy or Vibe, by the engine's choice or a `pick`.
 
 **What it needs.**
@@ -346,8 +316,8 @@ Its commits carry the project's configured author, and Git and its system settin
 Mork takes the result into its own repository by the rules of a builder's bundle above, but that a new commit must descend from every commit it was made of; its tree must be the one named, and a result without a bundle must name one of the commits handed in.
 The container goes when the job ends, and what a stop, a kill or a restart left goes once the job has settled, at Mork's start or at its regular clean-up.
 Until then its files are in `candidates/<job>/` under Mork home.
-If Docker doesn't answer, isn't rootless or lacks the image, or the project's section is gone, a red ask says so and `resume` tries again: nothing falls back to the host.
-The job of such a candidate has no `container` in its record, which only a seat's or a verification container's has, and `wall` is `none`: its command `container-candidate` and its environment's `MORK_CANDIDATE_IMAGE` tell it from work on the host.
+If Docker doesn't answer, isn't rootless or lacks the image, a red ask says so and `resume` tries again: nothing falls back to the host.
+The job of such a candidate has no `container` in its record, which only a seat's or a verification container's has, and `wall` is `none`: its command `container-candidate` and its environment's `MORK_CANDIDATE_IMAGE` tell it.
 
 **A full card's install, checks and suite.**
 Mork runs them in the builder's container and clone, never on the host, as its other work there, but for the candidates that "A hosted full card's own candidates" below names.
@@ -365,7 +335,7 @@ Its review's round, which starts beside the suite once the checks have passed, g
 
 Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
 The checks stand only while the commit, command kind and text, and image all stay the same, and a suite that passed on the same tree counts again only for a container card on the same image.
-The host's checks folder isn't read for a container card, and no dependency snapshot is used.
+The host's checks folder isn't read for a container card.
 Plain checks fail on any ordinary non-zero exit (including silent runs, 134 and 139) and hold behind a red ask on launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits`.
 Legacy table checks that write no valid report also hold behind a red ask with the command's last lines, as do settings that no container can run them under any more.
 A container made before plain checks were added runs an older `mork` binary that refuses a plain checks order, so replace that container before switching its project to a plain command.
@@ -381,7 +351,7 @@ These runs catch mistakes, not malice: a builder can change a tool or fake a res
 A process that a suite leaves in a process group of its own goes on after it.
 
 **A hosted full card's own candidates.**
-On Bitbucket and GitHub a full card is published, waits and merges as one on the host does.
+On Bitbucket and GitHub a full card is published, waits for its merge and merges as the `pull-requests` skill says.
 Mork makes two kinds of commit itself, which its builder's clone never had: the approved head merged with a base that moved, and the PR's pushed head merged with a builder's head that lacks it, as after somebody else's push that the operator acknowledged.
 Each is checked and tested in a verification container `<card>/verify` made for it alone, by the rules of "A standalone review's verification" below: no seat, login or forge token, a clone at that commit with `origin/<base>` beside it, and the same red asks and `resume`.
 The builder's container has no part in it, and its turns go on meanwhile.
@@ -393,10 +363,10 @@ A failed install's or suite's whole log is put in the card's `work/` folder, so 
 Its candidate, the branch or PR with its destination merged in, is made as "A container card's candidates" above says.
 Mork then makes another container for it from the project's image, with a clone at that commit on the branch and `origin/<base>` (or `origin/<dest>` for a PR into another branch) beside it.
 No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
-The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots as on the host.
+The project's `install` and checks run there, then its `install` and the suite, beside the review's round, waiting for test slots.
 For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.
 What they leave beside the tracked files is no fault, and a failed install's or suite's whole log stays in its job's folder on the host.
-When a live full card of ours holds the reviewed PR, the log is also copied for its builder: to the card's `work/` folder, as a hosted full card's own is, or to `.git/mork/suite-logs/` in the clone of a card on the host.
+When a live full card of ours holds the reviewed PR, the log is also copied for its builder to the card's `work/` folder, as a hosted full card's own is.
 The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the candidate is made anew.
 With no checks configured and a suite's pass remembered, none is made.
 
@@ -411,10 +381,10 @@ When a standalone PR review finishes posting and any closing turns end, its seat
 Once the forge reports the PR merged, declined or superseded, or Mork merges it, those stopped containers go.
 
 **Git in the operator's checkout.**
-In a project with this section, and for a container card that outlives it, Mork runs Git in the checkout at `repo` with its hooks and its file-system monitor off: a landing's fetch and merge, the backup push after it, their retries and the look after a crash.
+Mork runs Git in the checkout at `repo` with its hooks and its file-system monitor off: a landing's fetch and merge, the backup push after it, their retries and the look after a crash.
 A hook there can be a file that a landed commit brought, or a manager that runs what tracked files say.
 The operator's own hooks there don't run for these steps either, so a project whose backup needs one, as Git LFS does, doesn't fit.
-The backup remote's own hooks still run, and projects without the section keep theirs.
+The backup remote's own hooks still run.
 These steps are held like any failed landing or backup while the checkout's Git config is read from or includes a file of its work tree, there already or not, or while the repository's own config names a filter command.
 Filter commands of the user's global Git config are allowed.
 Any other command that the Git config takes from the work tree isn't detected.
@@ -457,18 +427,14 @@ The file goes when the turn ends; one left by a Mork that was killed goes once M
 Any process in the container can read the token while the turn runs, copy it and send it out, and removing the file doesn't revoke a copy: it works until it ends or the provider revokes it.
 
 Mork renews a login on the host, before a container's turn starts and while one runs, by starting its CLI there without asking any model.
-It runs as the engine's user, in no wall and no container, so it needs neither Bubblewrap nor Landlock.
+It runs as the engine's user, in no container.
 It starts in `login-home/`, with an environment of its own and no settings of a project's.
 Claude's and Vibe's are due with less than 5 minutes left.
 Codex's is due with less than 30 minutes left, which Mork also sees after each of its minutely usage reads, and a turn waits for it only with less than 5 left or after the login was refused.
-Mork renews Codex's only while no turn runs Codex on the host itself, outside containers: such a turn's own Codex renews the login at its next request once it was refused or has less than 5 minutes left, and two renewals at once would spend the same refresh token.
 agy's is due before a turn alone, as the next part says.
-A container's seat that needs the login meanwhile goes on once that turn has renewed it, or once it has ended and Mork has.
-After 10 minutes it is held behind a red ask that names the seat on the host; `resume` starts the wait again, as a restart of Mork does.
-A turn that would start Codex on the host waits in turn until a renewal by Mork has ended.
 Mork has Codex renew a private copy of the login, and publishes it only while the shared login is still the one the renewal started from, so a sign-in made meanwhile stays.
 Mork stopped by force in the moment between the two loses that login, and `mork login codex` brings it back.
-Claude renews in its pool's own folder, where its lock also covers host turns.
+Claude renews in its pool's own folder, under Claude's own lock there.
 Vibe renews a private copy of its login too, under the lock of `mork login vibe`, so an open sign-in or a usage read has the renewal wait.
 While `mork login claude <pool>` runs, however long it is left open, Mork leaves that pool's login alone and counts no failed try, and a seat that needs the login waits for the sign-in to end.
 Mork doesn't start Claude while the pool's folder holds a symbolic link; `logs/app.log` names the link.
@@ -481,7 +447,7 @@ Without Codex on the host that read fails at once, and the turn goes on with the
 After four failed tries a seat that waits for the login is held behind a red ask; `resume` tries again.
 When Claude's provider refuses the renewal, Mork says so in `main`, and the pool stays closed until `mork login claude <pool>`: a seat whose pair the engine chose moves to another open pool, or waits if it has none.
 A reload or a stop of Mork waits for a renewal under way.
-When Claude's access is refused during a turn and the login is due, Mork waits for one renewal and then runs the turn again; otherwise the pool closes until its login changes, for host seats too.
+When Claude's access is refused during a turn and the login is due, Mork waits for one renewal and then runs the turn again; otherwise the pool closes until its login changes.
 When Codex's access is refused during a turn, the turn ends in a red ask that says so, and the seat's next turn starts with a renewal.
 When Vibe's is refused, its pool closes until Mork has read its account and billing again, unless only the age of the turn's access was the reason: the seat's next turn then starts on the login that Mork renewed.
 
@@ -515,7 +481,7 @@ Another account, or one that Mork can't tell, holds the seat behind a red ask wi
 Signing in to the first account and `resume` go on; `resume --agent` for the seat goes on with whatever account is signed in then, and a message only has Mork check again.
 `fresh`, or a `pick` of another CLI, begins a new session in place of the unfinished turn.
 
-Messages sent during an agy turn wait for its next turn, as on the host.
+Messages sent during an agy turn wait for its next turn.
 
 Claude in the container signs in with that file alone.
 Mork takes the image's own `ANTHROPIC_*` and `CLAUDE_*` variables from its environment, and its settings for the turn outrank keys, providers and logins named in the home.
@@ -610,7 +576,7 @@ Unset, only the engine's own user reaches it.
 A member of the group is the operator: any process of that account can do what the operator can, and may send as `orchestrator:<project>`.
 Anyone else but the engine's user is refused before Mork says hello.
 The engine keeps `mork.sock`, a copy of each recent build at `builds/<commit>/mork` and the link `mork` to the running one there.
-Its home stays private, with `mork.sock` a link to the access folder's, and every wall shows the access folder empty.
+Its home stays private, with `mork.sock` a link to the access folder's, and no container mounts the access folder.
 One access folder serves one engine.
 
 The folder belongs to the engine's user, and its group is the one let in.
@@ -627,7 +593,7 @@ Start the engine from its own build, never from the copy in the access folder.
    install -d -o mork -g mork-operators -m 2750 /srv/mork
    ```
    Log `alex` out and in again: a process keeps the groups it started with.
-2. Make Mork's home `0700` as `mork`, and `alex`'s home unreadable to `mork`: a wall hides only the home of the user the engine runs as.
+2. Make Mork's home `0700` as `mork`, and `alex`'s home unreadable to `mork`, which the engine and its programs on the host never need.
    The checkouts named in `mork.toml` must belong to `mork`, since git refuses another user's.
 3. Set `MORK_ACCESS=/srv/mork` in the engine's environment, stop the engine fully and start it.
    A reload keeps the environment the engine started with.
@@ -644,7 +610,7 @@ An orchestrator there uses `orchestrator_waits = true` and runs `wakes` again af
 The engine's desktop notifications don't reach that account.
 `say --images` and an orchestrator's `door file.get` carry the file's bytes over the socket, as their entries say.
 
-**Going back to a build without `MORK_ACCESS`** requires a full stop and start: `reload` refuses it while `MORK_ACCESS` is active, because an older build would keep the access socket open without hiding it from walls.
+**Going back to a build without `MORK_ACCESS`** requires a full stop and start: `reload` refuses it while `MORK_ACCESS` is active, because an older build would keep the access socket open without knowing whom it lets in.
 A full start of that build binds a private socket and shuts the group out until a newer build runs again.
 To stop using it, unset the variable and restart the engine fully.
 
@@ -657,8 +623,8 @@ To stop using it, unset the variable and restart the engine fully.
 4. As a member with `MORK_HOME=/srv/mork`, run an older build's `mork ctl status`: it hands over to the running build.
 5. As a member, try to remove or replace `/srv/mork/mork.sock`, `/srv/mork/mork` and the running copy: each is refused.
    Reading Mork's home, its `logins/`, `web.key` and the engine user's Docker socket is refused too.
-6. In a walled seat's turn, `/srv/mork` is empty.
-7. As a member, `mork ctl say <place> 'Look at this' --images <path>` with an image over 1 MiB that only that account can read, to a paused card's seat, then delete the image and resume the card: the seat sees it.
+6. In a seat's container, `/srv/mork` doesn't exist.
+7. As a member, `mork ctl say <place> 'Look at this' --images <path>` with an image over 1 MiB that only that account can read, to a card's seat, then delete the image: the window still shows it.
    With an unreadable path, or a file over 20 MiB, nothing is posted.
 8. As a member, `file.get` a file over 1 MiB with `mork ctl --as orchestrator:<project> door`: the `file` it answers has the source's checksum and mode `0600`.
    `mork ctl door.file <action> 0` for that call is refused, and so is the same command as another project's orchestrator.
@@ -668,7 +634,7 @@ To stop using it, unset the variable and restart the engine fully.
 In `mork.toml`, `[mork] context_cap` sets the shared auto-compaction context cap in tokens for Claude, Codex, agy and Vibe seats, defaulting to `200000`.
 Valid values are `0` (omits the compaction overrides) or `100000` through `1000000` inclusive.
 When active, the cap is passed to Claude via `--autocompact`, to agy via `AGY_CLI_AUTO_COMPACT_OVERRIDE`, and to Vibe as `auto_compact_threshold` in the seat's `.vibe/config.toml`, or a container's `.mork/vibe/config.toml` (for models without a catalog threshold of their own).
-For both Codex launch paths, it sets `model_auto_compact_token_limit` on the full active context (`model_auto_compact_token_limit_scope` set to `total`).
+For Codex, it sets `model_auto_compact_token_limit` on the full active context (`model_auto_compact_token_limit_scope` set to `total`).
 The raw `model_context_window` is the cap multiplied by `10/9` and rounded up because Codex limits the compaction threshold to 90% of the raw window.
 Codex still enforces each model's maximum window.
 Seat indicators, `/usage` contexts, prompt `Context size` lines and fresh-session rollover use the smaller of the reported window and the cap, or whichever is available when only one is known.
@@ -683,8 +649,8 @@ Zero disables the percentage trigger.
 Reported compaction independently triggers a fresh session at the next boundary, even after intervening turns, as does a prompt cache already cold there (Claude 60 minutes, Codex 30, agy 20 after the session's last turn; Vibe treats its prompt cache as cold until measured, and a session with no recorded last turn counts as cold).
 On a card of several deliverables, the builder's session also starts fresh at its first fix or join; a warm session past one keeps its later ones.
 A `built` that finishes a deliverable another follows starts one whatever the percentage, as `start` says, and so do the outline's approve and `brief`.
-Claude, agy, Vibe and Codex's app-server support the percentage check when both usage and window are known; `codex exec` reports no usage.
-Claude, agy, Vibe and walled Codex report compaction.
+Claude, agy, Vibe and Codex's app-server support the percentage check when both usage and window are known.
+Claude, agy, Vibe and Codex report compaction.
 
 ### codex_resets_url
 
@@ -708,59 +674,9 @@ For tagged builds, a newer `latest` version and its `url` from the JSON response
 Source builds send the request and show no update notice.
 A failed check is recorded in the app log.
 
-### caches and cache_files
-
-In `[mork]`, `caches` lists directories and `cache_files` lists individual files to share read-write across seat walls.
-Both lists default to empty.
-Each path is relative to HOME and consists of one or more normal path components.
-Use a single type for each path.
-A listed directory already includes its descendants.
-Mork keeps the shared copies under its own `caches/` folder.
-A missing entry starts empty.
-For Cargo and npm, use `caches = [".cargo/registry", ".npm/_cacache"]` and `cache_files = [".cargo/.package-cache", ".cargo/.package-cache-mutate"]` so Cargo processes use the same locks.
-
-### npm_ci
-
-`[projects.<name>.npm_ci]` reuses one `node_modules` tree across a project's checkouts in place of running `npm ci` in each.
-A project without the table installs as before.
-`command` is the `npm ci` line with its flags and must begin with `npm ci`.
-`inputs` lists further committed files the installation reads, such as a Puppeteer settings file or a script that `prepare` runs.
-`after` is the command each checkout runs once its copy is in place, where `install` would have run.
-`keep` is how many trees the project keeps, three by default; the least recently used go first.
-The table needs the project's `install`, which still runs whenever no snapshot can be used.
-
-```toml
-[projects.shop]
-install = "npm ci --no-audit --no-fund && bower install && npm run assets"
-
-[projects.shop.npm_ci]
-command = "npm ci --no-audit --no-fund"
-inputs = [".puppeteerrc.cjs", "scripts/prepare.cjs"]
-after = "node scripts/prepare.cjs && bower install && npm run assets"
-```
-
-A tree is keyed by the project, `command`, the committed `package.json`, `package-lock.json`, root `.npmrc` and each `inputs` file or its absence, the `node` and `npm` on the job's PATH, a digest of `[mork] env`, and the platform.
-`node` counts by its resolved path, size and time, and `npm` by its own package's version and its `package.json`'s size and time, so an upgrade in place makes a new key.
-On a miss the engine runs `command` in a job of its own, owned by `<project>/snapshot`, in a private folder that holds only those committed files, with a fresh HOME and with no card's clone, no shared cache and no telemetry credential.
-Its network is the project's `install` job's: the ports in `[mork] ports` and the project's `ports`, never a seat's domain proxy, so a download `install` reaches, a browser's included, is reached the same way.
-A candidate's commits pass the secret scan before a fill for its checks starts.
-Root lifecycle scripts run there without `.git` and without the rest of the sources: declare what they read in `inputs` and repeat per-checkout steps, Git hooks among them, in `after`.
-When it exits 0 the engine publishes its `node_modules` by one rename; the installs waiting for it then each copy the tree.
-A card's clone, a review round's clone and each walled train run copy the tree into their own `node_modules`, replacing what was there, and run `after`.
-No checkout writes a tree another restores.
-
-The project's `install` runs instead when the commit has `workspaces`, a dependency linked to a local folder, a `file:` dependency that is no `inputs` entry, a committed `npm-shrinkwrap.json`, or no `package.json` or `package-lock.json`.
-It also runs when the checkout's own keyed files differ from the committed ones, an untracked `npm-shrinkwrap.json` included, when `npm`'s package can't be found behind the `npm` on the PATH, when the copy fails or its entry goes meanwhile, on a host without a wall and in a train's run outside the wall.
-A failed fill publishes nothing: the installs waiting for it run `install`, and the key is filled again by the first install that needs it ten minutes later.
-A machine-wide npm configuration is not in the key: remove `<Mork home>/snapshots/<project>` after changing one, and the next install fills it again.
-
-A job that had an entry prints `snapshot <key>: restored` or `snapshot <key>: fell back to the install: <why>` first in its output, in the job's folder under `<Mork home>/jobs/`; `mork ctl status --jobs --all --card <card>` gives the job's id.
-The fill job's output ends with `snapshot <key>: published` or `snapshot <key>: not published: <why>`.
-The app log says why a checkout had no key.
-
 ### skills
 
-In `mork.toml`, `[mork] skills` names an optional absolute folder path (with no `.` or `..` component) whose regular files are merged with the built-in skills at startup into the same content-named folder mounted in every wall.
+In `mork.toml`, `[mork] skills` names an optional absolute folder path (with no `.` or `..` component) whose regular files are merged with the built-in skills at startup into the same content-named folder mounted in every container.
 Symlinks and non-regular files inside it are skipped, and a missing folder uses the built-in skills alone.
 At the top level, `.claude-plugin`, `hooks`, `commands`, `agents` and `.mcp.json` are reserved plugin paths.
 Any other error opening the folder, a regular file or directory at a reserved path, or a file colliding with a built-in skill fails startup.
@@ -768,7 +684,7 @@ Any other error opening the folder, a regular file or directory at a reserved pa
 ### tickets and review_tag
 
 In `mork.toml`, `[projects.<name>.tickets]` with `kind = "azure-devops"` requires `api` (an HTTPS work-items API URL without a trailing slash), `page` (an HTTP or HTTPS ticket page URL prefix) and `token` (the absolute path to the token file).
-Every wall masks all projects' ticket token files.
+No container mounts a ticket token file.
 Log redaction and outward text checks use those same configured files.
 Projects with `tickets` parse ticket numbers from card notes and PRs, format PR titles, branches, descriptions and room details from them, and require a `PR wording` note before publishing a PR with tickets.
 `[projects.<name>.forge] review_tag` names a non-empty title substring that triggers automatic PR review into any destination branch on a hosted project with an eligible source branch.
@@ -839,7 +755,7 @@ A match in the signature or opening line shows the opening summary.
 With `--json`, the same results form an array of objects with `signature` and `snippet` strings.
 With no matches, plain text prints nothing and JSON prints `[]`.
 An exact `--help` argument anywhere after `search` prints this entry.
-Search runs locally, including inside a wall.
+Search runs locally, including inside a container.
 
 Example: `mork ctl search merge queue --json`
 
@@ -1099,11 +1015,10 @@ A conflict, a withheld field, a stale file or an invalid configuration refuses t
 After a conflict, read the current value before retrying.
 A save preserves the resolved file’s permissions.
 A setting restored to its default is removed when omission has that effect.
-Clearing global Ports writes an explicit empty list.
 Project sections expose a single multiline-capable `checks` text field when checks are plain or unset, and keep `checks.command` and `checks.folder` for legacy tables so saving never converts a legacy table into a plain command.
-Project passes, checks, slots, colleague review, wall reach and system limits apply on their next use.
+Project passes, checks, slots, colleague review, host ports and system limits apply on their next use.
 Changing a project's checks command, mode or legacy folder invalidates earlier passes, so checks run again before verification, when verification completes and at the front of the merge queue (published PRs are not rechecked).
-Existing walls keep their reach.
+A port added to `host_ports` appears only in containers made after that.
 A port taken out of a project's `host_ports` is refused at once to new connections from its running containers.
 Job resources apply at the next reload.
 A tunnel section is named `tunnel.<name>` and has a null project.
@@ -1291,11 +1206,11 @@ Example: `mork ctl projects`
 The default read is `pulse`.
 Its foreman runs at the read's fixed difficulty from the shipped score table, reading its `builder.reasoning` rows, and the engine chooses its model and effort at the command (see `pick`); the command names no model, effort or CLI.
 Only the operator may start a pass by command.
-The command refuses an unknown read or project, a project with a `container` section that lists `copy` files, a project with a live look-back, or a read for which the engine finds no open candidate, saying why and naming the pools without a price.
+The command refuses an unknown read or project, a project with a live look-back, or a read for which the engine finds no open candidate, saying why and naming the pools without a price.
 
 Answers `{"lookback": {"card"}}`.
 The engine starts the report on a new card, `lookback-<project>-<n>`, with a fixed commit and a file of inputs named in its description.
-In a project with a `container` section its seats run in containers, each with a clone of its own at that commit, as "A report card's clones" under `### container` says.
+Its seats run in containers, each with a clone of its own at that commit, as "A report card's clones" under `### container` says.
 The engine writes its inputs once, before the first turn of any of its seats, into the card's `work/` folder, and every seat reads them under `/run/mork/inputs/`.
 Pulse covers commits since its last run, ended cards since that run started, and the instructions and open cards touched by the landed changes.
 With no saved commit, Pulse looks for the last recorded base tip before the seven-day cutoff; the skill gives the fallback if that tip is unavailable.
@@ -1304,7 +1219,7 @@ Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, r
 Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
 Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
-Its input file names a corrections file outside the clone — in the card's work folder on the host, or `/run/mork/inputs/corrections.json` in a container — listing the operator's corrections on each card landed since the previous Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
+Its input file names a corrections file outside the clone at `/run/mork/inputs/corrections.json`, listing the operator's corrections on each card landed since the previous Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
 
 Scheduled passes start when any threshold is met.
 Landings count landed cards, edits count committed project memory writes and deletes, and notes count outstanding project lessons filed since the baseline.
@@ -1322,7 +1237,7 @@ Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
 
-To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, that the foreman's wall keeps (for a project with a `container` section, any pool: its containers take every CLI), computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
+To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
 In both the normal and Burn stances, spare is capped by the five-hour headroom after live reservations (or, on `vibe`, by the monthly headroom after live reservations: `100` minus current monthly use and reserved monthly points, rounded down within 0 through 100).
 Subtract the current five-hour use and reserved points from 88, express what remains as a percentage of 88, and round down within 0 through 100.
@@ -1347,7 +1262,6 @@ An earlier `done` or `close` ends the card without recording a run.
 Each Project Look back row shows the pass name and mode, with the mode linking to the project's settings.
 Idle rows show the last run's age (or `none yet`) and, when known, the number of commits since its fixed commit.
 Idle auto rows also show progress against the target and a waiting reason, using completed Pulses for Deep sweep.
-In a container project that lists `copy` files the reason is always that copy files can't go to containers.
 Without a target, an idle auto row shows only its score and waiting reason below the last-run line.
 During a run its row shows `running` and links to the card, and the other passes' buttons are hidden for that project.
 Otherwise each Look back button starts its pass at once, and a refusal shows above the list.
@@ -1356,7 +1270,7 @@ Example: `mork ctl lookback mork` or `mork ctl lookback mork --read deep-sweep`
 
 ### build
 
-Builds Mork's own binary from a commit of its repository: in a wall or, when Mork's project has a `container` section, in a new Docker container.
+Builds Mork's own binary from a commit of its repository, in a new Docker container.
 
 `commit` is anything git resolves (a hash, a branch, a tag).
 The build runs as a job: `cargo build --release --locked`, then the binary and its manifest go to `builds/<commit>/`.
@@ -1364,8 +1278,8 @@ For a commit with `web/package.json`, the same job then runs `npm ci --prefer-of
 A build already installed is kept as it is.
 It never reloads.
 
-With the section every build runs that way, a landing's, a new tip's, `build` and `mork build` with no engine alike, and none falls back to the host.
-The container is made for that build alone from the section's image, on the Docker that `### container` asks for and under the same `agents.slice`, with a network of its own and general outbound access.
+Every build runs in a Docker container, a landing's, a new tip's, `build` and `mork build` with no engine alike, and none falls back to the host.
+The container is made for that build alone from its project's image, on the Docker that `### container` asks for and under the same `agents.slice`, with a network of its own and general outbound access.
 It gets the commit's files, the commit's ID and whether it has web pages, and no mount, port, login, socket or variable of the host's.
 Each build is cold: it downloads its crates and packages, and compiles everything.
 The image needs Rust's toolchain, a C compiler, `tar`, and Node with npm for the web pages, all for its own user; `git` and the CLIs are for seats.
@@ -1375,16 +1289,12 @@ The new binary runs in the container alone before it is installed.
 The host reads which glibc versions it needs without running it, and refuses a build when a library beside the host's loader lacks one that isn't weak: use an image whose glibc is no newer than the host's.
 It doesn't check other libraries or what the binary asks of the processor.
 
-The build that a container card's landing owes runs only in a container, through a restart too.
-If the section is gone by then, the commit still lands, that build is refused, and main says so; the pin and `~/.local/bin/mork` stay, and no later look at the base builds that commit on the host.
-Put the section back and retry.
-A `build` by hand follows the settings of its moment, so a retry without the section builds on the host.
 
 A build of a commit on the base branch past the pin is pinned, checked as `pin` checks it, so an older build never moves the pin back.
 A failed build is said to the operator in main.
 When an engine is running, `mork build` exits 0 only if its own build job settles as `applied`, and exits 1 if that job fails or its outcome cannot be confirmed.
 Answers `{"build": {"job", "commit"}}`, the commit resolved.
-Refused when `[mork] project` is unset or not a configured project, the commit isn't one of its repository, or the source can't be extracted; with a `container` section also when the checkout's Git config could have a command run on the host, as "Git in the operator's checkout" there says.
+Refused when `[mork] project` is unset or not a configured project, the commit isn't one of its repository, the source can't be extracted, or the checkout's Git config could have a command run on the host, as "Git in the operator's checkout" under `### container` says.
 
 For the orchestrators: Mork updates itself the same way: its base branch's tip, read in the operator's checkout every 20 s and at each start, is built when it is past the pin (with nothing pinned, past the running build), and the build pinned; a build made before its commit reached the base is pinned at the read that finds it there.
 The top line says the update is ready, and its `reload` button, a `reload`, or a restart runs it.
@@ -1393,9 +1303,8 @@ A commit once pinned is never pinned by itself again, so a pin moved back by han
 
 Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
 It also removes unused pre-rename `factory` builds without counting them toward those two newest complete builds.
-It also keeps the two newest daily backups and prunes settled job folders older than three days, except one holding a file still needed: an image for a live seat's unread message, a turn that can run again or an open ask, or the commits of an unfinished take.
-The daily sweep removes unused homes and seat I/O for ended, non-retiring seats, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
-It keeps the home and seat I/O of each kept review foreman or reviewer whose started session still has a warm prompt cache, even when the completed review card is unloaded after restart.
+It also keeps the two newest daily backups and prunes settled job folders older than three days, except one holding a file still needed: an image that an open ask shows, or the commits of an unfinished take.
+The daily sweep removes the home and `io/` folders that older builds gave seats on the host, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
 It keeps review proof folders for later rounds and clones still needed by normal cleanup.
 
 Example: `mork ctl build 3f2a9c1`
@@ -1491,8 +1400,9 @@ Children raise them to their parent.
 An agent's plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
 The message is a request: the agent is owed a turn, an error or stopped agent is retried, and a paused card's agents wait for its `resume`.
 An agent held by a red `cut` ask isn't retried: the message waits, the ask stays open, and the agent reads it after its or its card's `resume`, once its cut turn has run again.
-Your images must be in your seat's `io/` folder (`MORK_IO`), as a reply's `images` must be: each is copied as you send the message, which carries that copy whatever the folder holds later, and one that can't be copied refuses it.
-An agent's `say` is refused above 20 MiB per image or 50 MiB total, counting each source path once.
+Only the operator and an orchestrator outside a container send images: an agent's `say` with one is refused.
+The agent isn't shown them: it is told how many the message carried, and the window shows them.
+An image is at most 20 MiB and a message's 50 MiB together, counting each source path once.
 From an account other than the one Mork runs as (`MORK_ACCESS`), `mork ctl` reads the images itself and sends their bytes ahead of the message, within the same limits.
 The engine keeps copies in its home for the delivery.
 An image that can't be read exits 2, one that can't be sent exits 1, and no message is posted either way.
@@ -1523,12 +1433,12 @@ The operator can still reply in the composer, which remembers the displayed answ
 If the ask changes, a refused draft keeps its text.
 Review the new question before editing the draft to answer it.
 Without `delivery`, a message from the operator, an orchestrator or the agent's parent reaches the running turn between tool calls, including a parent's reply message to its child.
-Claude stages the message for its next model call and walled Codex steers the turn with it.
+Claude stages the message for its next model call and Codex steers the turn with it.
 The engine's report of a child's ended turn (finished its task, passed or failed its topic, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
 A reviewer that has a container of its own is the exception: its passed or failed topic waits for its foreman's next turn, which starts with its findings' folders.
 Messages a child writes to its parent in a reply or with `say` stay queued for the parent's next turn.
 The turn's stream says whether the model read it: read by a turn whose reply applied, it is settled; otherwise (the turn ended first, or failed, was cut, or its reply was refused) the agent is woken, its next turn's news giving the message again, marked as perhaps already in its session; one held by a `cut` ask is woken only after its `resume`.
-Messages to an agent with no turn running, a paused or retiring agent, an unwalled Codex turn or an agy turn wait for the agent's next turn, as `queued` does.
+Messages to an agent with no turn running, a paused or retiring agent or an agy turn wait for the agent's next turn, as `queued` does.
 Other messages outside the live delivery cases wait too.
 Only the operator, an orchestrator, or the agent's parent seat sends one now: another seat's is buzzed.
 A child can address its parent from its own DM.
@@ -1567,7 +1477,7 @@ Example: `mork ctl dm ex-550 builder`
 
 ### spawn
 
-Spawns a researcher or reviewer for a card's builder or foreman: a child, named, walled, in a DM of its own.
+Spawns a researcher or reviewer for a card's builder or foreman: a child, named, in a container and a DM of its own.
 
 Every spawn requires `--difficulty`, how hard its parent rates the child's task, and names no model, effort or CLI: the engine chooses them at the command from that rating (see `pick`).
 A researcher or reviewer is rated per topic, giving a rating for every topic its task has: `--difficulty code=4.3,web=2.5`.
@@ -1575,8 +1485,7 @@ Researcher topics are `code` and `web`; reviewer topics `correctness`, `design`,
 A rating is a number from 1.0 to 5.9 with at most one decimal: its whole number one of five steps, its decimal how far the task leans toward the next.
 Whoever spawns a child rates it; the instance's guideline, a skill in the operator's configured skills folder, says how.
 A malformed difficulty is refused, naming the seat's valid form: a bare number on a topic seat, topics on a bare seat, a topic outside the seat's, a topic rated twice, or a number out of range.
-The engine leaves out every pair the seat's wall doesn't keep: `agy` and `vibe` require a walled seat (`wall != "none"`), unwalled `researcher` and outside `reviewer` seats run `claude` or `codex`, and unwalled inside `reviewer` seats run `claude` alone (because its deny list exists only in Claude Code).
-A seat in a container runs `claude`, `codex`, `agy` or `vibe` whatever its `wall` is.
+Every seat runs `claude`, `codex`, `agy` or `vibe`.
 A spawn with no open candidate is refused, saying why and naming the pools without a price.
 A researcher on an auto look-back is an exception when its triggering pool has a priced, scored and otherwise eligible pair closed only by the five-hour window.
 The engine creates the child and keeps its first task owed until a pair on that pool opens.
@@ -1644,7 +1553,7 @@ Starts a run of a board card: `full` (the default) or `report`.
 Use `--fixes <card>` for a regression in a landed full card of this project.
 The link identifies its landed run and feeds Quality's run outcomes with one failure on the builder and passing reviewers the landing evidence identifies.
 
-Its earlier run's agents go; the card is fetched, cloned, installed (a container report skips host clone, branch and automatic install, giving each seat a detached clone at the starting commit), and its board status set to started.
+Its earlier run's agents go; the card is fetched, cloned in its builder's container and installed there (a report's seats each get a detached clone at the starting commit and no install), and its board status set to started.
 Otherwise its first run's clone is on a new branch, the base's tip beside it as `origin/<base>` and the local `<base>`, which every import of the base moves too (a review round's clone has only `origin/<branch>`, and no local base beside a branch named like the base); a later run goes on with the card's branch at its head, its published head and PR kept, or from the base once an earlier run landed.
 A full card's start seats its builder in the card room (`<card>/builder`).
 Its first session checks the agreed specification on the card against the code, resolves any challenges with the project's orchestrator and records settled decisions.
@@ -1659,7 +1568,7 @@ The engine chooses the builder's pair again at that rating, unless the seat keep
 The last deliverable's `built`, as each later fix's or join's, merges `origin/<base>` in that turn and submits the finished head, rating its linked review card foreman's difficulty in `review`, one bare number such as `3.5` (missing is refused for one correction); the engine chooses that foreman's pair, and with no open candidate it waits, asking nobody.
 A report starts at its foreman's report request.
 With `--visual`, a full card starts in visual mode, as `visual` sets it; a later full run keeps the mode its last run had, and a report run has none.
-In a project with a `container` section (above), the card's seats each get a Docker container and private clone (a report card's detached at the starting commit, skipping host clone and automatic install, and refused when `copy` files are listed; a full card is refused where that section says so).
+The card's seats each get a Docker container and private clone (a report card's detached at the starting commit, with no automatic install; `### container` says when a full card is refused).
 Answers `{"start": {"card"}}`.
 Refused when no configured board holds it, `--visual` names a mode other than full, it is live, it is done on its board, its closed run's last head is still being kept (its final bundle, that head's import or its clone's removal is under way: start it again once the clone is removed), the mode is `light` or `review`, or, for full mode, the operator's review of its branch (`review.branch`) is under way: `done` it first.
 With `--visual`, the operator's or an orchestrator's alone: any other seat's is buzzed.
@@ -1780,7 +1689,7 @@ Example: `mork ctl stop --card ex-120`; a builder stops its child with `mork ctl
 
 Resumes a stopped card, or one agent: exactly one of `card` and `agent`.
 
-A stopped or cut turn runs again with a note saying it was cut off before it finished (check whether its outward steps already happened), except a turn that served only a superseded review round, which is not run again; a failed one's agent is owed a fresh turn instead, as a message would give it: its prompt made from the card as it stands, with the failed turn's news and all since, each read once; a session's first turn run again in that session, as one after a usage limit, and each retry of that one, is asked only to go on with the prompt that began the session when that saved session holds it word for word since any compaction, with a foreman's or builder's standing sections, each unless that prompt sent it as it now stands and no later prompt may have sent it otherwise (all of them through `codex exec`), the reply's reminder and its images' paths, and is sent that whole prompt again otherwise, the reply contract's replacement added when it changed since, its images taken from the latest try holding them; a later turn run again is always sent whole; once any try of a request was cut, each later one keeps that note; cancelled actions run; the card's `error`, `cut`, `checks`, `stuck` and `blocked` asks close, each live seat whose open `blocked` ask closes is woken for a turn when none is already running or owed, and its failed job runs again: a held run of its verification or its merge queue is retried only this way.
+A stopped or cut turn runs again with a note saying it was cut off before it finished (check whether its outward steps already happened), except a turn that served only a superseded review round, which is not run again; a failed one's agent is owed a fresh turn instead, as a message would give it: its prompt made from the card as it stands, with the failed turn's news and all since, each read once; a session's first turn run again in that session, as one after a usage limit, and each retry of that one, is asked only to go on with the prompt that began the session when that saved session holds it word for word since any compaction, with a foreman's or builder's standing sections, each unless that prompt sent it as it now stands and no later prompt may have sent it otherwise, the reply's reminder and its images' paths, and is sent that whole prompt again otherwise, the reply contract's replacement added when it changed since, its images taken from the latest try holding them; a later turn run again is always sent whole; once any try of a request was cut, each later one keeps that note; cancelled actions run; the card's `error`, `cut`, `checks`, `stuck` and `blocked` asks close, each live seat whose open `blocked` ask closes is woken for a turn when none is already running or owed, and its failed job runs again: a held run of its verification or its merge queue is retried only this way.
 An agent with news it hasn't read is woken for it, once any turn run again has ended.
 A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
@@ -1820,15 +1729,14 @@ Picks an agent's model and effort for its next turn, overriding the engine's cho
 The operator may send it on any seat (`mork ctl pick` or his window's picker), and a project's orchestrator may send it on its own project's seats (`mork ctl --as orchestrator:<project> pick`) without `--account`.
 Every agent, legacy PA and engine sender is refused, and every orchestrator (Mork's own included) is refused cross-project, `main`, unowned and unknown targets.
 `agent` is named as `fresh` names it.
-The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool: in a container those of every CLI, and on the host those that the seat's wall allows.
+The picker offers the catalog's models that a pick for the seat accepts, including each Claude model allowed by at least one configured pool.
 The catalog lists Claude Sonnet 5.6, Opus 5.6, Sonnet 5.5, Opus 5.5, Haiku 5.5 and Fable 5.2, Codex GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.3 Astra, GPT-6.2 Astra and GPT-6 Luna, agy Gemini 4 Neon, Carbon, Hydrogen and Gemini Helium plus Claude Opus 5.5 and Sonnet 5.5 (only Claude Code offers Opus 5.6 and Sonnet 5.6; agy keeps 5.5), and Vibe Mistral 5 Flash (`mistral-5-flash`, Max effort only).
 Its efforts are `low`, `medium`, `high`, `xhigh` and `max`.
 On agy, Gemini 4 Neon, Hydrogen and Gemini Helium offer `low`, `medium`, `high` and `xhigh`.
 Gemini 4 Carbon, Claude Opus 5.5 and Claude Sonnet 5.5 offer `low`, `medium` and `high` on agy.
 On Vibe, Mistral 5 Flash offers `max` alone.
 A pair on a closed pool is accepted, and its turn waits for that pool.
-The wall constraint still applies: `agy` and `vibe` require a walled seat, unwalled `foreman` and inside review seats run `claude` alone, and unwalled `builder`, `researcher` and outside review seats run `claude` or `codex`.
-A seat in a container runs `claude`, `codex`, `agy` or `vibe` whatever its `wall` is.
+Every seat runs `claude`, `codex`, `agy` or `vibe`.
 Either model or effort may be named, or both (once the seat has a pair); what is omitted keeps its current or pending value.
 `account` is operator-only (orchestrators are refused it); it names a Claude pool, by its name in `[pools]` or its label, and may be named alone to move the seat's Claude pair to that pool, and is refused with another CLI's model.
 Without it, a Claude pick keeps the seat's configured Claude pool if it allows the selected model.
@@ -1843,7 +1751,7 @@ Every other pair is the engine's: whoever starts or spawns a seat rates its diff
 A full card's builder is rated per topic over `ui`, `backend`, `data`, `text` and `reasoning`, as `start` says: `start` rates its first session, and `deliverables` rates every deliverable per builder topic; a report or look-back foreman reads the table's `builder.reasoning` rows.
 Each fix or join request on its last deliverable rates it again: at its last failed round's `fix_difficulty` until its next submission or a triage that declines every finding, else at the highest rating per topic its deliverables had.
 A seat rated per topic is decided by its highest topic, each topic first held to its cap when the score table has one, ties going to the earlier topic in the seat's list.
-The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose CLI the seat's wall keeps, whose pool is open (as `usage` says) and whose pool has a `monthly` price in `[pools.<name>]`.
+The candidates are the shipped score table's rows for that seat and topic whose model the model catalog offers on its CLI, whose CLI takes the effort, whose pool is open (as `usage` says) and whose pool has a `monthly` price in `[pools.<name>]`.
 A Claude row is a candidate on each configured Claude pool where that model is allowed and has no current credit closure.
 Of two tied pools the earlier in `mork.toml` runs.
 An exclusion or credit rejection on an engine-chosen pair makes the engine choose again at the same rating.
@@ -1872,10 +1780,10 @@ For a pinned auto-lookback seat, that pair must be on the triggering pool.
 A manual pick, or a pair launched before the engine chose, is never moved: its turn waits on its pool's reset.
 A reused seat keeping a manual pick takes a new rating without being refused.
 
-A pick sets that agent's selection while its wall, tools, credentials and authority remain its seat's.
+A pick sets that agent's selection while its tools and authority remain its seat's.
 A running turn finishes with its launched selection.
 A pick waits as pending across restarts and applies on its next turn.
-`[seats.<name>]` configures only `tools`, `web`, `credentials`, `env`, `advisor` (used on Claude sessions alone) and `wall`.
+`[seats.<name>]` configures only `tools`, `web` and `advisor` (used on Claude sessions alone).
 It carries no CLI, model, effort or routing defaults; a retired `[seats.planner]` table is ignored once it decodes, so one holding a key no seat takes, such as `model`, is a config error like any seat's.
 
 `model` is a full id, or the first word of a listed label (`sol`, in any case) when no id matches it; a refusal names each applicable full id once when several models share that word (bare `opus` and `sonnet` are refused when both 5.6 and 5.5 are offered, while `--cli agy` still picks agy's 5.5 model by first word).
@@ -1891,7 +1799,7 @@ While a Claude model is selected, an Account row lists the Claude pools by label
 The trigger and the picker's summary name a Claude pair's pool after its effort (`Opus 5.5 · high · claude max`).
 It sends `cli` with every model pick, and the row shows a pending pick as `→ <model> · <effort> next turn`.
 Answers `{"pick": {"agent", "cli", "model", "effort", "account", "pending", "fresh"}}`, `account` present on a Claude pair, `fresh` true for a change of CLI or Claude pool (or of model or effort on Vibe) from the one the session runs next: its last turn's.
-Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered or not kept by the seat's wall, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
+Refused for an agent, legacy PA or engine sender, an orchestrator targeting a seat outside its own project (including `main`, unowned, empty or unknown targets, even for Mork's own orchestrator) or passing `account`, an unknown agent, a model not offered, an ambiguous model without `cli`, an effort the model doesn't take, an unknown CLI, `account` with another CLI's model or naming no configured Claude pool, a Claude pair with no `account` while several pools are configured and the seat has none (for an orchestrator, saying the operator must choose an account), or no model, effort or account named (or naming only one of model and effort when the seat has no pair yet).
 
 Example: `mork ctl pick ex-120/builder --model claude-opus-5-5 --effort high` or `mork ctl --as orchestrator:ex pick ex-120/builder --model claude-opus-5-5 --effort high`
 
@@ -1932,7 +1840,7 @@ On is kept on the card: the app's start, a reload's included, starts again each 
 A worker that exits on its own stays down until started again.
 Report and review cards serve none.
 
-For a full card whose seats run in Docker containers, the command runs in the builder's container, in its clone at `/work/<project>`, and never on the host.
+The command runs in the builder's container, in its clone at `/work/<project>`, and never on the host.
 It gets the container's own environment with `MORK_PORT`, `MORK_CARD` and `MORK_PROJECT`, and may listen on the container's loopback alone.
 Mork opens the port on the host's `127.0.0.1` and passes its connections on as they are, WebSockets included, up to 128 at once.
 It takes no turn or slot, so it runs beside the builder's turns and Mork's checks in the same clone: have Git ignore what it writes, or their results count for nothing.
@@ -1985,8 +1893,8 @@ Nothing merges from a review alone.
 `--difficulty` is required: one bare rating from 1.0 to 5.9 of how hard the review is for its foreman, from which the engine chooses the review card foreman's model and effort at the command (see `pick`).
 An automatic PR review's foreman runs at the shipped `pr-review` difficulty, rated by nobody, and waits, asking nobody, while no candidate is open.
 Answers `{"review": {"card"}}`.
-In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.
-Refused for a project with a local forge, one with a `container` section that lists `copy` files or whose `checks` no container can run, a PR not open as last read, a GitHub fork PR, a review card already live, a missing or malformed difficulty, or no open candidate for it.
+Its seats and the project's commands run in containers, as `### container` above says.
+Refused for a project with a local forge, one whose `checks` no container can run, a PR not open as last read, a GitHub fork PR, a review card already live, a missing or malformed difficulty, or no open candidate for it.
 
 Example: `mork ctl review web 42 --difficulty 3.5`
 
@@ -2023,8 +1931,8 @@ It only reports: nothing lands the branch.
 Asked again while the card is live, after a fix, the card repeats these steps with the newly fetched tips, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
-In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.
-Refused for an unknown project, one with that section that lists `copy` files or whose `checks` no container can run, a live review of the branch that began on the host before the section was there (`done` it first), the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
+Its seats and the project's commands run in containers, as `### container` above says.
+Refused for an unknown project, one whose `checks` no container can run, the base branch itself, a card stopped (`resume` it first) or landing, a live card of that id reviewing another branch (`done` it first), a branch our live card works on, one whose review card of ours is under way, a missing or malformed difficulty, or no open candidate for it; a card started over an ended one of ours carries none of its review; a branch origin doesn't have is said on the card.
 
 Example: `mork ctl review.branch web feature/reader --difficulty 3.0`
 
@@ -2048,7 +1956,6 @@ Example: `mork ctl post pr-web-42`
 Attaches files and folders to a board card, before or after it starts: they are part of its specification.
 
 Every seat of the card, later and replacement ones too, and the foreman and reviewers of its linked branch or PR review read the same version of them, read-only, in `/run/mork/attachments/<card>/`: `files/` holds the tree as given and `list.txt` every path with its size.
-A seat without a wall finds a copy of its own, made again before each turn, in `$MORK_ATTACHMENTS/<card>/`.
 A run's carried cards bring theirs, each in a folder of its own.
 A prompt and `card.show` carry only a short summary: the version, the number of files, their size, up to 10 top-level names and where the listing is.
 Every later turn of a session, a retry too, gives the summary of the version that turn has.
@@ -2077,8 +1984,8 @@ A PR review that ended starts again when it reopens: its earlier rounds approve 
 Before each turn Mork compares its copy with the names, sizes and times it recorded, and checks that it can read every file.
 A difference, an unreadable file, or a copy that fails holds the turn with an error naming the file: put right what it names or attach that item again, after `brief` when they are frozen, then `resume` the seat.
 A closing turn is given none.
-A wall or a container keeps a seat from changing Mork's copy.
-Nothing keeps an unwalled process that runs as Mork's own user from finding and changing it: the comparison catches an ordinary edit, not one that also restores the file's size and time.
+A container keeps a seat from changing Mork's copy.
+Nothing keeps a process on the host that runs as Mork's own user from finding and changing it: the comparison catches an ordinary edit, not one that also restores the file's size and time.
 
 The files stay after the card ends, until they are detached.
 Answers `{"card.attach": {"card", "version", "files", "bytes"}}`.
@@ -2252,7 +2159,7 @@ The engine never runs it by itself; a `built` of the same head runs nothing.
 Takes an optional `--difficulty`, one bare rating for the review card's foreman; without it the kept foreman's rating stands, and with neither it is refused.
 The engine chooses the foreman's model and effort again at that rating (see `pick`), unless the seat keeps a manual pick, which governs and is never refused.
 Answers `{"rereview": {"card", "review"}}`, `review` the PR's review card.
-Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, an ended one in a project with `[projects.<name>.container]` that lists `copy` files or whose `checks` no container can run, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
+Refused for a card not in the state, a review card, a card with no PR or no review card of it, a review card stopped, one whose round or run is under way, one whose last round and last run didn't fail, an ended one whose PR isn't open as the poller last read it, an ended one in a project whose `checks` no container can run, a malformed difficulty, no rating given or kept, or no open candidate for the rating.
 The card's own builder's on its own judgement, the operator's or an orchestrator's (buzz): anyone else's is buzzed.
 
 Example: `mork ctl rereview ex-260` or `mork ctl rereview ex-260 --difficulty 4.0`
@@ -2310,7 +2217,7 @@ A card whole: its board file's text, notes and acceptance, its run, its open ask
 Its notes are told apart by Mork's recorded writes to its file in whichever board folder it then was (`tasks/`, `completed/`, `archive/tasks/`), notes opening with the same line paired with those writes in order, the newest on top, so a closed card's older multi-line note stays whole.
 
 Answers `{"card.show": {"card", "project", "title", "status", "description", "notes": [{"number", "text"}], "acceptance": [{"text", "done"}], "attachments", "run", "carries": [{"card", "title"}], "asks", "brief", "deliverables": [{"n", "name", "intent", "difficulty", "approved", "tasks", "task", "current"}], "seats": [{"name", "role", "place"}], "visual"}}`, leaving out the plan texts a seat's prompt carries: `brief` is its `state` alone and an `approved` deliverable's approval has no `text`.
-`attachments` is `null`, or `{"version", "files", "bytes", "names", "more", "by", "at_ms", "folder", "unwalled_folder", "listing"}`: `names` are its first 10 top-level names and `more` how many others there are; `folder` is where a seat in a wall or a container has them, `unwalled_folder` where one without a wall does; `card.files` lists every path.
+`attachments` is `null`, or `{"version", "files", "bytes", "names", "more", "by", "at_ms", "folder", "listing"}`: `names` are its first 10 top-level names and `more` how many others there are; `folder` is where a seat has them; `card.files` lists every path.
 Each deliverable's `difficulty` is its builder topic rating string, or `null` on other modes or older records without a rating.
 Both compact and full answers include it.
 With `--full` (JSON: `"full": true`) `brief.message` carries the active draft or approved plan, each deliverable includes its `handoff`, and the card includes its `outline` and `previous_plan`.
@@ -2420,7 +2327,7 @@ Example: `mork ctl action.done act-12 merged it by hand`
 
 ### door
 
-Runs an operation on a machine outside your wall, through the engine.
+Runs an operation on a machine outside your container, through the engine.
 The engine reaches it over the operator's own access (his ssh alias, his account on the service) with the box's own tools, nothing of Mork's installed there, and reads the credentials itself: none is ever shown to you.
 
 `op` is one of `sql.select {query}`, `mongo.find {collection, filter?, projection?, sort?, limit?}`, `http.get {endpoint, params?}`, `file.tail {log, lines?}`, `file.cat {root, path}`, `file.get {root, path}`, `sh.run {command, args?}`, `misc.run {argv}`; `mork ctl door --help` lists them, `mork ctl door --target <t> --help` describes a target.
@@ -2447,12 +2354,12 @@ A started call keeps running, except `sql.select`, which stops when its last cal
 A call dropped as busy or because its caller went answers no later request: asking again, in the same turn too, makes a new call.
 A queued non-read call nobody waits on, including an approved `misc.run` or a `sh.run` pending across a restart, has no queue time limit and runs when its target is free.
 
-Each operation keeps to its bounds: `sql.select` runs one read-only statement on any table the operator's login on the target may read, `information_schema` and the `sys` schema refused (appending `[targets.<id>.sql] schema_hint` when configured), a replica (`read_only = true` in its `[sql]`) with its own row cap and timeout; `mongo.find` only finds, its code-executing operators refused; `http.get` runs any GET path at the configured API origin; `file.get` copies one regular file under a named root into the asking seat's `io/` folder (`MORK_IO`), at most 20 MB.
+Each operation keeps to its bounds: `sql.select` runs one read-only statement on any table the operator's login on the target may read, `information_schema` and the `sys` schema refused (appending `[targets.<id>.sql] schema_hint` when configured), a replica (`read_only = true` in its `[sql]`) with its own row cap and timeout; `mongo.find` only finds, its code-executing operators refused; `http.get` runs any GET path at the configured API origin; `file.get` copies one regular file under a named root, at most 20 MB, for an orchestrator outside a turn alone: a seat reads it with `file.cat` or `file.tail`.
 For `http.get`, `[targets.<id>.http]` sets the HTTPS `origin` and the OAuth2 `client` credential reference.
 The door obtains a token from `token_path` (default `/oauth2/token`) at that origin and uses it for the GET.
 It sends `scope` only when configured.
 Set `scope = "default"` if the service requires that literal value.
-An orchestrator's `file.get` outside a turn copies to `<mork home>/door/files/<call id>-<file name>` (`<call id>` is the action id), private to the operator's user and outside every wall.
+An orchestrator's `file.get` outside a turn copies to `<mork home>/door/files/<call id>-<file name>` (`<call id>` is the action id), private to the operator's user and mounted in no container.
 The answer's `file` gives the full path; the caller never chooses a destination.
 From an account other than the one Mork runs as (`MORK_ACCESS`), `mork ctl` brings that copy over the socket and `file` names the caller's own: `$XDG_CACHE_HOME/mork/door/<call id>-<file name>`, or under `~/.cache`, private to that account.
 Each such `file.get` removes copies there older than three days.
@@ -2695,7 +2602,7 @@ Feedback and lessons take none of those fields.
 Any seat may file one; it goes to its card's project, with its card and seat recorded.
 When `[mork] project` is configured, a seat's feedback or lesson about Mork, or a lesson for `general`, goes to that project's notes from any project's card with `--project <Mork's project>`, its card and seat still recorded; a smell or proposal stays under the seat's own project.
 When `[mork] project` is unset, a seat cannot file cross-project notes with `--project`: every seat note goes to its card's own project.
-The operator or an orchestrator may file one outside a wall with `--project <project>`, required there; its card and seat are then null.
+The operator or an orchestrator may file one outside a container with `--project <project>`, required there; its card and seat are then null.
 An unknown project is refused, and a seat cannot name any project but its own or, when `[mork] project` is configured, Mork project for feedback and a lesson.
 Answers `{"notes.add": <note>}`.
 Journaled as `note.added`.
@@ -2785,7 +2692,6 @@ Init chooses `cargo test` for a root `Cargo.toml`, then `npm test` for a root `p
 Give `--test 'your test command'` to override detection.
 If neither yields a test command, init exits before writing.
 A root `package-lock.json` adds `install = "npm ci"`.
-A Cargo manifest adds `index.crates.io` and `static.crates.io` to the project’s domains, and a package manifest adds `registry.npmjs.org`.
 
 On first setup, init creates `~/.config/mork/mork.toml` (or `MORK_CONFIG`) with the checkout’s Git `user.name` and `user.email` as the author.
 It needs both and at least one of `claude`, `codex`, `agy` and Vibe on PATH.
@@ -2793,15 +2699,8 @@ Vibe counts when both its programs are there: `vibe`, which signs in, and `vibe-
 It needs Python 3.12 or newer, and `uv tool install mistral-vibe==<version>` installs both; `uv tool update-shell` puts uv's folder of programs on PATH.
 Container seats run Claude, Codex, agy or Vibe: one of them, signed in on the host and present in the image, is enough, and `init` checks neither.
 Init writes no `[seats.*]` model defaults and no `[pools.*]`.
-Each detected CLI adds its model and login domains.
 
-Init detects Node, npm, npx, Cargo and the Rust proxies beside Cargo.
-For tools in the operator’s home, it lists the program file or its individual npm package directory in `toolchains`.
-For Vibe it lists the Python environment that holds it, and the Python that environment runs on when that is an installation of its own in the home, such as one of uv’s.
-It lists no folder that holds Mork’s home or `~/.local/share`.
-For executables outside the standard system bin directories, it adds links under `<Mork home>/tools/bin` to the wall’s PATH.
-It sets `RUSTUP_HOME` when found and exposes the installed `toolchains`, `update-hashes` and `settings.toml` entries when inside the operator’s home.
-Cargo and npm get their shared download caches.
+Init puts links to the detected CLIs, to Vibe's two programs and to the `node` that some CLIs run on under `<Mork home>/tools/bin`, and lists that folder in `toolchains`.
 The initial dashboard uses port 41900.
 With a `web/dist` beside the binary, a release bundle's or a build's, init leaves `web_assets` unset, so the bridge serves each build's own pages.
 Run from a source checkout's `target/` folder, it sets `web_assets` to that checkout's `web/dist`, and a set `web_assets` pins the pages across builds, reloads and rollbacks.
@@ -2825,7 +2724,7 @@ A refused registration prints its reason and exits with code 1.
 
 `mork image build <recipe>` builds a local Docker agent image from a standalone trusted TOML recipe, placing project dependencies in cached layers below the agent CLI payloads.
 Only a trusted operator may invoke this command, using trusted recipes and local CLI payloads, and no agent seat or container is ever given access to the Docker socket.
-The command needs no running engine, no Mork home and no `mork.toml` change, and is refused inside a wall.
+The command needs no running engine, no Mork home and no `mork.toml` change.
 It never discovers a recipe or Dockerfile from an untrusted checkout and never pushes an image.
 
 The command targets only the local Docker daemon and local `default` Buildx builder.
@@ -2936,7 +2835,7 @@ With `DEMO_VIBE=1` it also installs Vibe from PyPI, without an account, and chec
 ### mork container
 
 `mork container attach <container> [--logs] [--since <ts>] [--json]` and `mork container smoke [--image <local-image>]` provide trusted-operator access to Mork's local Docker Engine attach transport over the local Unix socket.
-Only a trusted operator may invoke these commands, no agent seat or container is ever given access to the Docker socket, and both commands are refused inside a wall.
+Only a trusted operator may invoke these commands, and no agent seat or container is ever given access to the Docker socket.
 They need no running engine, no Mork home and no `mork.toml` change, and never pull images or expose generic container create or remove subcommands.
 
 The transport targets only the local Docker Unix socket over HTTP/1.1 with API version negotiation via `GET /_ping`.
@@ -2954,17 +2853,17 @@ Output events distinguish retained frames from live traffic and always surface a
 With `--json`, events print as newline-delimited JSON objects (`retained`, `gap`, `live`, `detached`, `exit`) on stdout instead of raw stdout and stderr streams.
 When host stdin reaches EOF, `mork container attach` stops writing without closing the attach socket so final live frames drain until the container stream ends, then waits via `POST /containers/{id}/wait?condition=not-running` and exits with the container's real exit status.
 Pressing Ctrl-C or sending `SIGTERM` detaches cleanly with exit code 0 while leaving the container running with stdin open.
-Invalid arguments exit with code 2, and a refused environment, inside-wall invocation, unreachable daemon, incompatible container or transport failure prints a plain error on stderr and exits with code 1.
+Invalid arguments exit with code 2, and a refused environment, unreachable daemon, incompatible container or transport failure prints a plain error on stderr and exits with code 1.
 
 `mork container smoke [--image <local-image>]` exercises the same reusable transport end to end against a harmless POSIX `/bin/sh` fixture container on a preloaded local image (default `node:24-bookworm-slim`, never pulled), with networking disabled, no host binds and an RAII drop guard that force-removes only the container ID it created.
 It verifies attach-before-start startup output, initial and follow-up input, fragmented writes, concurrent I/O, stdout/stderr separation, disconnect without restart or stdin EOF, output while disconnected, live-only gap and retained log catch-up reconnects, continued input, drained final live frames, real exit status and container cleanup.
-Run `docs/docker-attach-demo.sh` on a Docker host to verify remote-target refusals, inside-wall refusals, `mork container smoke` and `mork container attach` end to end.
+Run `docs/docker-attach-demo.sh` on a Docker host to verify remote-target refusals, `mork container smoke` and `mork container attach` end to end.
 
 ### mork login
 
-`mork login claude <pool>|codex|agy|vibe` starts the CLI's own sign-in in this terminal, on the host and in no wall, whether or not Bubblewrap, Landlock, Docker or a running engine is there.
+`mork login claude <pool>|codex|agy|vibe` starts the CLI's own sign-in in this terminal, on the host, whether or not Docker or a running engine is there.
 Each is one fixed command, run as the engine's user with `login-home/` as its home and working folder: `claude --setting-sources "" auth login`, `codex login`, `agy acp --login` or `vibe --setup`.
-It gets the walls' `PATH` and `[mork] env`, the terminal's `TERM`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus.
+It gets the `PATH` of `[mork] toolchains`, `[mork] env`, the terminal's `TERM`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus.
 Nothing else of the shell's environment, of the folder you start it in or of your own CLI settings reaches it.
 It exits with the CLI's code, or 128 plus the signal's number when a signal ended the CLI.
 A CLI that isn't on that `PATH` exits with code 127 and says so.
@@ -2983,32 +2882,28 @@ When it exits with code 0, Mork puts the two files in the pool's folder; one tha
 A sign-in to the account another configured Claude pool already holds exits with code 1, naming that pool.
 The Claude sign-in holds the lock `logins/claude.<pool>.lock` for its whole run, after waiting for a renewal of that login by Mork, 45 seconds at most; other pools go on meanwhile.
 Left open, it puts off Mork's renewal of that pool's login until it ends, and the container seats that need the login wait: end one that you don't finish.
-Mork's own renewals and usage reads use the login home too, on the host and in no wall, whether or not Bubblewrap, Landlock or Docker is there.
+Mork's own renewals and usage reads use the login home too, on the host, whether or not Docker is there.
 They too are fixed commands: the renewals of Claude's, Codex's, agy's and Vibe's logins, and the usage reads of Codex, agy and Vibe.
-Each gets the walls' `PATH` and `[mork] env`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus, where the operator's keyring is.
+Each gets the `PATH` of `[mork] toolchains`, `[mork] env`, a temporary folder of its own under `login-runs/tmp/` that goes when it ends, and no way to the desktop's session bus, where the operator's keyring is.
 A usage reading is left out when the login was replaced during the read; one saved before stays until the next.
-For seat turns, logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
-A Claude turn's `CLAUDE_SECURESTORAGE_CONFIG_DIR` is then its pool's folder, a Claude sign-in's two folders are set as above, and the `CODEX_HOME` of Mork's own Codex runs is `login-runs/codex/`.
+For logins and limits reads, Mork sets `HOME` and clears `CLAUDE_CONFIG_DIR`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and `CODEX_HOME` after applying configured environment values.
+A Claude sign-in's two folders are set as above, and the `CODEX_HOME` of Mork's own Codex runs is `login-runs/codex/`.
 For a personal Google subscription, run `mork login agy`, open the printed sign-in link and paste the code or landing URL into the terminal.
-The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home, which no wall shows.
+The agy token is stored in `logins/agy/antigravity-oauth-token` under Mork home, which no container mounts.
 `mork login agy`, the agy usage read and Mork's renewal for a container's turn each hold the lock `logins/agy/token.lock` for their whole run; the sign-in waits for it, a usage read that finds it taken skips that minute, and a renewal tries again.
 Each starts by replacing whatever `login-home/` holds at `.gemini/antigravity-cli/antigravity-oauth-token` with a copy of the shared token, or by removing it when there is none, so a token left there by an earlier run or an older build is discarded, never published.
 When agy ends, the copy replaces the shared token only if the run succeeded (the sign-in exited with code 0, or the usage answer parsed; after a renewal, however it exited, new tokens in the copy decide), the copy changed, the shared token is still what the run started from, and the copy is a JSON object with non-empty `access_token` and `refresh_token` strings, both at the top level or both under `token`; the copy is then removed.
 A sign-in that exits with code 0 without leaving such a credential exits with code 1 and leaves the shared token unchanged.
 When a usage read or a renewal brings another refresh token, `logins/agy/line.json` first notes, in digests, that it follows the one before.
-Each agy turn on the host starts with a fresh copy of the shared token in its seat's home, whether agy left a link or a file there; a seat's own renewal stays in its home until its next turn and is never published.
-A walled job of another CLI sees `.gemini/antigravity-cli` in its home empty and read-only.
 For a Mistral Vibe Pro subscription, run `mork login vibe`, which runs `vibe --setup` with file-mode OIDC (`VIBE_TOKEN_STORE=file`, `VIBE_CLI_OIDC_ENABLED=1`, `VIBE_CLI_OIDC_FLOW=device`), stripped `MISTRAL_API_KEY` and `VIBE_*` overrides, no display, and lock `logins/vibe/token.lock`.
-Its shared OIDC bundle lives at `logins/vibe/oidc_tokens.json`, which no wall shows.
+Its shared OIDC bundle lives at `logins/vibe/oidc_tokens.json`, which no container mounts.
 While it exists, Mork polls Pro eligibility, explicit PAYG-off status and monthly allowance by running locked `vibe-app-server` (`account/read`) on the host to refresh OIDC tokens and verify tenant identity, then issuing two fixed HTTPS GETs to `api.mistral.ai` (`/v1/billing/subscription` and `/v1/billing/budget`) with redirects disabled.
-Each Vibe turn runs isolated walled `vibe-app-server` over stdio JSON-RPC against a private identity-checked copy at `.vibe/oidc_tokens.json` with `.vibe/auth_mechanism.json` pinned to OIDC and `.vibe/.env` removed, asking the open session with `runtime/read` and verifying its session ID, `mistral-5-flash`/`mistral-5-0-flash` model and the picked effort before `turn/start`.
+Each Vibe turn runs `vibe-app-server` over stdio JSON-RPC in its container, asking the open session with `runtime/read` and verifying its session ID, `mistral-5-flash`/`mistral-5-0-flash` model and the picked effort before `turn/start`.
 For a container's turn Mork renews the shared login on the host once less than 5 minutes of it are left, before the turn or during it, holding the same lock; the renewal asks for the account and no model, and one that leaves another account, organization or workspace is not kept.
 The turn is handed the login without its refresh and access tokens, on the account whose Pro and PAYG-off status Mork verified; a login changed since then ends the turn before it begins, in an error.
-A walled job of another CLI sees `.vibe` in its home empty and read-only.
 Codex uses `logins/codex/auth.json`.
 Mork's own Codex runs work on a copy of it in `login-runs/codex/`, with the `config.toml` of `login-home/.codex/` if there is one, and remove the copy when they end; only a renewal publishes it.
 What a stop or a reload of Mork leaves in `login-runs/` is replaced by the next such run, and goes with it.
-A Codex or Claude job's wall holds its own CLI's login folder writable, a Claude job's its pool's folder alone, so renewals reach the other seats on it.
 
 ### mork
 
@@ -3033,7 +2928,7 @@ If the dashboard is unavailable, the command reports the reason from `status`.
 On another account's Mork (`MORK_ACCESS`), it asks the running engine for the key, and fails when none runs.
 Otherwise, when Mork is stopped, the command reads the fixed `web_port` from `mork.toml`.
 An unset or zero port in that file is an error while stopped.
-The command also exits non-zero with one line on stderr inside a wall, during early startup, or if the key is missing or invalid.
+The command also exits non-zero with one line on stderr during early startup, or if the key is missing or invalid.
 The key must contain exactly 64 ASCII hex digits.
 
 ### mork manual

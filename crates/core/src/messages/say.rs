@@ -46,9 +46,7 @@ pub(super) fn say(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> 
         Ok(routed) => routed,
         Err(e) => return Decision::refused(e),
     };
-    if let Err(e) =
-        super::images::allowed(state, from, images).and_then(|()| chosen(state, from, &who, ask.as_ref(), choice, ctx))
-    {
+    if let Err(e) = chosen(state, from, &who, ask.as_ref(), choice, ctx) {
         return Decision::refused(e);
     }
     if delivery == Some(Delivery::Now)
@@ -203,9 +201,6 @@ fn unwoken(
     intent: Option<Intent>,
     ctx: Ctx<'_>,
 ) -> Decision {
-    if let Err(e) = super::images::allowed(state, from, images) {
-        return Decision::refused(e);
-    }
     let mut p = Poster::for_ctx(state, ctx);
     let seq = super::posted(&mut p, (place, from.clone(), to), kind, text, (images, intent));
     let mut d = Decision::ok(json!({"say": {"seq": seq, "to": to}}));
@@ -235,7 +230,5 @@ fn only_news(state: &State, from: &Sender, who: &places::Who) -> bool {
         return false;
     };
     let card = places::card_of(state, &a.place).and_then(|c| state.cards.get(&c));
-    card.is_some_and(|c| {
-        c.contained && (c.paused || a.paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped))
-    })
+    card.is_some_and(|c| c.paused || a.paused || matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped))
 }

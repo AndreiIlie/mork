@@ -137,14 +137,10 @@ pub fn returned(state: &State, id: &str, result: &Result<Value, ActionFailure>, 
         return Decision::default();
     }
     let mut p = Poster::for_ctx(state, ctx);
-    let removal = if let ActionWhat::RemoveClone { card, .. } = &a.what { Some(card.clone()) } else { None };
     match result {
         Ok(v) => done(&mut p, a, v.clone(), ctx),
         Err(_) if crate::lifecycle::retired::withdrawn(&p, &a) => crate::lifecycle::retired::drop_action(&mut p, a),
         Err(f) => failure(&mut p, a, f, ctx),
-    }
-    if let Some(card) = removal {
-        crate::reviews::gate::reclone(&mut p, &card);
     }
     let mut d = Decision::default();
     p.finish(&mut d);

@@ -94,8 +94,7 @@ pub(super) fn hold(p: &mut Poster<'_>, a: Agent, words: &str) {
         let how = Settlement::Failed { words: words.to_owned() };
         return crate::agents::closing::settled(p, a, &how);
     }
-    let text =
-        format!("{}{words}. Nothing of it runs on the host; `resume --agent {}` tries again.", unusable(&a.key), a.key);
+    let text = format!("{}{words}. `resume --agent {}` tries again.", unusable(&a.key), a.key);
     held(p, a, words, text);
 }
 

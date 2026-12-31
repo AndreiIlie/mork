@@ -96,7 +96,7 @@ pub struct Hand {
     /// Withdraws the seat's open ask unanswered (fac-271); `ask` false alone leaves it open.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub withdraw_ask: bool,
-    /// Files of the seat's `io/` folder, `$MORK_IO`, shown beside the hand's message (fac-278, fac-654).
+    /// Images shown beside the hand's message (fac-278): a seat's reply that names one is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
     /// The ask's numbered options, in order (fac-696): none when it offers no choice.

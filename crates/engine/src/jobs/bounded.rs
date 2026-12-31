@@ -127,13 +127,13 @@ pub fn run_watched(
     let (program, args) = run.argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
     if let Some(root) = home_root {
         let cwd = run.cwd.map(|c| c.display().to_string()).unwrap_or_default();
-        super::proclog::record(root, kind, run.argv, &cwd, program.ends_with("bwrap"));
+        super::proclog::record(root, kind, run.argv, &cwd);
     }
     let mut cmd = Command::new(program);
     super::launch::without_git_env(&mut cmd);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // A group of its own, ended with it; killed when its caller dies, so a crash leaves none.
-    mork_sys::prepare_wall_spawn(&mut cmd, None, true);
+    mork_sys::prepare_child_spawn(&mut cmd, None);
     if let Some(env) = run.env {
         cmd.env_clear().envs(env);
     }

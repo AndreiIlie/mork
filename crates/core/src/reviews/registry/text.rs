@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use mork_types::card::Card;
 use mork_types::reply::Finding;
 use mork_types::review::registry::Entry;
-use mork_types::review::{Proofs, Raised, Review};
+use mork_types::review::{Raised, Review};
 use mork_types::state::Agent;
 
 use super::{FOREMAN, shows, writer};
@@ -20,21 +20,6 @@ pub const ACCEPT: &str = "Your `review-fail` names the findings it accepts in `a
 
 /// What the builder is told of the folders of the findings it fixes.
 pub const TO_FIX: &str = "Each finding's folder, as its reviewer has it too, is in your clone from this turn on: `.git/mork/findings/existing/<n>/`, <n> its number. Its `finding.md` holds the text above. Where it has an `index.sh`, read that first, as it is another seat's program and would run as you, then run it from your clone's root against your fix, `sh .git/mork/findings/existing/<n>/index.sh`: it was written to fail on the bug and pass once fixed. A finding without one ends its proof with the behaviour or fact that your fix must establish. Mork puts these folders back as they were before each turn, and another review's request puts its own in their place: keep work of your own elsewhere.";
-
-/// What a host builder is told when a container PR review's open finding folders were copied into its host clone.
-pub(crate) fn copied_to_host(status: &Proofs) -> String {
-    let to = format!("{}/{}/", super::FOLDER, super::EXISTING);
-    match status {
-        Proofs::Copied { files } => format!(
-            "Its open findings' folders, {files} file(s), were copied into your clone under `{to}<n>/`, where `<n>` is each finding's number. Read each `finding.md` and run its `index.sh` (if present) from your clone's root against your fix: it was written to fail on the bug and pass once fixed."
-        ),
-        Proofs::Empty => format!("Its open findings had no folders to copy into `{to}`."),
-        Proofs::Failed { why } => format!(
-            "Copying its open findings' folders to `{to}` failed: {why}. Some folders may be missing or partly copied."
-        ),
-        Proofs::Pending { .. } => format!("No copy of its open findings' folders to `{to}` is recorded."),
-    }
-}
 
 fn bound_utf8(s: String, max: usize) -> String {
     if s.len() <= max {

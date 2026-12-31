@@ -87,7 +87,7 @@ pub(super) struct Guarded {
     _byte: File,
 }
 
-/// Opens `port` as one that no wall's or container's `host_ports` leads to. A port already in use is an error, and what
+/// Opens `port` as one that no container's `host_ports` leads to. A port already in use is an error, and what
 /// serves it loses no connection.
 pub(super) fn listen(file: &Path, port: u16) -> io::Result<Guarded> {
     let list = OpenOptions::new().read(true).write(true).open(file)?;

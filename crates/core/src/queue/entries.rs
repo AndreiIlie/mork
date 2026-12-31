@@ -145,7 +145,6 @@ fn reviews_open(c: &Card, head: &Sha) -> bool {
 /// Its candidate conflicts with the base's tip: its run stops there, said on its PR when its review
 /// posts, and our card whose PR it is goes to its join through its builder.
 pub fn conflicted(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: &Purpose, m: &Made, ctx: Ctx<'_>) {
-    super::candidates::release(p, &c.id, k.clone);
     let into = dest(&c, ctx);
     let why = super::candidates::conflict(purpose, &into, &k.on, m);
     finished(&mut c, &k, false, true);
@@ -173,7 +172,6 @@ pub fn conflicted(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: &Purpo
 /// Records and reports a completed run, its round and its suite both ended (fac-375): it only reports, never lands.
 /// Clean requires approved content, no findings awaiting verification, and no failure; a remembered suite pass suffices.
 pub fn finish(p: &mut Poster<'_>, mut c: Card, k: Candidate, failure: Option<String>, ctx: Ctx<'_>) {
-    super::candidates::release(p, &c.id, k.clone);
     let covered = c.review.as_ref().is_some_and(|r| r.covers(&k.contents));
     let waiting: Vec<String> = c.review.iter().flat_map(|r| r.open_findings()).map(|x| format!("#{}", x.n)).collect();
     // Only an install failing before checks suppresses review output; reused rounds and rechecks ran checks (fac-998).
@@ -239,9 +237,10 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
     if what.is_empty() {
         return;
     }
-    let proofs = failed.map(|r| crate::reviews::verdict::proofs(c, r)).unwrap_or_default();
+    let mut folders = String::new();
     if failed.is_some() {
         crate::reviews::registry::give(p, &c.id);
+        folders = format!("\n\n{}", crate::reviews::registry::TO_FIX);
     }
     let moved = read(c, &ours, ctx);
     let closing = if failure.is_some() {
@@ -256,7 +255,7 @@ fn fix_request(p: &mut Poster<'_>, c: &Card, at: &str, failure: Option<&str>, ct
         )
     };
     let text = format!(
-        "PR {pr}'s review of {} came back.{moved}\n\n{}{proofs}\n\n{closing}",
+        "PR {pr}'s review of {} came back.{moved}\n\n{}{folders}\n\n{closing}",
         c.head.as_ref().map_or("its head", |h| h.short()),
         what.join("\n\n")
     );

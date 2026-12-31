@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::fs::DirEntry;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
@@ -128,30 +128,25 @@ fn of(a: &Action) -> Result<(Envelope, String), ActionFailure> {
     Ok((e, call.call_id(a.id.as_str())))
 }
 
-// An orchestrator's copy stays outside every wall; a turn's stays in its own `$MORK_IO`.
-// Call ids keep copies apart without letting a caller choose a destination.
+// Only an orchestrator outside a turn gets a copy. Call ids keep copies apart without letting a caller choose a destination.
 fn into(home: &Home, a: &Action, e: &Envelope) -> Result<Option<String>, ActionFailure> {
     let Plan::Get { path, .. } = &e.plan else { return Ok(None) };
     let (call, _) = mork_core::door::parts(a).ok_or_else(|| guard("not a door call"))?;
-    let dir = match &call.job {
-        Some(job) => turn_io(home, job.as_str())?,
-        None if matches!(call.from, Sender::Orchestrator(_)) => {
-            let dir = copies(home);
-            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
-                Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => {
-                    return Err(guard(format!("its copies folder can't be made: {err}")));
-                }
-                Ok(()) | Err(_) => {}
-            }
-            let meta = std::fs::symlink_metadata(&dir)
-                .map_err(|err| guard(format!("its copies folder can't be read: {err}")))?;
-            if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
-                return Err(guard(format!("{} isn't a private folder", dir.display())));
-            }
-            dir
+    if call.job.is_some() || !matches!(call.from, Sender::Orchestrator(_)) {
+        return Err(guard("file.get copies for a project's orchestrator alone, outside a turn"));
+    }
+    let dir = copies(home);
+    match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(guard(format!("its copies folder can't be made: {err}")));
         }
-        None => return Err(guard("file.get copies into a turn's io/ folder: ask it from a turn")),
-    };
+        Ok(()) | Err(_) => {}
+    }
+    let meta =
+        std::fs::symlink_metadata(&dir).map_err(|err| guard(format!("its copies folder can't be read: {err}")))?;
+    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+        return Err(guard(format!("{} isn't a private folder", dir.display())));
+    }
     Ok(Some(dir.join(copy_name(a, path)).display().to_string()))
 }
 
@@ -176,21 +171,6 @@ pub fn copy_for(home: &Home, a: Option<&Action>, from: &Sender) -> Result<std::f
     };
     crate::files::regular_file_beneath(&copies(home), Path::new(&copy_name(a, &path)))
         .map_err(|e| format!("its copy can't be read: {e}"))
-}
-
-// The asking turn's `MORK_IO`, as its spec names it (fac-654): its seat's folder or its job's `io/`, nothing else.
-fn turn_io(home: &Home, job: &str) -> Result<PathBuf, ActionFailure> {
-    let spec = crate::jobs::folder::JobDir::new(home.job(job)).spec();
-    let spec = spec.map_err(|e| guard(format!("its turn's spec can't be read: {e}")))?;
-    let io = spec.and_then(|s| s.env.get("MORK_IO").map(PathBuf::from));
-    let io = io.ok_or_else(|| guard("its turn names no io/ folder"))?;
-    let seat = io
-        .strip_prefix(home.seat_ios())
-        .is_ok_and(|r| matches!(r.components().next(), Some(Component::Normal(_))) && r.components().count() == 1);
-    if seat || io == home.job(job).join("io") {
-        return Ok(io);
-    }
-    Err(guard(format!("its turn's io/ folder {} isn't one of the home's", io.display())))
 }
 
 // A receipt's question may reach the read's server to kill its session: never less than a minute.

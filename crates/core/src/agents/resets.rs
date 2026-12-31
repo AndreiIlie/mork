@@ -97,7 +97,7 @@ pub(super) fn retry(
 
 // A retry counts only on the pool the seat's own next turn would run on, as the scheduler reads it.
 pub(super) fn seat_retry(state: &State, a: &Agent, ctx: Ctx<'_>) -> Option<i64> {
-    let c = super::models::turn_pair(state, a, ctx)?;
+    let c = super::models::turn_pair(ctx.config, a)?;
     retry(state, a, ctx, c.cli, c.account.as_deref(), &c.model)
 }
 

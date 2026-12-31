@@ -203,7 +203,7 @@ impl Engine {
         Some(at)
     }
 
-    // Read here: `targets.toml` is in no wall, and the description names no connection.
+    // Read here: `targets.toml` is in no container, and the description names no connection.
     pub(super) fn door_help(&self, target: Option<&str>) -> Result<Value, ErrorBody> {
         let f = door::read(&self.opts.home).map_err(|e| ErrorBody::new(ErrorCode::Refused, e))?;
         let v = match target {

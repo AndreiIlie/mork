@@ -135,9 +135,8 @@ pub fn moved(p: &mut Poster<'_>, a: Action, words: &str, tip: &Sha, ctx: Ctx<'_>
         if let Err(why) = crate::container::verify::startable(e.project.as_str(), ctx) {
             return crate::decide::actions::hold(p, a, &format!("{words}: {why}"));
         }
-        let contained = crate::container::selected(e.project.as_str(), ctx);
-        let old_run = (e.contained && contained).then_some(e.run);
-        e.contained = contained;
+        let old_run = e.contained.then_some(e.run);
+        e.contained = true;
         e.run += 1;
         e.first_seq = p.state.next_seq;
         crate::lifecycle::stops::new_run(p, &e.id);

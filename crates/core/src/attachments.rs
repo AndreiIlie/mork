@@ -16,9 +16,9 @@ use crate::lifecycle::carried;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Where a walled or container seat finds its cards' folders, each by its card's id.
+/// Where a seat finds its cards' folders, each by its card's id.
 pub const AT: &str = "/run/mork/attachments";
-/// The variable that names that folder to a seat, wherever it runs.
+/// The variable that names that folder to a seat.
 pub const ENV: &str = "MORK_ATTACHMENTS";
 
 const NAMED: usize = 10;
@@ -242,9 +242,8 @@ pub(crate) fn current(state: &State, a: &Agent, told: &str) -> String {
     cards.into_iter().filter_map(now).collect()
 }
 
-// Where a card's files are to a seat in a wall or a container, and to one without.
-fn folders(id: &CardId) -> (String, String) {
-    (format!("{AT}/{id}/files"), format!("${ENV}/{id}/files"))
+fn folder(id: &CardId) -> String {
+    format!("{AT}/{id}/files")
 }
 
 fn words(a: &Attachments) -> String {
@@ -252,11 +251,10 @@ fn words(a: &Attachments) -> String {
     let names: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
     let more = if more == 0 { String::new() } else { format!(" and {more} more") };
     let id = &a.card;
-    let (folder, unwalled) = folders(id);
+    let folder = folder(id);
     format!(
-        "version {} of {id}'s files, {} in all, {}. They are read-only in `{folder}/`, or without a wall in \
-         `{unwalled}/`. At the top: {}{more}. `list.txt` beside `files/` lists every path with its size, as \
-         does `{}`.",
+        "version {} of {id}'s files, {} in all, {}. They are read-only in `{folder}/`. At the top: {}{more}. \
+         `list.txt` beside `files/` lists every path with its size, as does `{}`.",
         a.version,
         a.files.len(),
         size(a.bytes()),
@@ -299,9 +297,8 @@ fn named<'n>(names: impl Iterator<Item = &'n str>) -> (Vec<String>, usize) {
 pub(crate) fn summary(state: &State, project: &ProjectId, id: &CardId) -> Value {
     let Some(a) = of_card(state, project, id) else { return Value::Null };
     let (names, more) = named(a.items.iter().map(|i| i.name.as_str()));
-    let (folder, unwalled) = folders(id);
     json!({"version": a.version, "files": a.files.len(), "bytes": a.bytes(), "names": names, "more": more,
-           "by": a.by.label(), "at_ms": a.at_ms, "folder": folder, "unwalled_folder": unwalled,
+           "by": a.by.label(), "at_ms": a.at_ms, "folder": folder(id),
            "listing": listing(a)})
 }
 

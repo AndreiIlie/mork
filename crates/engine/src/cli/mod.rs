@@ -8,7 +8,6 @@ pub mod claude_hooks;
 pub mod claude_settings;
 pub mod codex;
 mod command;
-pub mod history;
 pub mod limits;
 pub mod live;
 pub mod turn;
@@ -65,7 +64,7 @@ pub struct StreamState {
     pub steps: Vec<Step>,
     /// What the seat says it is doing until its next step (Codex's commentary).
     pub doing: Option<String>,
-    /// What the context window holds now (Claude 9, fac-681; Codex's app-server, fac-874); unknown for `codex exec`.
+    /// What the context window holds now (Claude 9, fac-681; Codex, fac-874).
     pub context: Option<ContextReport>,
     /// The model agy's `init` event or Codex's thread answer reported, attached to its context reports (fac-681).
     pub model: Option<String>,
@@ -167,17 +166,11 @@ impl StreamState {
     }
 }
 
-/// Whether a job's stream is Codex's app-server's: a live Codex turn's (fac-389).
-pub fn app_server(spec: &mork_types::job::JobSpec) -> bool {
-    matches!(spec.live, Some(mork_types::job::Live::Codex { .. }))
-}
-
 /// Reads a complete turn stream line at its absolute ending byte position, in the command's format.
-pub fn read_line(cli: mork_types::config::Cli, app_server: bool, st: &mut StreamState, line: &str, end: u64) {
+pub fn read_line(cli: mork_types::config::Cli, st: &mut StreamState, line: &str, end: u64) {
     match cli {
         mork_types::config::Cli::Claude => claude::read_line(st, line),
-        mork_types::config::Cli::Codex if app_server => appserver::read_line(st, line, end),
-        mork_types::config::Cli::Codex => codex::read_line(st, line),
+        mork_types::config::Cli::Codex => appserver::read_line(st, line, end),
         mork_types::config::Cli::Agy => agy::read_line(st, line),
         mork_types::config::Cli::Vibe => vibe_stream::read_line(st, line, end),
     }

@@ -338,11 +338,6 @@ impl Review {
         self.rounds.last_mut().filter(|r| r.is_pending())
     }
 
-    /// Whether a failed round's proofs are still to be copied: its report, and the next round, wait for it (fac-377).
-    pub fn proofs_pending(&self) -> bool {
-        self.rounds.iter().any(|r| matches!(r.proofs, Some(Proofs::Pending { .. })))
-    }
-
     /// What of `contents` no passed round approved as it is.
     pub fn uncovered(&self, contents: &Contents) -> Contents {
         contents

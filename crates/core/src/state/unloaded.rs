@@ -146,9 +146,6 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
     if let Event::PrRead { card, .. } = event {
         w.card(state, card.clone());
     }
-    if let Event::ProofsCopied { review, .. } = event {
-        w.card(state, review.clone());
-    }
     if let Event::OpenPrsRead { project, prs } = event {
         for pr in prs {
             w.card(state, crate::reviews::cards::card_id(project.as_str(), pr.pr));

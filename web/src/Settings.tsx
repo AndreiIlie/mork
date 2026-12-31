@@ -102,7 +102,7 @@ export function Settings({ tab, project, returnPath, screen, burn, burnError, bu
   if (tab === "tunnels") return <Tunnels tunnels={screen.tunnels ?? []} live={live} />;
   if (tab === "system") {
     return (
-      <SettingsPage title="System" words="Limits, job resources and wall reach shared by every project.">
+      <SettingsPage title="System" words="Limits and job resources shared by every project.">
         <ConfigTabs live={live} />
       </SettingsPage>
     );

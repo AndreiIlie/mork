@@ -123,7 +123,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
         AgentStatus::Stopped | AgentStatus::Cut if stopped_last || matches!(a.status, AgentStatus::Cut) => {
             replay(a, retry(state, a, super::turns::cut_noted(&last), previous));
         }
-        // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10); only `resume --agent` waives
+        // Work still owed (a wake a turn that couldn't be made held back) runs as it was owed (M1.10); only `resume --agent` waives
         // a continuation's account check.
         AgentStatus::Error { .. } if a.owed.is_some() => {}
         // As a message would: a fresh turn reads today's news once, the failed one's given back (fac-509).
@@ -192,9 +192,9 @@ pub(crate) fn last_job<'s>(state: &'s State, key: &AgentKey) -> Option<&'s Job> 
     state.jobs.values().filter(|j| &j.owner == key).max_by_key(|j| j.spec.created_ms)
 }
 
-/// No wall, or a turn not made (fac-146): the agent shows why, paused, its owed turn kept for a
+/// A turn not made (fac-146): the agent shows why, paused, its owed turn kept for a
 /// message or a resume, so it isn't tried again every tick. A closing turn's seat ends unasked instead.
-pub fn held(state: &State, key: &AgentKey, reason: &str, kind: &str, ctx: Ctx<'_>) -> Decision {
+pub fn held(state: &State, key: &AgentKey, reason: &str, ctx: Ctx<'_>) -> Decision {
     let Some(a) = state.agents.get(key) else { return Decision::default() };
     if a.retiring.is_some() {
         let mut p = Poster::for_ctx(state, ctx);
@@ -210,7 +210,7 @@ pub fn held(state: &State, key: &AgentKey, reason: &str, kind: &str, ctx: Ctx<'_
     a.status = AgentStatus::Error { words: reason.to_owned() };
     a.paused = true;
     let mut d = Decision::default();
-    d.journal(kind, None, json!({"agent": key.as_str(), "reason": reason}));
+    d.journal("turn.unmade", None, json!({"agent": key.as_str(), "reason": reason}));
     // Through a poster: a child held so no longer holds its foreman's reports (fac-528).
     let mut p = Poster::for_ctx(state, ctx);
     p.put_agent(a);

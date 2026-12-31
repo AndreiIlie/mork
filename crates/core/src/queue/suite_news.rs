@@ -4,7 +4,7 @@
 use mork_types::CardId;
 use mork_types::suites::Told;
 
-use super::suite_log::{BESIDE, COPIES};
+use super::suite_log::BESIDE;
 use crate::post::Poster;
 
 // A delivery of a failure's news: its log's line naming the receiving card's copy.
@@ -17,15 +17,10 @@ pub(crate) fn send(p: &mut Poster<'_>, from: &CardId, told: Told) {
     }
 }
 
-// The copy as its seat finds it. A wall may show the clone elsewhere than the host (fac-875), so one there is named from
-// its root; a container has no `work/` folder, only a copy of its card's.
+// The copy as its seat finds it: a container has only a copy of its card's `work/` folder.
 fn seen(path: &str) -> String {
-    let from = |folder: &str| path.rfind(&format!("{folder}/")).map(|at| &path[at..]);
-    match (from(COPIES), from(BESIDE)) {
-        (Some(copy), _) => format!("{copy} in your clone"),
-        (None, Some(copy)) => format!("/run/mork/inputs/{copy}"),
-        (None, None) => path.to_owned(),
-    }
+    let from = path.rfind(&format!("{BESIDE}/"));
+    from.map_or_else(|| path.to_owned(), |at| format!("/run/mork/inputs/{}", &path[at..]))
 }
 
 // Its news told: done with.

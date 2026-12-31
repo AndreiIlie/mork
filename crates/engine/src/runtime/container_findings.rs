@@ -23,7 +23,7 @@ use crate::jobs::findings::{Content, Entry, Pack, Said, Unread, plain};
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini;
 use crate::secrets::Secrets;
-use crate::snapshots::tree;
+use crate::tree;
 
 /// The folders that an ended turn wrote, or what of the host's own kept them from being read or kept.
 pub(super) type Read = Result<Vec<Folder>, String>;

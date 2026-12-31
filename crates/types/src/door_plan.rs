@@ -121,7 +121,7 @@ pub struct DispatchRequest {
     pub route: Option<Route>,
     #[serde(default)]
     pub plan: Option<Plan>,
-    /// Where a `Get` writes its file: a new one, in the asking turn's `$MORK_IO`.
+    /// Where a `Get` writes its file: a new one, in the home's `door/files/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub into: Option<String>,
     /// The plan's credential, when it names one.

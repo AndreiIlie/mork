@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -6,16 +6,10 @@ use std::path::{Path, PathBuf};
 
 use mork_types::config::Cli;
 
-const PROXIES: &[&str] = &["rustc", "rustdoc", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver", "rustup"];
-
 #[derive(Default)]
 pub(super) struct Tools {
     pub clis: Vec<Cli>,
-    pub mounts: BTreeSet<PathBuf>,
     pub links: BTreeMap<String, PathBuf>,
-    pub rustup: Option<PathBuf>,
-    pub cargo: bool,
-    pub npm: bool,
 }
 
 fn ephemeral(path: &Path) -> bool {
@@ -48,73 +42,33 @@ fn python_env(target: &Path) -> Option<&Path> {
     target.ancestors().skip(1).find(|p| p.join("pyvenv.cfg").is_file())
 }
 
-// The folder of the Python an environment runs on, when it is an installation of its own inside `home`.
-fn base_python(env: &Path, home: &Path) -> Option<PathBuf> {
-    let settings = fs::read_to_string(env.join("pyvenv.cfg")).ok()?;
-    let bin = settings.lines().filter_map(|l| l.split_once('=')).find(|(key, _)| key.trim() == "home")?.1.trim();
-    let root = Path::new(bin).parent()?;
-    let own = fs::read_dir(root.join("lib")).ok()?.flatten().any(|e| e.path().join("os.py").is_file());
-    (root.starts_with(home) && own).then(|| root.to_owned())
-}
-
 impl Tools {
-    fn add(&mut self, name: &str, place: &Path, target: &Path, home: &Path) {
-        let env = python_env(target).filter(|_| name.starts_with("vibe"));
-        self.mounts.extend(env.and_then(|env| base_python(env, home)));
-        let package = npm_package(target).or(env);
-        let mount = package.unwrap_or_else(|| if place.starts_with(home) { place } else { target });
-        if mount.starts_with(home) {
-            self.mounts.insert(mount.to_owned());
-        }
+    fn add(&mut self, name: &str, place: &Path, target: &Path) {
+        let packaged = npm_package(target).is_some() || name.starts_with("vibe") && python_env(target).is_some();
         if !["/usr/bin", "/bin", "/usr/local/bin"].iter().any(|dir| place.parent() == Some(Path::new(dir))) {
-            self.links.insert(name.into(), if package.is_some() { target } else { place }.to_owned());
+            self.links.insert(name.into(), if packaged { target } else { place }.to_owned());
         }
-    }
-
-    fn add_rustup(&mut self, root: PathBuf, home: &Path, entries: impl Iterator<Item = PathBuf>) {
-        if root.starts_with(home) {
-            self.mounts.extend(entries);
-        }
-        self.rustup = Some(root);
     }
 }
 
-pub(super) fn installed(home: &Path, data: &Path) -> Result<Tools, String> {
+/// The CLIs on `PATH`, which Mork signs in, renews and reads the usage of on the host, and the `node` some run on.
+pub(super) fn installed() -> Result<Tools, String> {
     let path = env::var_os("PATH").unwrap_or_default();
     let mut tools = Tools::default();
-    for name in ["claude", "codex", "agy", "vibe", "node", "npm", "npx", "cargo"] {
+    for name in ["claude", "codex", "agy", "vibe", "node"] {
         let Some((place, target)) = env::split_paths(&path).find_map(|d| executable(&d, name)) else { continue };
         if name == "vibe" {
-            // `vibe` only signs in: turns, renewals and usage reads run the other program.
+            // `vibe` only signs in: renewals and usage reads run the other program.
             let Some((place, target)) = env::split_paths(&path).find_map(|d| executable(&d, "vibe-app-server")) else {
                 continue;
             };
-            tools.add("vibe-app-server", &place, &target, home);
+            tools.add("vibe-app-server", &place, &target);
         }
-        tools.add(name, &place, &target, home);
+        tools.add(name, &place, &target);
         if let Some(cli) = Cli::parse(name) {
             tools.clis.push(cli);
         }
-        tools.npm |= name == "npm";
-        if name == "cargo" {
-            tools.cargo = true;
-            let dir = place.parent().ok_or("cargo has no parent folder")?;
-            for proxy in PROXIES {
-                if let Some((p, t)) = executable(dir, proxy) {
-                    tools.add(proxy, &p, &t, home);
-                }
-            }
-            let root = env::var_os("RUSTUP_HOME").map_or_else(|| home.join(".rustup"), PathBuf::from);
-            if root.is_dir() {
-                let root = root.canonicalize().map_err(|e| e.to_string())?;
-                let entries = ["toolchains", "update-hashes", "settings.toml"].map(|n| root.join(n));
-                tools.add_rustup(root, home, entries.into_iter().filter(|p| p.exists()));
-            }
-        }
     }
-    // A folder that also holds Mork's own, or most of the home as `~/.local` does, would show it all to every seat.
-    let private = [data, &home.join(".local/share")];
-    tools.mounts.retain(|mount| !private.iter().any(|own| own.starts_with(mount)));
     if tools.clis.is_empty() {
         return Err("install claude, codex, agy or vibe and put it on PATH (Vibe: uv tool install mistral-vibe, for \
              vibe and vibe-app-server)"

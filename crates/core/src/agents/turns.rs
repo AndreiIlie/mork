@@ -120,8 +120,6 @@ pub(crate) fn wanted<'a>(state: &'a State, ctx: Ctx<'a>) -> impl Iterator<Item =
         .filter(move |a| !super::choice::held(state, a, ctx))
         .filter(move |a| !state.jobs.values().any(|j| j.owner == a.key && j.settled.is_none()))
         .filter(move |a| !awaiting_clone(state, a) && checkout_ready(state, a, ctx))
-        // A review card's checkout is about to be replaced, or isn't installed yet (fac-999).
-        .filter(move |a| a.retiring.is_some() || !crate::reviews::gate::remaking(state, a))
         .filter(move |a| super::closing::may_run(state, a))
         .filter(move |a| !super::closing::ending_turn(a) || super::cache::warm(config, a, false, now))
         // Nobody edits a clone the merge queue is incorporating or testing (fac-10, decision 5).
@@ -131,7 +129,7 @@ pub(crate) fn wanted<'a>(state: &'a State, ctx: Ctx<'a>) -> impl Iterator<Item =
 // A turn starts once it has a pair to run on and its checkout isn't being captured; a pair switch changes neither.
 fn checkout_ready(state: &State, a: &Agent, ctx: Ctx<'_>) -> bool {
     super::closing::ending_turn(a)
-        || super::models::launching(state, ctx.config, a).is_some() && super::checkout::launchable(state, a)
+        || super::models::launching(ctx.config, a).is_some() && super::checkout::launchable(state, a)
 }
 
 /// Whether the seat itself is ready to launch an owed turn.
@@ -156,7 +154,7 @@ fn awaiting_clone(state: &State, a: &Agent) -> bool {
 pub struct TurnPlan {
     pub agent: Agent,
     pub prompt: String,
-    /// The prefix shared by the full and short prompts, kept apart from the request on replay.
+    /// The prefix kept apart from the request on replay.
     pub specification_bytes: usize,
     pub resume: bool,
     pub corrects: Option<JobId>,
@@ -164,18 +162,10 @@ pub struct TurnPlan {
     pub retry_of: Option<JobId>,
     /// Whether this retry's single automatic agy entity-404 allowance is already spent.
     pub entity_not_found_retried: bool,
-    /// The images of the news it reads (1.4.8, Claude 4).
-    pub images: Vec<String>,
-    /// A retry: the job whose images it carries into its own `io/` under the same names (M2.8).
-    pub carry: Option<JobId>,
-    /// A retry of its session's opening request (fac-626): the job that first ran it, whose prompt it runs again and
-    /// whose `io/` that prompt's text names.
-    pub request: Option<JobId>,
+    /// A retry of its session's opening request in the session it began (fac-626): the job that first ran it.
+    pub continues: Option<JobId>,
     /// The session it runs in; none, a new one.
     pub session: Option<SessionId>,
-    /// Such a retry in the session it began, with the sections it stages: sent instead when that session holds
-    /// `request`'s prompt word for word, as read at launch (fac-626).
-    pub short: Option<(String, BTreeMap<String, String>)>,
     /// The sections its prompt sends, by name: its session holds them once its model answered it (fac-620).
     pub staged: BTreeMap<String, String>,
 }
@@ -197,38 +187,28 @@ fn launchable(
     (super::checkout::launchable(state, &a) && !crate::container::unready(state, &a)).then_some((a, switch))
 }
 
-/// The plan of a due agent's turn. A `codex_exec` launch, an unwalled `codex exec`, cannot track compaction.
-pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Option<TurnPlan> {
+/// The plan of a due agent's turn.
+pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Option<TurnPlan> {
     let (launched, _) = launchable(state, state.agents.get(key)?, ctx, None)?;
     let a = &launched;
     // An opening request's retry is read against its own reply contract, whatever ran since (fac-626).
     let request = opening_retry(state, a);
-    let ((mut prompt, staged), resume, corrects) = asked(state, a, ctx, codex_exec, request)?;
-    let (mut images, carry, retry_of, entity_not_found_retried) = match a.owed.as_ref()? {
-        Owed::Wake => (super::prompt::news_images(state, a), None, None, false),
-        Owed::Retry { prompt, retries, entity_not_found_retried, .. } => {
-            (Vec::new(), carried(state, key, prompt, request), retries.clone(), *entity_not_found_retried)
+    let ((mut prompt, staged), resume, corrects) = asked(state, a, ctx, request)?;
+    let (images, retry_of, entity_not_found_retried) = match a.owed.as_ref()? {
+        Owed::Wake => (super::prompt::news_images(state, a), None, false),
+        Owed::Retry { retries, entity_not_found_retried, .. } => (0, retries.clone(), *entity_not_found_retried),
+        Owed::Continue { of, .. } => {
+            (0, Some(of.clone()), super::expiry::of(state, a).is_some_and(|j| j.entity_not_found_retried))
         }
-        Owed::Continue { of, .. } => (
-            Vec::new(),
-            None,
-            Some(of.clone()),
-            super::expiry::of(state, a).is_some_and(|j| j.entity_not_found_retried),
-        ),
-        Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (Vec::new(), None, None, false),
+        Owed::Correction { .. } | Owed::Survey | Owed::Lesson => (0, None, false),
     };
     // A session resumes only once it has started (1.4.6.4).
     let resume = resume && a.session_started;
-    let mut short = request.filter(|_| resume).map(|r| short(state, a, (r, codex_exec)));
     let mut specification = super::prompt::after_compaction(state, a);
-    if let Some(place) = crate::container::turn_line(state, a, images.len()) {
+    if let Some(place) = crate::container::turn_line(state, a, images) {
         specification.push_str(&place);
-        images.clear();
     }
     prompt.insert_str(0, &specification);
-    if let Some((text, _)) = &mut short {
-        text.insert_str(0, &specification);
-    }
     Some(TurnPlan {
         specification_bytes: specification.len(),
         prompt,
@@ -236,11 +216,8 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
         corrects,
         retry_of,
         entity_not_found_retried,
-        images,
-        carry,
-        request: request.map(|r| r.id.clone()),
+        continues: request.filter(|_| resume).map(|r| r.id.clone()),
         session: a.session.clone(),
-        short,
         staged,
         agent: launched,
     })
@@ -249,19 +226,19 @@ pub fn plan(state: &State, key: &AgentKey, ctx: Ctx<'_>, codex_exec: bool) -> Op
 type Prompted = ((String, BTreeMap<String, String>), bool, Option<JobId>);
 
 // The owed turn's prompt and the sections it stages, whether it resumes, and what it corrects.
-fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Option<&Job>) -> Option<Prompted> {
+fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, request: Option<&Job>) -> Option<Prompted> {
     use super::prompt::{Asked::Correction, Asked::Retry, rerun};
     Some(match a.owed.as_ref()? {
         Owed::Wake => {
-            let (prompt, staged) = super::prompt::turn(state, a, ctx, codex_exec);
+            let (prompt, staged) = super::prompt::turn(state, a, ctx);
             ((crate::messages::interrupts::noted(state, a, prompt), staged), super::prompt::resumes(a), None)
         }
         Owed::Retry { prompt, resume, corrects, .. } => {
             let asked = Retry(request.map(|r| &r.id));
-            (rerun(state, a, (asked, *resume, codex_exec), prompt), *resume, corrects.clone())
+            (rerun(state, a, (asked, *resume), prompt), *resume, corrects.clone())
         }
         Owed::Continue { of, corrects, .. } => {
-            let go_on = rerun(state, a, (Retry(Some(of)), true, codex_exec), super::expiry::GO_ON);
+            let go_on = rerun(state, a, (Retry(Some(of)), true), super::expiry::GO_ON);
             (go_on, true, corrects.clone())
         }
         Owed::Correction { of, reason, .. } if a.retiring.is_some() => {
@@ -273,7 +250,7 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
         }
         Owed::Correction { of, reason, .. } => {
             let refused = format!("Your reply was refused: {reason}. Reply again, fixed.");
-            (rerun(state, a, (Correction(of), true, codex_exec), &refused), true, Some(of.clone()))
+            (rerun(state, a, (Correction(of), true), &refused), true, Some(of.clone()))
         }
     })
 }
@@ -284,37 +261,9 @@ pub(super) fn opening_retry<'s>(state: &'s State, a: &Agent) -> Option<&'s Job> 
     request.as_ref().and_then(|r| state.jobs.get(r)).filter(|j| j.opening && !j.stdin.is_empty())
 }
 
-// Only an opening request, in the session it began, may run short (fac-626).
-fn short(state: &State, a: &Agent, request: (&Job, bool)) -> (String, BTreeMap<String, String>) {
-    let cut = matches!(&a.owed, Some(Owed::Retry { prompt, .. }) if prompt.starts_with(CUT_NOTE));
-    super::prompt::continuation(state, a, request, cut)
-}
-
 /// The job whose prompt carries the request `job` ran (fac-626): an opening request's first try, else its own.
 pub(super) fn request_of<'s>(state: &'s State, job: &'s Job) -> &'s Job {
     job.continues.as_ref().and_then(|r| state.jobs.get(r)).unwrap_or(job)
-}
-
-// An opening request's retry takes its images from the latest of its tries holding them (fac-626); any other
-// retry, from the try its text was taken from.
-pub(super) fn carried(state: &State, key: &AgentKey, prompt: &str, request: Option<&Job>) -> Option<JobId> {
-    let Some(first) = request else { return retried(state, key, prompt) };
-    let tries = state.jobs.values().filter(|j| j.id == first.id || j.continues.as_ref() == Some(&first.id));
-    tries.filter(|j| &j.owner == key && !j.io_copies.is_empty()).map(|j| j.id.clone()).max()
-}
-
-fn retried(state: &State, key: &AgentKey, prompt: &str) -> Option<JobId> {
-    state
-        .jobs
-        .values()
-        .filter(|j| {
-            &j.owner == key
-                && !j.io_copies.is_empty()
-                && !j.request_text().is_empty()
-                && prompt.ends_with(j.request_text())
-        })
-        .map(|j| j.id.clone())
-        .max()
 }
 
 /// The job of an owed turn is recorded, `launching` (1.4.3.1).
@@ -334,7 +283,6 @@ pub fn prepared(state: &State, job: &Job, session: Option<&str>, ctx: Ctx<'_>) -
         consume_news(&mut a, p.next_seq);
     }
     super::closing::launched(&mut a);
-    super::prompt::held::launched(&mut a, job);
     // A retry of an opening request keeps that request's prompt to run again, any retry notes with it (fac-626).
     if job.corrects.is_none() && !super::closing::ending_turn(agent) {
         let request = request_of(state, job);

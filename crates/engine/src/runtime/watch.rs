@@ -8,9 +8,8 @@ use std::time::Duration;
 
 use mork_core::agents::recovery;
 use mork_core::decide::{Event, JobEnd, SessionSeen};
-use mork_core::state::Change;
 use mork_types::config::Cli;
-use mork_types::job::{ExitRecord, JobKind, WallMode};
+use mork_types::job::{ExitRecord, JobKind};
 use mork_types::seen::{StepList, TurnView};
 use mork_types::state::{Job, JobStatus};
 use mork_types::{AgentKey, JobId};
@@ -18,8 +17,8 @@ use serde_json::Value;
 
 use super::{Engine, Live};
 use crate::jobs::folder::{JobDir, REPORTED};
+use crate::jobs::procs;
 use crate::jobs::stamps::Stamps;
-use crate::jobs::{procs, published};
 use crate::secrets::Secrets;
 use crate::{builds, cli, clock};
 
@@ -27,7 +26,7 @@ pub(super) const CLAIM_WAIT: Duration = Duration::from_secs(5);
 // What is read of a retained stream's end, to show its turn again after a restart.
 const RESTORE_MAX: u64 = 4 * 1024 * 1024;
 
-pub(super) fn cli_of_argv(argv: &[String]) -> Option<Cli> {
+fn cli_of_argv(argv: &[String]) -> Option<Cli> {
     let first = argv.first()?;
     cli::of_program(first)
 }
@@ -119,27 +118,16 @@ impl Engine {
     }
 
     // A Claude turn's first usable report is its reply: a background task's later notification would only
-    // ask for another (fac-321). Its supervisor sees what is asked to end go, and records its exit as ever.
+    // ask for another (fac-321). Its Mini-Mork sees what is asked to end go, and records its exit as ever.
     fn end_reported(&mut self, id: &JobId, dir: &JobDir) {
         let stopping = self.state.jobs.get(id).is_none_or(|j| j.stop_requested);
-        let wall = self.state.jobs.get(id).map(|j| j.spec.wall);
-        let contained = self.in_container(id);
         let Some(live) = self.live.get_mut(id) else { return };
         let reported = matches!(&live.stream.result, Some(Ok(v)) if !v.is_string());
         if stopping || live.ended || live.cli != Some(Cli::Claude) || !reported {
             return;
         }
-        if contained {
-            live.ended = true;
-            return self.ask_end(id, dir, REPORTED);
-        }
-        let Ok(Some(run)) = dir.run() else { return };
         live.ended = true;
-        if wall == Some(WallMode::None) {
-            procs::signal_all(&procs::unwalled(run.pgid, id.as_str(), None), procs::libc_sig::TERM);
-        } else if procs::start_time(run.init_pid) == Some(run.init_start) {
-            procs::term_walled(&run.pidns, run.init_pid);
-        }
+        self.ask_end(id, dir, REPORTED);
     }
 
     // Only complete lines are read: at the end, a last line without its newline is logged and ignored (1.4.7.4).
@@ -158,7 +146,6 @@ impl Engine {
         self.keep_masks(id);
         let complete = buf.iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
         let now = clock::now_ms();
-        let app_server = self.state.jobs.get(id).is_some_and(|j| cli::app_server(&j.spec));
         let live = self.live_of(id);
         let mut end = live.offset;
         for raw in buf[..complete].split_inclusive(|&b| b == b'\n') {
@@ -167,7 +154,7 @@ impl Engine {
             live.stream.at = if live.stamps.covers(end) { live.stamps.at(end) } else { Some(now) };
             let line = String::from_utf8_lossy(raw);
             if let Some(c) = live.cli {
-                cli::read_line(c, app_server, &mut live.stream, line.trim_end_matches('\n'), end);
+                cli::read_line(c, &mut live.stream, line.trim_end_matches('\n'), end);
             }
             // What lies at or before the applied position was applied before (1.4.7.2).
             if end <= live.replayed_to {
@@ -262,7 +249,7 @@ impl Engine {
             end += raw.len() as u64;
             st.at = stamps.at(end);
             let line = String::from_utf8_lossy(raw);
-            cli::read_line(cli, cli::app_server(&job.spec), &mut st, line.trim_end(), end);
+            cli::read_line(cli, &mut st, line.trim_end(), end);
         }
         // Read only once its job ended: what it left running ended with it.
         cli::turn::close(&mut st, stamps.last().max(job.settled_ms));
@@ -280,7 +267,7 @@ impl Engine {
         }
         let exit = dir.exit().ok().flatten();
         if exit.is_none() {
-            self.end_leftovers(&dir, &job.spec.wall, id);
+            self.end_leftovers(&dir, id);
         }
         if job.kind == JobKind::Build {
             self.settle_build(&job, exit.as_ref());
@@ -304,27 +291,8 @@ impl Engine {
         if cli_of(&self.state, id) == Some(Cli::Vibe) {
             self.settle_vibe_flags(&job, &stream);
         }
-        let mut end = self.end_of(&job, &dir, exit.as_ref(), (stream.result, session));
-        // The reply's images become copies read beneath this job's `$MORK_IO`, before anything reads them (fac-278).
-        let copies = if let JobEnd::Finished { reply: Ok(reply), .. } = &mut end {
-            published::publish(&self.opts.home.jobs(), id.as_str(), &dir.mork_io(&job.spec), reply)
-        } else {
-            Vec::new()
-        };
-        let decision = self.apply(&Event::JobEnded { id: id.clone(), end });
-        if !copies.is_empty() {
-            // A corrected reply can still settle as applied, so keep only copies a message actually uses.
-            let kept: BTreeSet<&str> = decision
-                .changes
-                .iter()
-                .filter_map(|change| match change {
-                    Change::AddMessage(message) => Some(message.images.iter().map(String::as_str)),
-                    _ => None,
-                })
-                .flatten()
-                .collect();
-            published::remove_copies(copies.into_iter().filter(|path| !kept.contains(path.as_str())));
-        }
+        let end = self.end_of(&job, &dir, exit.as_ref(), (stream.result, session));
+        self.apply(&Event::JobEnded { id: id.clone(), end });
         self.close_turn(id);
         self.live.remove(id);
         // Applied: what it brought out is kept elsewhere, or was refused.
@@ -352,10 +320,6 @@ impl Engine {
     fn read_session(&mut self, job: &mork_types::state::Job, dir: &JobDir) -> (cli::StreamState, SessionSeen) {
         self.read_lines(&job.id, dir, true);
         let mut stream = self.live.get(&job.id).map(|l| l.stream.clone()).unwrap_or_default();
-        if self.live.get(&job.id).and_then(|l| l.cli) == Some(Cli::Codex) {
-            let last = std::fs::read_to_string(dir.io().join("last-message.json")).ok();
-            cli::codex::finish(&mut stream, last.as_deref());
-        }
         if self.live.get(&job.id).and_then(|l| l.cli) == Some(Cli::Agy) {
             let stderr = std::fs::read_to_string(dir.err()).unwrap_or_default();
             cli::agy::settle(&job.spec.argv, &mut stream, &stderr);
@@ -391,7 +355,7 @@ impl Engine {
     pub(super) fn settle_cut(&mut self, id: &JobId) {
         let Some(job) = self.state.jobs.get(id).cloned() else { return };
         let dir = self.job_dir(id);
-        self.end_leftovers(&dir, &job.spec.wall, id);
+        self.end_leftovers(&dir, id);
         if job.kind == JobKind::Build {
             let commit = builds::commit_of(&job.spec);
             self.apply(&Event::BuildEnded { id: id.clone(), commit, result: Err("cut".into()), pinned: None });
@@ -419,12 +383,9 @@ impl Engine {
         self.stream_seen(id);
     }
 
-    pub(super) fn end_leftovers(&self, dir: &JobDir, wall: &WallMode, id: &JobId) {
-        let Ok(Some(run)) = dir.run() else { return };
-        if *wall == WallMode::None {
-            let _ = procs::end_unwalled(run.pgid, id.as_str(), None);
-        } else if procs::start_time(run.init_pid) == Some(run.init_start) {
-            let _ = procs::end_walled(&run.pidns, run.init_pid);
+    pub(super) fn end_leftovers(&self, dir: &JobDir, id: &JobId) {
+        if let Ok(Some(run)) = dir.run() {
+            let _ = procs::end_job(run.pgid, id.as_str(), None);
         }
     }
 
@@ -454,7 +415,6 @@ impl Engine {
             self.apply(&Event::JobEnded { id: id.clone(), end: JobEnd::Stopped });
             return;
         }
-        let wall = self.state.jobs.get(id).map(|j| j.spec.wall).unwrap_or(WallMode::Full);
-        self.end_leftovers(&dir, &wall, id);
+        self.end_leftovers(&dir, id);
     }
 }

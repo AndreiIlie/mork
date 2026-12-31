@@ -2,7 +2,7 @@
 // changes go to the project's records. A save that fails keeps the container.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mork_core::container::clones;
@@ -82,7 +82,7 @@ impl Packing<'_> {
         }
         container_work::received(&dir.out(), &dir.io(), false).map_err(io::Error::other)?;
         let into = self.folder.keeping().join("unpacked");
-        super::work::fresh_dir(&into).map_err(io::Error::other)?;
+        fresh_dir(&into)?;
         crate::jobs::container_work::unpack(self.c.home.root(), &dir.io().join(KEPT), &into.join("all"))
             .map_err(io::Error::other)?;
         Ok(into)
@@ -121,4 +121,13 @@ fn ended(dir: &JobDir) -> io::Result<ExitRecord> {
         clock::sleep(STEP);
     }
     Err(io::Error::other(format!("it was still being packed after {} minutes", LONGEST.as_secs() / 60)))
+}
+
+// Made empty: one left over from a try cut short is removed first.
+fn fresh_dir(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::create_dir_all(dir)
 }

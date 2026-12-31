@@ -20,8 +20,8 @@ from builder import (
     results, round_asked, rounds, there, work,
 )
 from common import (
-    HOME, IMAGE, ROOT, SEATS, check, cleaned, container, ctl, did, docker, ends_without_mork, entities, environment,
-    git, host_project, inside, kill_main, kill_mini, lay_out, line, log, messages, play, prompts, run_inside, scene,
+    HOME, IMAGE, ROOT, check, cleaned, container, ctl, did, docker, ends_without_mork, entities, environment,
+    git, inside, kill_main, kill_mini, lay_out, line, log, messages, other_project, play, prompts, run_inside, scene,
     sign_in, skip, start, stuck, tell, turns, wait, within, write,
 )
 
@@ -164,17 +164,16 @@ def a_day_passes():
 
 
 def prepare():
-    # Two more projects with containers: one whose reviews would need the host's own files, and one with a suite alone.
-    more = "\n".join(f"""[projects.{name}]
-repo = "{ROOT}/{at}"
+    # Another project, with a suite alone.
+    more = f"""[projects.bare]
+repo = "{ROOT}/solo"
 test = "true"
 {CONTAINER}
 board = {{ kind = "markdown", path = "{ROOT}/solo-board" }}
-{own}""" for name, at, own in (("copied", "copied", 'copy = ["settings.local"]'), ("bare", "solo", "")))
+"""
     lay_out("", f"install = \"sh tools/install.sh\"\nchecks = '{CHECKS}'",
-            f'{SEATS}[seats.review-foreman]\nwall = "none"\n{more}', ["Not started."], own="", test=SUITE)
-    host_project(["Not started."])
-    git("init", "-q", "-b", "master", f"{ROOT}/copied")
+            more, ["Not started."], own="", test=SUITE)
+    other_project(["Not started."])
     write(f"{ROOT}/repo/.gitignore", "node_modules/\n")
     os.makedirs(f"{ROOT}/repo/tools")
     for name, does in COMMANDS.items():
@@ -186,16 +185,8 @@ board = {{ kind = "markdown", path = "{ROOT}/solo-board" }}
     sign_in("demo-access-1")
 
 
-def refusals():
-    scene("1. A review that would need files of the host's checkout is refused, and nothing is made")
-    made = lambda: common.rows("select kind, id from entities where kind in ('card', 'agent', 'container')")
-    ok, said = ctl("review.branch", "copied", "any", "--difficulty", "2.0")
-    check("a branch of a project that copies files of the host's checkout", not ok and "`copy`" in said and not made(),
-          said)
-
-
 def verifying():
-    scene("2. The branch, merged with the newer base, is verified in a container that no seat has")
+    scene("1. The branch, merged with the newer base, is verified in a container that no seat has")
     head = commit("repo", BRANCH, "Add one.txt", one="one\n", two="two\n")
     base = commit("repo", "master", "Move the base", base="newer\n")
     review()
@@ -253,7 +244,7 @@ def docker_mounts(box):
 
 
 def failing():
-    scene("3. The review fails and ends: its containers go, and its findings stay on the host")
+    scene("2. The review fails and ends: its containers go, and its findings stay on the host")
     look = finding("text", "one.txt", "one.txt has the wrong word", f"Run `sh {FOUND}/existing/<n>/index.sh`.",
                    index_sh=builder.SCRIPT, wanted="fixed\n")
     # Each new session of the reviewer is told this first task again: what it does once comes in a message of its own.
@@ -284,7 +275,7 @@ def failing():
 
 
 def distrusting(wrote):
-    scene("4. The next review keeps seats and findings; a run that can't be trusted or is lost waits for `resume`")
+    scene("3. The next review keeps seats and findings; a run that can't be trusted or is lost waits for `resume`")
     commit("repo", BRANCH, "Correct one.txt", one="fixed\n")
     common.PLACES.clear()
     review()
@@ -332,7 +323,7 @@ def distrusting(wrote):
 
 
 def superseding(old, box):
-    scene("5. A new commit during the review is verified afresh, and the seats' containers stay")
+    scene("4. A new commit during the review is verified afresh, and the seats' containers stay")
     seats = {s: container(s)["id"] for s in (FOREMAN, REVIEWER)}
     commit("repo", BRANCH, "Add three.txt", three="three\n")
     review()
@@ -375,7 +366,7 @@ def settled():
 
 
 def passing():
-    scene("6. The corrected branch passes, and its findings' folders go")
+    scene("5. The corrected branch passes, and its findings' folders go")
     commit("repo", BRANCH, "Correct two files", two="two\ntoo\n", three="3\n")
     common.PLACES.clear()
     review()
@@ -418,7 +409,7 @@ def changed_image(does="true"):
 
 
 def remembering():
-    scene("7. A suite's pass is remembered for its tree, command and image")
+    scene("6. A suite's pass is remembered for its tree, command and image")
     before, asked = len(results("suite.result")), len(rounds())
     review()
     at, box = candidate()
@@ -440,7 +431,7 @@ def remembering():
 
 
 def closing():
-    scene("8. `close` during the verification leaves nothing")
+    scene("7. `close` during the verification leaves nothing")
     commit("repo", BRANCH, "Change one.txt", one="other\n")
     common.PLACES.clear()
     review()
@@ -452,7 +443,7 @@ def closing():
 
 
 def bare():
-    scene("9. With no checks and a remembered suite no container is made")
+    scene("8. With no checks and a remembered suite no container is made")
     this, foreman = f"branch-bare-{BRANCH}", f"branch-bare-{BRANCH}/foreman"
     commit("solo", BRANCH, "Add one.txt", one="one\n")
     review("bare")
@@ -502,7 +493,7 @@ def host_side(job):
 
 
 def making_candidates():
-    scene("10. A candidate is made in a container of its own, which goes however it ends")
+    scene("9. A candidate is made in a container of its own, which goes however it ends")
     git("branch", "clash", BRANCH)
     clash, this = commit("repo", "clash", "Add another base.txt", base="mine\n"), "branch-demo-clash"
     named = len(results("container.named"))
@@ -585,7 +576,7 @@ def docker_away():
 
 
 def host():
-    scene("11. The host ran nothing of the project's")
+    scene("10. The host ran nothing of the project's")
     elsewhere = {(what, common.apart(what, j)) for what, j in work() if not j["spec"].get("container")}
     check(f"of all {len(work())} jobs, turns or not, those in no recorded container were candidates, each made in one of"
           " its own", elsewhere == {("candidate", True)}, elsewhere)
@@ -603,7 +594,6 @@ def run():
     prepare()
     start()
     common.PLACES.clear()
-    refusals()
     verifying()
     superseding(*distrusting(failing()))
     passing()

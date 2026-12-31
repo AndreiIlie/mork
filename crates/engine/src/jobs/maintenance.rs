@@ -1,4 +1,4 @@
-//! The account commands that run on the host and in no wall: Mork's own, which renew the logins and read the usage, and
+//! The account commands that run on the host: Mork's own, which renew the logins and read the usage, and
 //! the operator's sign-ins. [`Op`] lists them all, so nothing that a seat, a card or a project names can run here.
 
 use std::collections::BTreeMap;
@@ -41,7 +41,7 @@ pub enum Account<'a> {
     Vibe,
 }
 
-// In no wall, Claude would also read the project settings and MCP servers of the folders above its own.
+// On the host, Claude would also read the project settings and MCP servers of the folders above its own.
 const CLAUDE: [&str; 10] = [
     "claude",
     "-p",
@@ -177,7 +177,7 @@ impl Run {
         drive: impl FnOnce(Option<ChildStdin>, &Receiver<String>, &mut Started<'_>) -> io::Result<T>,
     ) -> io::Result<T> {
         let _tmp = Scratch::make(self.tmp.clone())?;
-        proclog::record(&self.root, "limits", &self.argv, &self.cwd, false);
+        proclog::record(&self.root, "limits", &self.argv, &self.cwd);
         let mut cmd = guard(&self.argv);
         cmd.env_clear().envs(&self.env).current_dir(&self.cwd);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());

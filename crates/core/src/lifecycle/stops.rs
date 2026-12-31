@@ -276,8 +276,7 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
         asks::close_one(&mut p, &a.id);
     }
     crate::agents::closing::card_ended(&mut p, &cid, true, ctx.config);
-    // The head is taken into the mirror first; the clone goes once it is (4.13.6, R8).
-    crate::queue::landing::clone_goes(&mut p, &cid, run, true);
+    crate::queue::landing::clone_goes(&mut p, &cid, run);
     if let Some(n) = pr {
         p.post(
             id,

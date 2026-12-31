@@ -1,4 +1,4 @@
-// A build's `io/web-dist` is made inside its wall: read through descriptors, it is copied following no link (M1.1).
+// A build's `io/web-dist` is made inside its container: read through descriptors, it is copied following no link (M1.1).
 
 use std::fs::File;
 use std::path::{Path, PathBuf};

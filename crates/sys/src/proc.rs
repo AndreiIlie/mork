@@ -47,14 +47,6 @@ pub fn kill(pid: i32, sig: i32) -> io::Result<bool> {
     if err.raw_os_error() == Some(libc::ESRCH) { Ok(false) } else { Err(err) }
 }
 
-/// Milliseconds of `CLOCK_MONOTONIC`, a reading that stays comparable across an `exec`.
-pub fn monotonic_ms() -> u64 {
-    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: clock_gettime writes one timespec we own; this clock always exists on Linux.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
-    u64::try_from(now.tv_sec).unwrap_or(0) * 1000 + u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000
-}
-
 /// Reaps a child by pid without waiting (M3.24): `Ok(None)` while it runs, else its exit code,
 /// 128 plus the signal's number for a signal.
 pub fn try_reap(pid: i32) -> io::Result<Option<i32>> {
@@ -70,15 +62,7 @@ pub fn try_reap(pid: i32) -> io::Result<Option<i32>> {
     Ok(Some(if libc::WIFSIGNALED(status) { 128 + libc::WTERMSIG(status) } else { libc::WEXITSTATUS(status) }))
 }
 
-/// Sets no-new-privileges for this process and what it execs.
-pub fn set_no_new_privs() -> io::Result<()> {
-    // SAFETY: prctl with integer arguments only.
-    let r = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
-    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
-}
-
-/// Closes every descriptor from `min` up.
-pub fn close_fds_from(min: i32) -> io::Result<()> {
+fn close_fds_from(min: i32) -> io::Result<()> {
     // SAFETY: close_range takes integers; closing descriptors we don't use is the point.
     let r = unsafe { libc::syscall(libc::SYS_close_range, min.cast_unsigned(), u32::MAX, 0u32) };
     if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
@@ -119,9 +103,9 @@ pub fn term_requested() -> bool {
 }
 
 /// The child never outlives the caller (SIGKILL on parent death); every descriptor above the
-/// kept ones is closed; `own_group` is the unwalled path's group (1.4.4.1).
-pub fn prepare_wall_spawn(cmd: &mut std::process::Command, keep: Option<i32>, own_group: bool) {
-    prepare_spawn(cmd, keep, None, own_group, libc::SIGKILL);
+/// kept one, which it has as 3, is closed. It leads a group of its own.
+pub fn prepare_child_spawn(cmd: &mut std::process::Command, keep: Option<i32>) {
+    prepare_spawn(cmd, keep, libc::SIGKILL);
 }
 
 /// Guard for a short command (M3.34): SIGTERM on caller death kills its whole group; a subreaper
@@ -140,7 +124,7 @@ pub fn prepare_guard_spawn(cmd: &mut std::process::Command) {
             Ok(())
         });
     }
-    prepare_spawn(cmd, None, None, true, libc::SIGTERM);
+    prepare_spawn(cmd, None, libc::SIGTERM);
 }
 
 /// The child never outlives the caller (SIGKILL on parent death) and leads its own group. Only descriptors that close at
@@ -182,39 +166,23 @@ fn die_with(parent: i32, death: i32) -> io::Result<()> {
     Ok(())
 }
 
-/// Preserves both the bwrap status pipe and the wall's bootstrap socket until exec.
-pub fn prepare_bridge_spawn(cmd: &mut std::process::Command, status: i32, bridge: i32) {
-    prepare_spawn(cmd, Some(status), Some(bridge), false, libc::SIGKILL);
-}
-
-fn prepare_spawn(cmd: &mut std::process::Command, keep: Option<i32>, bridge: Option<i32>, own_group: bool, death: i32) {
+fn prepare_spawn(cmd: &mut std::process::Command, keep: Option<i32>, death: i32) {
     let parent = std::process::id().cast_signed();
     let hook = move || -> io::Result<()> {
         die_with(parent, death)?;
         // SAFETY: fcntl, dup2 and setpgid with integers, in the child between fork and exec; all are async-signal-safe.
         unsafe {
-            // Preserve the bridge source before descriptor 3 can be overwritten.
-            let bridge_copy = bridge.map(|fd| libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 5));
-            if bridge_copy == Some(-1) {
-                return Err(io::Error::last_os_error());
-            }
             if let Some(fd) = keep {
                 let r = if fd == 3 { libc::fcntl(3, libc::F_SETFD, 0) } else { libc::dup2(fd, 3) };
                 if r == -1 {
                     return Err(io::Error::last_os_error());
                 }
             }
-            if let Some(fd) = bridge_copy
-                && libc::dup2(fd, crate::wall_bridge::BRIDGE_FD) < 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            if own_group && libc::setpgid(0, 0) != 0 {
+            if libc::setpgid(0, 0) != 0 {
                 return Err(io::Error::last_os_error());
             }
         }
-        let first = 3 + i32::from(keep.is_some()) + i32::from(bridge.is_some());
-        close_fds_from(first)
+        close_fds_from(3 + i32::from(keep.is_some()))
     };
     // SAFETY: the hook calls only async-signal-safe functions (prctl, getppid, _exit, dup2,
     // setpgid, close_range), and allocates nothing.

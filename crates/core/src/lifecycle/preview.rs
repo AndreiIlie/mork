@@ -48,10 +48,9 @@ pub fn serves<'a>(card: &Card, config: &'a Config) -> Option<(&'a str, u16)> {
     Some((command, card.port?))
 }
 
-/// Every card whose preview should run, the operator having turned it on, with its command and port: those that run in
-/// their builder's container (`contained`), or those that run on the host.
-pub fn wanted<'a>(state: &State, config: &'a Config, contained: bool) -> Vec<(CardId, &'a str, u16)> {
-    let on = state.cards.values().filter(|c| c.preview && clones::owns(c) == contained);
+/// Every card whose preview should run, the operator having turned it on, with its command and port.
+pub fn wanted<'a>(state: &State, config: &'a Config) -> Vec<(CardId, &'a str, u16)> {
+    let on = state.cards.values().filter(|c| c.preview && clones::owns(c));
     on.filter_map(|c| serves(c, config).map(|(cmd, port)| (c.id.clone(), cmd, port))).collect()
 }
 
@@ -118,7 +117,7 @@ fn servable<'a>(state: &'a State, card: &str, config: &Config, demo: bool, stop:
     if demo && c.stage == Stage::Brief {
         return Err(format!("{card} is at brief: nothing is built yet to demo"));
     }
-    if clones::owns(c) && !stop {
+    if !stop {
         place(state, c, config)?;
     }
     Ok(c)
@@ -191,14 +190,8 @@ pub fn line(state: &State, a: &Agent, config: &Config) -> Option<String> {
     let project = config.projects.get(c.project.as_str())?;
     let command = project.preview.as_deref()?;
     let port = c.port.filter(|_| c.mode == Mode::Full)?;
-    if clones::owns(c) {
-        return Some(format!(
-            "{id}'s preview runs only on the operator's call, his /preview or /demo in its room: Mork then runs `{command}` in the builder's container, in its clone, and he opens it at {}. While it is on, each container of {id}'s seats reaches it at `http://127.0.0.1:{port}/` (`MORK_PORT`); its output is in `{LOG}` of the builder's clone. The builder leaves that port free for it and has Git ignore what the command writes. No seat starts or stops it; you may suggest one to him. While it is on, its builder may restart it (`mork ctl preview {id} restart`) to serve the clone's current code.",
-            url(&id, port)
-        ));
-    }
     Some(format!(
-        "{id}'s preview runs only on the operator's call, his /preview or /demo in its room: the engine then runs `{command}` in its clone and serves it at {} (`MORK_PORT`), its output in `{LOG}`. No seat starts or stops it; you may suggest one to him. While it is on, its builder may restart it (`preview {id} restart`) to serve the clone's current code.",
+        "{id}'s preview runs only on the operator's call, his /preview or /demo in its room: Mork then runs `{command}` in the builder's container, in its clone, and he opens it at {}. While it is on, each container of {id}'s seats reaches it at `http://127.0.0.1:{port}/` (`MORK_PORT`); its output is in `{LOG}` of the builder's clone. The builder leaves that port free for it and has Git ignore what the command writes. No seat starts or stops it; you may suggest one to him. While it is on, its builder may restart it (`mork ctl preview {id} restart`) to serve the clone's current code.",
         url(&id, port)
     ))
 }

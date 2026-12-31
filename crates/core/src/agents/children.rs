@@ -205,7 +205,7 @@ pub fn replied(p: &mut Poster<'_>, card: &Card, who: &Who, r: &Reply, job: &Job)
     }
     let completion = finished && !asks;
     // The folders of its findings reach the foreman's clone only as a turn starts, so its report starts one.
-    let waits = completion && who.role == Role::Reviewer && crate::container::rounds::reviews(card);
+    let waits = completion && who.role == Role::Reviewer;
     // A turn that outlived its round's end still answers for it: the room keeps that verdict, which wakes nobody.
     if let Some(n) = late_verdict(card, who, r, job) {
         crate::reviews::retire::mark_last(p, n);
@@ -251,7 +251,7 @@ pub(super) fn refused(p: &mut Poster<'_>, a: &mut Agent, cli: mork_types::config
     }
     let next = match stays {
         Some(why) => why,
-        None => super::models::next(ctx.config, a, super::models::standing(p.state, a)).map_or_else(
+        None => super::models::next(ctx.config, a).map_or_else(
             || "No other CLI is open.".into(),
             |c| format!("Its next turn runs on {} {} {}.", super::models::cli_name(c.cli), c.model, c.effort.as_str()),
         ),
@@ -379,33 +379,21 @@ pub(crate) fn drop_wake(a: &mut Agent) {
 }
 
 /// What a child's new session is told of its foreman and its folder.
-pub(super) fn line(state: &State, a: &Agent) -> Option<String> {
+pub(super) fn line(a: &Agent) -> Option<String> {
     let parent = a.parent.as_ref().filter(|_| is_child(a))?;
     let card = parent.as_str().split('/').next().unwrap_or_default();
     let room = format!("{card}'s room");
     let (ends, folder) = match a.role {
-        Role::Researcher if crate::container::clones::has(state, a) => (
+        Role::Researcher => (
             "`reported` or `blocked`",
             "You work in a clone of the card's of your own; nothing you write there reaches any other seat's."
                 .to_owned(),
         ),
-        Role::Researcher => (
-            "`reported` or `blocked`",
-            "You work in a folder of your own; the card's clone, at `$MORK_CLONE`, is yours to read, never to write."
-                .to_owned(),
-        ),
-        Role::Reviewer if crate::container::clones::has(state, a) => (
+        Role::Reviewer => (
             "`review-pass`, `review-fail` or `blocked`",
             format!(
                 "You review in a clone of your own, at the commit under review: run what you need there. No other seat sees it. Write each finding under `.git/mork/findings/new/<name>/`, any short name, and leave your reply's `findings` empty: Mork takes the folders with your verdict, numbers them and gives them to your foreman. From then on each is under `.git/mork/findings/existing/<n>/`, <n> its number, and you alone revise it there. One of yours that was settled and came back is a new folder. {}",
                 crate::reviews::registry::WRITE
-            ),
-        ),
-        Role::Reviewer => (
-            "`review-pass`, `review-fail` or `blocked`",
-            format!(
-                "You review in the card's clone, at the commit under review, beside its other reviewers: run what you need there, and change no tracked file. Save each executable proof there under `.git/mork/proofs/`, named by its finding, and keep that path out of the finding's proof text; your foreman puts the ones it keeps into the round's folder there, and you rerun an earlier round's from its own `round-<n>/` folder. {}",
-                crate::reviews::verdict::PROOF_RULE
             ),
         ),
         Role::Builder | Role::Foreman => return None,

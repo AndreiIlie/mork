@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::jobs::docker_attach::owned::SOCKET_DIR;
 use crate::jobs::mini::Folder;
-use crate::snapshots::tree;
+use crate::tree;
 
 const MOST_BYTES: u64 = 256 << 20;
 const MOST_FILES: usize = 5000;

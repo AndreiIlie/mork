@@ -7,7 +7,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mork_types::JobId;
-use mork_types::config::Cli;
 use mork_types::job::JobKind;
 use mork_types::state::Job;
 
@@ -47,10 +46,7 @@ impl Engine {
     pub(super) fn keep_masks(&mut self, id: &JobId) {
         // Before the secrets are read, so a change meanwhile is seen the next time.
         let Some(login) = self.login_read(id).filter(|l| self.live_of(id).login != Some(*l)) else { return };
-        // Only these two sign in from the turn's own home.
-        let copied = matches!(super::watch::cli_of(&self.state, id), Some(Cli::Agy | Cli::Vibe));
-        let own = self.own_home(id).filter(|_| copied).map(Path::to_path_buf);
-        let mut digests = Secrets::login_digests(&self.opts.home, own.as_deref());
+        let mut digests = Secrets::login_digests(&self.opts.home);
         if self.live_of(id).login.is_none() {
             digests.extend(self.earlier_digests(id));
         }
@@ -77,23 +73,8 @@ impl Engine {
     fn login_read(&self, id: &JobId) -> Option<Stamp> {
         let job = self.state.jobs.get(id)?;
         let cli = super::watch::cli_of(&self.state, id)?;
-        if let Some(c) = &job.spec.container {
-            let dir = Folder::of(&self.opts.home, &c.name).ok()?.login();
-            return login_files::stamp(&dir, Path::new(crate::container_login::handed_name(cli)));
-        }
-        let logins = self.opts.home.logins();
-        match cli {
-            Cli::Claude => {
-                let dir = login_files::claude_dir(job.account.as_deref()?);
-                login_files::stamp(&logins, &dir.join(login_files::CLAUDE_CREDENTIALS))
-            }
-            Cli::Codex => login_files::stamp(&logins, Path::new(login_files::CODEX)),
-            Cli::Agy => crate::agy_login::stamp(self.own_home(id)?),
-            Cli::Vibe => crate::vibe_login::stamp(self.own_home(id)?),
-        }
-    }
-
-    fn own_home(&self, id: &JobId) -> Option<&Path> {
-        self.state.jobs.get(id)?.spec.env.get("HOME").map(Path::new)
+        let c = job.spec.container.as_ref()?;
+        let dir = Folder::of(&self.opts.home, &c.name).ok()?.login();
+        login_files::stamp(&dir, Path::new(crate::container_login::handed_name(cli)))
     }
 }

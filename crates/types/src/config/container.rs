@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// `[projects.<name>.container]`: the seats of the project's report cards run in Docker containers of this image.
+/// `[projects.<name>.container]`: the project's seats and commands run in Docker containers of this image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContainerConfig {

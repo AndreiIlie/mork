@@ -1,5 +1,5 @@
 //! Claude's settings file, `~/.claude/settings.json` (F-A3): its `env` block's telemetry
-//! variables, passed into every wall explicitly (1.4.8, Claude 5); and the operator's output style (fac-596).
+//! variables, passed into every turn explicitly (1.4.8, Claude 5); and the operator's output style (fac-596).
 
 use std::collections::BTreeMap;
 use std::path::Path;

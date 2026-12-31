@@ -121,12 +121,13 @@ struct Tunnel {
 
 impl Tunnel {
     fn open(home: &Home, cfg: &TunnelConfig) -> Result<Self, String> {
-        let input = super::wall_ports::tunnel_input(home, cfg.port).map_err(|e| format!("tunnel reservation: {e}"))?;
+        let input =
+            super::service_ports::tunnel_input(home, cfg.port).map_err(|e| format!("tunnel reservation: {e}"))?;
         let scratch =
             Scratch::make(&home.run_dir().join("web-tunnels"), &crate::random::uuid().map_err(|e| e.to_string())?)?;
         let errors = scratch.secret("ssh.err", "")?;
         let args = argv(cfg, &scratch.socket());
-        proclog::record(home.root(), "web-tunnel", &args, "", false);
+        proclog::record(home.root(), "web-tunnel", &args, "");
         let mut cmd = launch::guard(&args);
         launch::without_git_env(&mut cmd);
         cmd.stdin(Stdio::from(input)).stdout(Stdio::null()).stderr(File::create(&errors).map_err(|e| e.to_string())?);

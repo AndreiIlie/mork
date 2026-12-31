@@ -108,7 +108,7 @@ impl Tunnel {
         let (program, args) = argv.split_first().ok_or("an empty argv")?;
         let mut cmd = Command::new(program);
         cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).env_clear().envs(env);
-        mork_sys::prepare_wall_spawn(&mut cmd, None, true);
+        mork_sys::prepare_child_spawn(&mut cmd, None);
         let child = cmd.spawn().map_err(|e| format!("its tunnel didn't start: {e}"))?;
         let group = -i32::try_from(child.id()).unwrap_or(i32::MAX);
         let mut t = Self { child, group };

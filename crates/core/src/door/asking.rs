@@ -115,16 +115,12 @@ fn caller_went(a: &Action, stopped: &[ActionId]) -> bool {
 }
 
 // The same request in the same turn, or its sender's unresolved one, but a cut read (fac-184).
-// A file.get's file is in its job's io/, outside any other's wall: only that job shares it.
 fn same(state: &State, call: &DoorCall, stopped: &[ActionId]) -> Option<Action> {
     let alike = |a: &Action| {
         !caller_went(a, stopped)
             && !super::queue::was_busy(a)
             && parts(a).is_some_and(|(c, _)| {
-                super::alike(c, call)
-                    && (call.op != "file.get" || c.job == call.job)
-                    && ((call.turn.is_some() && c.turn == call.turn) || !settled(a))
-                    && !was_cut(a)
+                super::alike(c, call) && ((call.turn.is_some() && c.turn == call.turn) || !settled(a)) && !was_cut(a)
             })
     };
     state.actions.values().find(|a| alike(a)).cloned()

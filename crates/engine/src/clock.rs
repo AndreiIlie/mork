@@ -15,11 +15,6 @@ pub fn instant() -> Instant {
     Instant::now()
 }
 
-/// Monotonic milliseconds, for a deadline handed to another process image.
-pub fn monotonic_ms() -> u64 {
-    mork_sys::monotonic_ms()
-}
-
 /// Sleeps for real time.
 pub fn sleep(d: Duration) {
     std::thread::sleep(d);

@@ -28,20 +28,20 @@ pub(crate) fn seen(
         tried(state, &mut d, tip.as_str(), pinned, ctx.now);
         return d;
     }
-    if tip.as_str() == current || built(state, tip.as_str()) || is_landing_contained(state, tip) {
+    if tip.as_str() == current || built(state, tip.as_str()) || is_landing(state, tip) {
         return d;
     }
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("update.seen", None, json!({"tip": tip, "current": current}));
-    p.intent(Intent::StartJob { purpose: Purpose::Build { commit: tip.clone(), contained: false } });
+    p.intent(Intent::StartJob { purpose: Purpose::Build { commit: tip.clone(), contained: true } });
     p.finish(&mut d);
     d
 }
 
-// A container card moved the base there, and its landing owes the tip a build in a container.
-fn is_landing_contained(state: &State, tip: &Sha) -> bool {
+// A card moved the base there, and its landing owes the tip a build.
+fn is_landing(state: &State, tip: &Sha) -> bool {
     let at = |c: &Card| matches!(&c.landing, Some(Landing::Merge { commit, .. }) if commit.as_ref() == Some(tip));
-    state.cards.values().any(|c| c.contained && c.stage == Stage::Merging && at(c))
+    state.cards.values().any(|c| c.stage == Stage::Merging && at(c))
 }
 
 fn builds(w: &Purpose, commit: &str) -> bool {

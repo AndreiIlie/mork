@@ -1079,14 +1079,6 @@ export type Offer = {
   command: Command;
 };
 
-export type OutputFile = {
-  job: JobId;
-  agent: AgentKey;
-  name: string;
-  size: number;
-  modified_ms: number;
-};
-
 export type OverviewDeliverable = {
   n: number;
   pick?: SessionPick;
@@ -1189,7 +1181,6 @@ export type PlaceView = {
   plan?: PlanView;
   notes?: Array<string>;
   sessions?: Array<AgentRow>;
-  outputs?: Array<OutputFile>;
   lists?: Array<AgentList>;
   summaries?: Array<Summary>;
   review?: FoldedReview;

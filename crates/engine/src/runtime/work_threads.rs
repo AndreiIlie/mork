@@ -1,11 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mork_core::state::Change;
 use mork_types::action::{ActionStatus, ActionWhat};
-use mork_types::card::Mode;
-use mork_types::job::{JobSpec, Mount};
-use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{ActionId, CardId, JobId, Sha};
 
@@ -18,8 +15,6 @@ pub(super) struct Workers {
     pub settling: BTreeMap<JobId, CardId>,
     waiting: Vec<Purpose>,
     removals: BTreeSet<ActionId>,
-    // Owed checks runs whose commits' secret scan passed: planned and launched without another.
-    scanned: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -58,37 +53,7 @@ fn scan(ctx: &crate::jobs::context::Context, project: &str, base: &Sha, head: &S
     }
 }
 
-pub(super) fn prepares(purpose: &Purpose) -> bool {
-    match purpose {
-        Purpose::Clone { .. } | Purpose::Candidate { .. } => true,
-        Purpose::Bundle { base_in, recover, refresh, .. } => {
-            base_in.is_some() || recover.is_some() || refresh.is_some()
-        }
-        _ => checks_range(purpose).is_some(),
-    }
-}
-
-// A researcher works elsewhere and reads the clone through a mount, or unwalled by its path. Every wall shows peer
-// cards' clones through `RoTry`, which keeps none of them.
-fn uses_clone(job: &Job, dir: &Path) -> bool {
-    if job.settled.is_some() {
-        return false;
-    }
-    let spec: &JobSpec = &job.spec;
-    let within = |path: &str| Path::new(path).starts_with(dir);
-    let mounted = spec.mounts.iter().any(|m| match m {
-        Mount::Ro { path } | Mount::Rw { path } => within(path),
-        Mount::RoAt { src, .. } | Mount::RwAt { src, .. } => within(src),
-        _ => false,
-    });
-    mounted || within(spec.host_cwd()) || spec.env.get("MORK_CLONE").is_some_and(|path| within(path))
-}
-
 impl Workers {
-    pub(super) fn scanned(&self, purpose: &Purpose) -> bool {
-        self.scanned.contains(&purpose.key())
-    }
-
     /// Keeps `purpose` for the next tick to start again.
     pub(super) fn wait(&mut self, purpose: &Purpose) {
         if !self.waiting.contains(purpose) {
@@ -113,18 +78,11 @@ impl Engine {
             a.status == ActionStatus::Started
                 && matches!(&a.what, ActionWhat::RemoveClone { card: c, .. } | ActionWhat::RemoveTrain { card: c, .. } if c == card)
         });
-        if !preparing && !removing && !self.clone_busy(purpose, card) {
+        if !preparing && !removing {
             return false;
         }
         self.pipe.work.wait(purpose);
         true
-    }
-
-    // A new clone of a review's round replaces the folder under whoever still works in it.
-    fn clone_busy(&self, purpose: &Purpose, card: &CardId) -> bool {
-        matches!(purpose, Purpose::Clone { .. })
-            && self.state.cards.get(card).is_some_and(|c| c.mode == Mode::Review)
-            && (self.pipe.work.uses(card) || self.runs_in_clone(card))
     }
 
     pub(super) fn prepare_work(&mut self, purpose: &Purpose) {
@@ -132,10 +90,8 @@ impl Engine {
             Ok(work) => work,
             Err(why) => return self.work_refused(purpose, &why, crate::clock::now_ms()),
         };
-        // A container's run is planned below: planning it here would read the host's checks folder.
-        let host = work.contained.is_none();
-        let check = checks_range(purpose)
-            .map(|(base, head)| (base.clone(), head.clone(), self.ctx.clone(), host.then(|| self.plan_work(purpose))));
+        let check = checks_range(purpose).filter(|_| work.project.active_checks().is_some());
+        let check = check.map(|(base, head)| (base.clone(), head.clone(), self.ctx.clone()));
         let pending = Preparation { purpose: purpose.clone(), run: work.card.run, cancelled: false };
         self.pipe.work.preparing.insert(purpose.key(), pending);
         let lock = self.pipe.locks.of(&work.card.project);
@@ -143,18 +99,13 @@ impl Engine {
         std::thread::spawn(move || {
             let _held = lock.lock();
             let mut exports = Vec::new();
-            let mut prepare = || work.prepare(&purpose, &mut exports).map_err(PreparationError::Failed);
-            let result = match check {
-                Some((base, head, ctx, plan)) => {
-                    plan.map_or_else(&mut prepare, |plan| plan.map_err(PreparationError::Failed)).and_then(|plan| {
-                        if work.project.active_checks().is_some() {
-                            scan(&ctx, &work.card.project, &base, &head)?;
-                        }
-                        Ok(plan)
-                    })
+            let planned = work.prepare(&purpose, &mut exports).map_err(PreparationError::Failed);
+            let result = planned.and_then(|plan| {
+                if let Some((base, head, ctx)) = &check {
+                    scan(ctx, &work.card.project, base, head)?;
                 }
-                None => prepare(),
-            };
+                Ok(plan)
+            });
             let _ = tx.send(Input::WorkPrepared(Box::new(Prepared { purpose, result, exports })));
         });
     }
@@ -176,11 +127,6 @@ impl Engine {
         }
         let now = crate::clock::now_ms();
         match result {
-            // Planned again once any snapshot it waits for is there (fac-986).
-            Ok(plan) if plan.container.is_none() && checks_range(&purpose).is_some() => {
-                self.pipe.work.scanned.insert(purpose.key());
-                self.start_work(&purpose);
-            }
             Ok(plan) => {
                 if !self.launch_work(&purpose, plan, now) {
                     self.drop_bundles(&exports);
@@ -202,16 +148,13 @@ impl Engine {
                     p.cancelled = true;
                 }
                 self.pipe.work.waiting.retain(|w| w.key() != *key);
-                self.pipe.snapshots.forget(key);
-                self.pipe.work.scanned.remove(key);
             }
         }
     }
 
     pub(super) fn wait_to_remove(&mut self, id: &str) -> bool {
         let busy = self.state.actions.get(id).is_some_and(|a| match &a.what {
-            ActionWhat::RemoveClone { card, .. } => self.pipe.work.uses(card) || self.runs_in_clone(card),
-            ActionWhat::RemoveTrain { card, .. } => self.pipe.work.uses(card),
+            ActionWhat::RemoveClone { card, .. } | ActionWhat::RemoveTrain { card, .. } => self.pipe.work.uses(card),
             _ => false,
         });
         if !busy {
@@ -219,12 +162,6 @@ impl Engine {
         }
         self.pipe.work.removals.insert(ActionId::new(id));
         true
-    }
-
-    // A turn still in the clone, a closing turn its card's end doesn't stop among them, keeps it (fac-506).
-    fn runs_in_clone(&self, card: &CardId) -> bool {
-        let dir = self.opts.home.clones().join(card.as_str());
-        self.state.jobs.values().any(|j| uses_clone(j, &dir))
     }
 
     pub(super) fn work_tick(&mut self) {

@@ -9,7 +9,6 @@ INCOMPAT_COMMIT set for the incompatible-protocol build.
 
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import time
@@ -22,8 +21,8 @@ from builder import (
     CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, SCRIPT, finding, holds, in_clone, results, there, work,
 )
 from common import (
-    BIN, HOME, IMAGE, OTHER, ROOT, SEATS, TOOLS, board, check, container, ctl, did, docker, entities, git, idle,
-    inside, line, log, messages, play, processes, prompts, reload, rows, run_inside, scene, sign_in, start, stuck,
+    BIN, HOME, IMAGE, OTHER, ROOT, TOOLS, board, check, container, ctl, did, docker, entities, git, idle,
+    inside, line, log, play, processes, prompts, reload, rows, run_inside, scene, sign_in, start, stuck,
     tell, turns, wait, within, write,
 )
 from forges import APPROVER, BOT, OWNER, TOKEN, FakeGitHub
@@ -36,8 +35,6 @@ SUITE = "sh tools/test.sh"
 PR1, PR2, PR3, PR4 = "pr-demo-1", "pr-demo-2", "pr-demo-3", "pr-demo-4"
 FOREMAN1, REV1, REV2 = f"{PR1}/foreman", f"{PR1}/reviewer-1", f"{PR1}/reviewer-2"
 FOREMAN2, FOREMAN3, FOREMAN4 = f"{PR2}/foreman", f"{PR3}/foreman", f"{PR4}/foreman"
-LEGACY, PR_LEGACY = "legacy-1", "pr-legacy-1"
-LEGACY_CLONE = "/work/legacy"
 
 SCRIPT3 = '#!/bin/sh\ntest "$(cat three.txt)" = "fixed3"\n'
 COMMANDS = {
@@ -215,22 +212,12 @@ def make_board(folder, prefix, cards):
 
 def prepare():
     global github
-    for d in ("home/agent-home", "user", "run", "tools", "bin", "lib", "mork-repo", "repo", "copied", "unfit",
-              "legacy", "home/logins/claude/main", "home/logins/codex"):
+    for d in ("user", "run", "tools", "bin", "mork-repo", "repo", "unfit",
+              "home/logins/claude/main", "home/logins/codex"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     for tool in ("git", "sh", "tar", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
     shutil.copy2(os.environ["MORK_BIN"], BIN)
-    # Stand-in `claude` for host seats (used by `legacy-1` before `legacy` switches to containers).
-    here = os.path.dirname(os.path.realpath(__file__))
-    shutil.copy(f"{here}/steps.js", f"{ROOT}/lib/steps.js")
-    host_claude = (
-        open(f"{here}/claude").read()
-        .replace("/usr/bin/env node", f"{ROOT}/node", 1)
-        .replace("../lib/steps.js", f"{ROOT}/lib/steps.js", 1)
-    )
-    write(f"{ROOT}/bin/claude", host_claude)
-    os.chmod(f"{ROOT}/bin/claude", 0o755)
     write(f"{ROOT}/gh.token", f"{TOKEN}\n")
     github = FakeGitHub(f"{ROOT}/github")
 
@@ -239,10 +226,9 @@ def prepare():
     git("init", "-q", "-b", "master", "--object-format=sha1", at="mork-repo")
     git("add", "-A", at="mork-repo")
     git("commit", "-qm", "Start", at="mork-repo")
-    beside = [f"{ROOT}/bin/claude"]
-    common.install("The other build", beside=beside, at="mork-repo",
+    common.install("The other build", at="mork-repo",
                    bin_path=os.environ["OTHER_MORK_BIN"], expected=OTHER)
-    common.install("An incompatible protocol build", beside=beside, at="mork-repo",
+    common.install("An incompatible protocol build", at="mork-repo",
                    bin_path=os.environ["INCOMPAT_MORK_BIN"], expected=INCOMPAT)
 
     # Main GitHub-backed repository `demo-repo`.
@@ -263,18 +249,8 @@ def prepare():
     fork_head = commit_push("fork-branch", "Fork change", base="master", **{"fork.txt": "fork\n"})
     github.open_pr("demo-repo", "fork-branch", "master", fork_head, "Fork PR", fork=True, number=98)
 
-    # Host-first hosted repository `legacy-repo` for testing `rereview` of an ended host PR review after adding containers.
-    legacy_bare = make_bare("legacy-repo")
-    github.repo("legacy-repo")
-    write(f"{ROOT}/legacy/README.md", "Legacy host repository.\n")
-    git("init", "-q", "-b", "master", "--object-format=sha1", at="legacy")
-    git("remote", "add", "origin", legacy_bare, at="legacy")
-    git("add", "-A", at="legacy")
-    git("commit", "-qm", "Start", at="legacy")
-    git("push", "-q", "origin", "master", at="legacy")
-
-    # Secondary repos for `copy` and unfit-`checks` refusal/skip checks.
-    for name in ("copied", "unfit"):
+    # Secondary repos for the unfit-`checks` refusal/skip checks.
+    for name in ("unfit",):
         bare = make_bare(f"{name}-repo")
         write(f"{ROOT}/{name}/README.md", f"{name}\n")
         git("init", "-q", "-b", "master", "--object-format=sha1", at=name)
@@ -292,9 +268,7 @@ def prepare():
 
     make_board("mork-board", "mork", ["Not started."])
     make_board("board", "demo", ["Not started."])
-    make_board("copied-board", "copied", ["Not started."])
     make_board("unfit-board", "unfit", ["Not started."])
-    make_board("legacy-board", "legacy", ["A hosted full card."])
     gh_forge = lambda repo, extra="": (
         f'forge = {{ kind = "github", owner = "{OWNER}", repo = "{repo}", token = "{ROOT}/gh.token"{extra} }}'
     )
@@ -310,12 +284,6 @@ author = "Demo <demo@example.invalid>"
 [pools.main]
 cli = "claude"
 monthly = 200
-{SEATS}[seats.builder]
-wall = "none"
-[seats.review-foreman]
-wall = "none"
-[seats.reviewer]
-wall = "none"
 [projects.mork]
 repo = "{ROOT}/mork-repo"
 test = "true"
@@ -329,13 +297,6 @@ test = "{SUITE}"
 {gh_forge("demo-repo", f', approver = "{APPROVER}", review_tag = "[review]", merge = "approval"')}
 board = {{ kind = "markdown", path = "{ROOT}/board" }}
 container = {{ image = "{IMAGE}" }}
-[projects.copied]
-repo = "{ROOT}/copied"
-test = "true"
-copy = ["settings.local"]
-{gh_forge("copied-repo")}
-board = {{ kind = "markdown", path = "{ROOT}/copied-board" }}
-container = {{ image = "{IMAGE}" }}
 [projects.unfit]
 repo = "{ROOT}/unfit"
 checks = "sh {ROOT}/unfit/check.sh"
@@ -343,11 +304,6 @@ test = "true"
 {gh_forge("unfit-repo")}
 board = {{ kind = "markdown", path = "{ROOT}/unfit-board" }}
 container = {{ image = "{IMAGE}" }}
-[projects.legacy]
-repo = "{ROOT}/legacy"
-test = "true"
-{gh_forge("legacy-repo")}
-board = {{ kind = "markdown", path = "{ROOT}/legacy-board" }}
 """)
     sign_in("demo-access-1")
     return release_tip
@@ -358,16 +314,12 @@ def refusals():
     wait("initial open PR polls", lambda: len([p for p in github.requests if p == ("GET", f"/repos/{OWNER}/demo-repo/pulls")]) >= 2)
     time.sleep(1.5)
     made = lambda: rows("select kind, id from entities where kind in ('card', 'agent', 'container')")
-    check("automatic PR review skips fork PRs, `copy` projects and unfit `checks` projects", not made(), made())
+    check("automatic PR review skips fork PRs and unfit `checks` projects", not made(), made())
 
-    ok, said = ctl("review", "copied", "99", "--difficulty", "2.0")
-    check("manual `review` refused on project with `copy` files", not ok and "`copy`" in said and not made(), said)
     ok, said = ctl("review", "unfit", "99", "--difficulty", "2.0")
     check("manual `review` refused when no container can run `checks`", not ok and "container" in said and not made(), said)
     ok, said = ctl("review", "demo", "98", "--difficulty", "2.0")
     check("manual `review` refused for a GitHub fork PR", not ok and "fork" in said and not made(), said)
-    ok, said = ctl("lookback", "copied")
-    check("`lookback` refused on project with `copy` files", not ok and "`copy`" in said and not made(), said)
 
 
 def automatic_pr_and_park():
@@ -517,124 +469,13 @@ def threads_selective_restart_and_retry(parked1, pr1, wrote1):
     return parked2
 
 
-def host_rereview_setup():
-    """Runs a host-only hosted full card (`legacy-1`) through PR publication and a failed host PR review so that
-    adding `[projects.legacy.container]` and reloading can test `rereview` into containers."""
-    builder_seat, clone = f"{LEGACY}/builder", f"{HOME}/clones/{LEGACY}"
-    asked_legacy = lambda headline: [m for m in messages("") if m["place"] == LEGACY and m["headline"] == headline
-                                     and m["from"] == "engine"]
-
-    def takes(seat, step, outcome, run=(), **reply):
-        # A message that Mork's one nudge of a card where nothing moves overtakes finds its plan withheld.
-        wait(f"{LEGACY} to be quiet", lambda: card(LEGACY).get("stalled"))
-        idle(seat)
-        tell(seat, step, run=[f"cd {clone} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
-
-    ok, said = ctl("start", LEGACY, "--mode", "full", "--difficulty", "2.0")
-    if not ok:
-        raise RuntimeError(f"start {LEGACY}: {said}")
-    wait(f"{builder_seat}'s first turn", lambda: turns(builder_seat))
-    takes(builder_seat, "outline", "brief-ready",
-          [f"{BIN} ctl deliverables {LEGACY} 'Only | Add a file | backend=2.0'"], handoff="Begin.")
-    wait("legacy outline approval ask",
-         lambda: any(a["open"] and a["kind"] == "approve-brief" and a["place"] == LEGACY for a in entities("ask")))
-    ok, said = ctl("approve", LEGACY)
-    if not ok:
-        raise RuntimeError(f"approve {LEGACY}: {said}")
-    wait("legacy planning turn", lambda: asked_legacy("Plan the next deliverable"))
-    takes(builder_seat, "plan", "brief-ready")
-    wait("legacy build request", lambda: asked_legacy("Build it"))
-    takes(builder_seat, "build-a", "built", ["echo a > a.txt", "git add a.txt", "git commit -qm 'Add a'"], review=2.0)
-    gate = lambda: [c for c in entities("card") if c["mode"] == "review" and c["project"] == "legacy"
-                    and c["id"].startswith("branch-")]
-    wait("legacy branch review round",
-         lambda: gate() and gate()[0]["review"]["rounds"] and gate()[0]["review"]["rounds"][-1].get("asked"))
-    gate_foreman = f"{gate()[0]['id']}/foreman"
-    idle(gate_foreman)
-    tell(gate_foreman, "pass-gate", outcome="review-pass", hand=HAND)
-    wait("legacy PR published", lambda: card(LEGACY).get("pr") == 1)
-
-    # Push an unverified commit to PR #1 so the standalone PR review card `pr-legacy-1` runs on the host and fails.
-    branch = card(LEGACY).get("branch") or LEGACY
-    git("fetch", "-q", "origin", at="legacy")
-    unverified = commit_push(branch, "Unverified follow-up", base=f"origin/{branch}",
-                             at="legacy", **{"a.txt": "needs-check\n"})
-    github.update_head("legacy-repo", 1, unverified)
-    wait("host pr-legacy-1 round 1", lambda: has_card(PR_LEGACY) and rounds(PR_LEGACY) and rounds(PR_LEGACY)[0].get("asked"))
-    pr_foreman = f"{PR_LEGACY}/foreman"
-    idle(pr_foreman)
-    host_proof_dir = f"{HOME}/clones/{PR_LEGACY}/.git/mork/proofs/round-1"
-    os.makedirs(host_proof_dir, exist_ok=True)
-    write(f"{host_proof_dir}/wanted", "fixed-a\n")
-    write(f"{host_proof_dir}/1-check.sh", '#!/bin/sh\nset -eu\ntest "$(cat a.txt)" = "$(cat "$(dirname "$0")/wanted")"\n')
-    os.chmod(f"{host_proof_dir}/1-check.sh", 0o755)
-    tell(pr_foreman, "fail-host-pr", outcome="review-fail", hand=HAND,
-         reply={"fix_difficulty": "backend=2.0",
-                "findings": [{"file": "a.txt", "line": 1, "summary": "Host finding on a.txt",
-                              "proof": "Check a.txt against the card."}]})
-    wait("host pr-legacy-1 ended", lambda: card(PR_LEGACY)["stage"] == "done")
-    idle(builder_seat)
-    # Now switch `legacy` to containers in mork.toml before `reload(OTHER)` picks it up.
-    with open(f"{ROOT}/mork.toml", "a") as f:
-        f.write(f'container = {{ image = "{IMAGE}" }}\n')
-
-
-def reload_rereview_and_external_rm(parked2):
-    scene("4. Compatible reload, `rereview` into containers, and externally removed stopped container")
-    host_rereview_setup()
+def reload_and_external_rm(parked2):
+    scene("4. Compatible reload, and externally removed stopped container")
     reload(OTHER)
     after = parked([FOREMAN1, REV1, REV2])
     check("compatible reload preserves all 3 stopped containers with identical IDs and no Mini-Mork",
           {s: p["id"] for s, p in after.items()} == {s: p["id"] for s, p in parked2.items()}
           and not processes("mini"), after)
-
-    # `rereview` reopens the ended host PR review (`pr-legacy-1`) in containers while `legacy-1` stays on the host.
-    ok, said = ctl("rereview", LEGACY, "--difficulty", "2.0")
-    check("`rereview` reopens ended PR review in containers while full card stays on host",
-          ok and card(PR_LEGACY).get("contained") is True and not card(LEGACY).get("contained", False), said)
-    round_asked(PR_LEGACY, 2)
-    leg_foreman = f"{PR_LEGACY}/foreman"
-    imported_files = sorted(inside(leg_foreman, "ls", f"{LEGACY_CLONE}/{FOUND}/existing/1")[1].split())
-    imported_rc, imported_out = inside(leg_foreman, "sh", "-c", f"cd {LEGACY_CLONE} && sh {FOUND}/existing/1/index.sh 2>&1")
-    imported_fails = imported_rc == 1 and not imported_out.strip()
-    check("reopened `rereview` runs foreman in a container with host finding #1 and its proof imported as `existing/1/`",
-          container(leg_foreman)["phase"] == "live"
-          and imported_files == ["finding.md", "index.sh", "wanted"]
-          and imported_fails
-          and any("Host finding on a.txt" in p for p in prompts(leg_foreman, 0)),
-          (imported_files, imported_rc, imported_out))
-    # Re-raise imported host finding #1 under its original number and verify its folder is copied to the host fixer.
-    ruled(PR_LEGACY, "reraise-legacy", "review-fail", clone=LEGACY_CLONE, accepted=["1"], fix_difficulty="backend=2.0")
-    idle(f"{LEGACY}/builder")
-    host_copied = f"{HOME}/clones/{LEGACY}/{FOUND}/existing/1"
-    host_files = sorted(os.listdir(host_copied)) if os.path.isdir(host_copied) else []
-    raised_nums = [x["n"] for x in card(PR_LEGACY)["review"]["raised"]]
-    leg_parked1 = parked([leg_foreman])
-    check("re-raised host finding keeps #1 and copies `existing/1/` into the host builder's clone",
-          raised_nums == [1] and host_files == ["finding.md", "index.sh", "wanted"]
-          and os.access(f"{host_copied}/index.sh", os.X_OK)
-          and any(m["place"] == LEGACY for m in messages(f"{FOUND}/existing/")),
-          (raised_nums, host_files))
-    # Follow-up `rereview` restarts the same stopped container, resolves #1 and posts `No findings.`.
-    ok2, said2 = ctl("rereview", LEGACY, "--difficulty", "2.0")
-    if not ok2:
-        raise RuntimeError(f"second rereview {LEGACY}: {said2}")
-    round_asked(PR_LEGACY, 3)
-    check("follow-up `rereview` restarts foreman in its same stopped container",
-          container(leg_foreman)["id"] == leg_parked1[leg_foreman]["id"])
-    ruled(PR_LEGACY, "resolve-legacy", "review-pass", [f"mork ctl resolve {PR_LEGACY} 1"], clone=LEGACY_CLONE)
-    leg_parked = parked([leg_foreman])
-    leg_box = container(leg_foreman)
-    check("completed container `rereview` posts `No findings.` and stops its container",
-          not leg_parked[leg_foreman]["running"]
-          and any(c["body"].strip() == "No findings." for c in github.pr_data("legacy-repo", 1)["issue_comments"]))
-    ctl("close", LEGACY, "rereview verified")
-    github.close_pr("legacy-repo", 1, merged=False)
-    check("closing legacy PR removes its stopped container",
-          within("pr-legacy-1 container removed",
-                 lambda: card(PR_LEGACY)["review"].get("pr_closed")
-                 and not any(c["card"] == PR_LEGACY for c in entities("container")), patience=30)
-          and gone(leg_box, losing=False))
 
     # Externally delete reviewer-1's stopped container -> auto-recreates cleanly on commit 3.
     docker("rm", "-f", parked2[REV1]["id"])
@@ -859,24 +700,6 @@ def merge_and_closure(pr1_boxes):
           and all(gone(b, losing=False) for b in pr1_boxes))
 
 
-def files_under(path):
-    if os.path.islink(path) or not os.path.isdir(path):
-        return []
-    found = []
-    for base, dirs, files in os.walk(path):
-        rel_base = os.path.relpath(base, path)
-        prefix = "" if rel_base == "." else f"{rel_base}/"
-        for name in dirs:
-            if os.path.islink(os.path.join(base, name)):
-                found.append(f"{prefix}{name}?")
-        for name in files:
-            st = os.lstat(os.path.join(base, name))
-            found.append(f"{prefix}{name}" if stat.S_ISREG(st.st_mode) else f"{prefix}{name}?")
-        if not dirs and not files and rel_base != ".":
-            found.append(prefix)
-    return sorted(found)
-
-
 def host_isolation():
     scene("8. Host ran nothing of the container project's scripts and no container leftovers remain")
     demo_jobs = [(what, j) for what, j in work() if j["owner"].startswith("pr-demo-")
@@ -886,26 +709,16 @@ def host_isolation():
           " of its own", elsewhere == {("candidate", True)}, elsewhere)
     check("nothing of those containers is left", within("them to go", lambda: not common.candidates_left()),
           common.candidates_left())
-    # Completed reopenable host reviews keep only `.git/mork/` after `RemoveClone { keep_proofs: true }`
-    # (stops::end, doctor::proofs_only and upkeep::prune_cards).
-    expected_legacy = [".git/mork/proofs/round-1/1-check.sh", ".git/mork/proofs/round-1/wanted"]
-
     def residue():
         containers = entities("container")
         minis = list(processes("mini"))
         container_dirs = sorted(os.listdir(f"{HOME}/containers")) if os.path.isdir(f"{HOME}/containers") else []
         trains = sorted(os.listdir(f"{HOME}/trains")) if os.path.isdir(f"{HOME}/trains") else []
         clones = sorted(os.listdir(f"{HOME}/clones")) if os.path.isdir(f"{HOME}/clones") else []
-        other_clones = [n for n in clones if n != PR_LEGACY]
-        legacy_files = files_under(f"{HOME}/clones/{PR_LEGACY}")
-        return containers, minis, container_dirs, trains, other_clones, legacy_files
+        return containers, minis, container_dirs, trains, clones
 
-    def clean():
-        *left, legacy_files = residue()
-        return not any(left) and legacy_files == expected_legacy
-
-    check("no project script ran on the host, no containers or other clones remain, and `pr-legacy-1` keeps only its host proof",
-          within("all clones and containers cleaned", clean, patience=20)
+    check("no project script ran on the host, and no containers or clones remain",
+          within("all clones and containers cleaned", lambda: not any(residue()), patience=20)
           and not os.path.exists(MARK), residue())
 
 
@@ -915,7 +728,7 @@ def run():
     refusals()
     parked1, pr1, wrote1 = automatic_pr_and_park()
     parked2 = threads_selective_restart_and_retry(parked1, pr1, wrote1)
-    parked3, wrote3 = reload_rereview_and_external_rm(parked2)
+    parked3, wrote3 = reload_and_external_rm(parked2)
     manual_review_reword_and_answer()
     pr1_boxes = tagged_pr_and_upgrade_exception(release_tip, parked3, wrote3)
     merge_and_closure(pr1_boxes)

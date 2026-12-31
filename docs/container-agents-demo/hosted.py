@@ -13,7 +13,7 @@ import common
 import forges
 from builder import CHECKS, FOUND, HAND, MARK, PLANTED, SCRIPT, finding, ours, results, work
 from common import (
-    BIN, HOME, IMAGE, ROOT, SEATS, TOOLS, board, check, container, ctl, did, docker, entities, git, held_with, idle,
+    BIN, HOME, IMAGE, ROOT, TOOLS, board, check, container, ctl, did, docker, entities, git, held_with, idle,
     inside, kill_main, line, log, messages, play, processes, resume, rows, run_inside, scene, sign_in, start, stuck,
     tell, turns, wait, within, write,
 )
@@ -135,13 +135,12 @@ class Forge:
 
 
 class Full:
-    """A full card, in containers or on the host, with its builder's clone and the review of its branch."""
+    """A full card, with its builder's clone and the review of its branch."""
 
-    def __init__(self, cid, forge, contained=True, visual=False):
-        self.id, self.forge, self.contained, self.visual = cid, forge, contained, visual
+    def __init__(self, cid, forge, visual=False):
+        self.id, self.forge, self.visual = cid, forge, visual
         self.builder, self.verify = f"{cid}/builder", f"{cid}/verify"
-        self.clone = f"/work/{forge.project}" if contained else f"{HOME}/clones/{cid}"
-        self.mork = "mork" if contained else BIN
+        self.clone = f"/work/{forge.project}"
 
     def card(self):
         return next(c for c in entities("card") if c["id"] == self.id)
@@ -171,8 +170,6 @@ class Full:
 
     def there(self, *words, seat=None):
         """What Git says in the clone of the builder, or of another seat's container."""
-        if not self.contained:
-            return git(*words, at=os.path.relpath(self.clone, ROOT))
         r = run_inside(seat or self.builder, "git", "-C", self.clone, *words)
         return r.stdout.strip() if r.returncode == 0 else f"exit {r.returncode}: {r.stderr.strip()}"
 
@@ -180,8 +177,6 @@ class Full:
         """Has a seat take one step and end its turn with that outcome."""
         idle(seat)
         tell(seat, step, run=[f"cd {self.clone} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
-        if not self.contained:
-            return idle(seat)
         did(seat, step)
         wrong = [r for r in log(seat, "ran", step) if r["code"] != 0]
         if wrong:
@@ -225,7 +220,7 @@ class Full:
             check(f"{self.id} starts in visual mode", self.card()["visual"] is True)
         wait(f"{self.builder}'s first turn", lambda: turns(self.builder))
         self.seat_takes(self.builder, "outline", "brief-ready",
-                        [f"{self.mork} ctl deliverables {self.id} {OUTLINE}"], handoff="Begin.")
+                        [f"mork ctl deliverables {self.id} {OUTLINE}"], handoff="Begin.")
         asks = wait("the outline's approval to be asked", lambda: self.asks("approve-brief"))
         if self.visual:
             check(f"{self.id}: outline approval stays with the operator", not asks[0].get("given"), asks[0])
@@ -316,15 +311,7 @@ def nothing_on_the_host():
     return not host_jobs() and not os.path.exists(MARK)
 
 
-def again(edit=None):
-    """Starts Mork again, with other settings when `edit` gives them, while a card may be held."""
-    kill_main()
-    if edit is not None:
-        write(CONFIG, edit)
-    start(losing=True)
-
-
-def repository(server, project, at, commands=True):
+def repository(server, project, at):
     """A repository on a simulated forge, and the operator's checkout of it."""
     forge = Forge(server, project, at)
     os.makedirs(forge.bare, mode=0o700)
@@ -335,7 +322,7 @@ def repository(server, project, at, commands=True):
     os.makedirs(f"{ROOT}/{at}/tools", mode=0o700)
     write(f"{ROOT}/{at}/README.md", f"The disposable repository of {project}.\n")
     write(f"{ROOT}/{at}/.gitignore", "node_modules/\nreport.txt\n")
-    for name, does in COMMANDS.items() if commands else ():
+    for name, does in COMMANDS.items():
         waits = "" if name == "install" else WAITS % name
         text = COMMAND % {"planted": PLANTED, "name": name, "waits": waits, "does": does}
         write(f"{ROOT}/{at}/tools/{name}.sh", text)
@@ -354,36 +341,28 @@ def repository(server, project, at, commands=True):
 
 def prepare():
     global bitbucket, github
-    for d in ("home/agent-home", "user/.config/mork", "run", "tools", "bin", "lib", "home/logins/claude/main",
+    for d in ("user/.config/mork", "run", "tools", "bin", "home/logins/claude/main",
               "home/logins/codex"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     for tool in ("git", "sh", "tar", "true"):
         os.symlink(shutil.which(tool), f"{TOOLS}/{tool}")
     shutil.copy2(os.environ["MORK_BIN"], BIN)
-    # The host's own seats run the stand-in too, by the Node of the containers' image. Mork finds it beside itself.
-    here = os.path.dirname(os.path.realpath(__file__))
-    shutil.copy(f"{here}/steps.js", f"{ROOT}/lib/")
-    write(f"{ROOT}/bin/claude", open(f"{here}/claude").read().replace("/usr/bin/env node", f"{ROOT}/node", 1))
-    os.chmod(f"{ROOT}/bin/claude", 0o755)
     write(f"{ROOT}/gh.token", f"{TOKEN}\n")
     write(f"{ROOT}/user/.config/mork/bitbucket-token", f"token={BITBUCKET_TOKEN}\nuser={BOT}\napprover={APPROVER}\n")
     write(f"{ROOT}/user/.config/mork/merge-token", f"token={MERGE_TOKEN}\nuser={APPROVER}\n")
     bitbucket, github = FakeBitbucket(f"{ROOT}/bitbucket"), FakeGitHub(f"{ROOT}/github", live=True)
 
-    made = [repository(bitbucket, "host", "host", commands=False), repository(bitbucket, "demo", "repo"),
-            repository(github, "hub", "hub"), repository(bitbucket, "copied", "copied"),
-            repository(bitbucket, "unfit", "unfit")]
-    cards = {"host": ["A card on the host."], "demo": ["The first card.", "The second card."],
-             "hub": ["A card on GitHub."], "copied": ["Not started."], "unfit": ["Not started."]}
+    made = [repository(bitbucket, "demo", "repo"),
+            repository(github, "hub", "hub"),             repository(bitbucket, "unfit", "unfit")]
+    cards = {"demo": ["The first card.", "The second card."],
+             "hub": ["A card on GitHub."], "unfit": ["Not started."]}
     for name, texts in cards.items():
         for sub in ("tasks", "completed", "archive/tasks"):
             os.makedirs(f"{ROOT}/{name}-board/backlog/{sub}", mode=0o700)
         board(f"{ROOT}/{name}-board", name, texts)
     own = {
-        "host": 'test = "true"\n',
         "demo": f"install = \"sh tools/install.sh\"\nchecks = '{CHECKS}'\ntest = \"{SUITE}\"\nslots = 4\n{SECTION}",
         "hub": f"install = \"sh tools/install.sh\"\nchecks = '{CHECKS}'\ntest = \"{SUITE}\"\nslots = 4\n{SECTION}",
-        "copied": f'test = "true"\ncopy = ["settings.local"]\n{SECTION}',
         "unfit": f'checks = "sh {ROOT}/unfit/check.sh"\ntest = "true"\n{SECTION}',
     }
     projects = ""
@@ -393,7 +372,6 @@ def prepare():
                   else f'kind = "bitbucket", workspace = "{OWNER}", slug = "{forge.repo}", merge = "approval"')
         projects += (f'[projects.{forge.project}]\nrepo = "{ROOT}/{forge.at}"\nforge = {{ {hosted} }}\n'
                      f'board = {{ kind = "markdown", path = "{ROOT}/{forge.project}-board" }}\n{own[forge.project]}')
-    unwalled = "".join(f'[seats.{role}]\nwall = "none"\n' for role in ("builder", "review-foreman", "reviewer"))
     write(CONFIG, f"""[mork]
 poll_seconds = 1
 max_test_runs = 6
@@ -403,9 +381,9 @@ author = "Demo <demo@example.invalid>"
 [pools.main]
 cli = "claude"
 monthly = 200
-{SEATS}{unwalled}{projects}""")
+{projects}""")
     sign_in("demo-access-1")
-    return made[:3]
+    return made[:2]
 
 
 def conflicting(full, name, base, scene_words):
@@ -430,12 +408,11 @@ def conflicting(full, name, base, scene_words):
     check(f"{scene_words}: that commit is in its clone under its own name, and the base's names stay where they were",
           full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base
           and len(forge.pushed(full.branch)) == pushes, full.there("for-each-ref", "refs/remotes"))
-    if full.contained:
-        full.quiet()
-        full.replaced("once-more")
-        check(f"{scene_words}: Docker loses that container, and the next one's clone has both under the same names",
-              full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base,
-              full.there("for-each-ref", "refs/remotes"))
+    full.quiet()
+    full.replaced("once-more")
+    check(f"{scene_words}: Docker loses that container, and the next one's clone has both under the same names",
+          full.there("rev-parse", ref) == commit and full.there("rev-parse", "origin/master") == base,
+          full.there("for-each-ref", "refs/remotes"))
     merged = full.builds("merge-theirs", f"! git merge -q {commit}", f"echo both > {name}.txt", f"git add {name}.txt",
                          "git commit -q --no-edit")
     full.passes(merged)
@@ -458,30 +435,15 @@ def merged_on_approval(full, pr, commit, scene_words):
                                        at=os.path.relpath(forge.bare, ROOT)) == "", forge.prs()[pr - 1]["state"])
 
 
-def on_the_host(forge):
-    scene("1. A card on the host: an outside push that conflicts while its head holds the base (Bitbucket)")
-    full = Full("host-1", forge, contained=False)
-    full.starts()
-    base = forge.tip("master")
-    head = full.builds("one", "echo ours > one.txt", "git add one.txt", "git commit -qm One")
-    full.passes(head)
-    full.published(head)
-    pr, merged = conflicting(full, "one", base, "on the host")
-    merged_on_approval(full, pr, merged, "on the host")
-    check("no seat of it had a container", not entities("container"))
-
-
 def refusals():
-    scene("2. What a full card can't have in such a project is refused, and nothing is made")
-    made = lambda: [c["id"] for c in entities("card") if not c["id"].startswith(("host", "branch-host", "pr-host"))]
-    for what, words, cid, more in (("a project with `copy` files", "`copy`", "copied-1", []),
-                                   ("checks that no container can run", "`checks`", "unfit-1", [])):
-        ok, said = ctl("start", cid, "--mode", "full", "--difficulty", "2.0", *more)
-        check(what, not ok and "container" in said and words in said and not made(), said)
+    scene("1. What a full card can't have in such a project is refused, and nothing is made")
+    made = lambda: [c["id"] for c in entities("card")]
+    ok, said = ctl("start", "unfit-1", "--mode", "full", "--difficulty", "2.0")
+    check("checks that no container can run", not ok and "container" in said and "`checks`" in said and not made(), said)
 
 
 def failing(full):
-    scene("3. Bitbucket: what fails publishes nothing")
+    scene("2. Bitbucket: what fails publishes nothing")
     forge = full.forge
     full.starts()
     check("the card's one clone is in its builder's container, and the host has none",
@@ -567,7 +529,7 @@ def bare_of_secrets(full, box):
 
 
 def moved_base(full, pr, head):
-    scene("4. Bitbucket: the operator's approval, and a base that moved before it")
+    scene("3. Bitbucket: the operator's approval, and a base that moved before it")
     forge = full.forge
     forge.looks()
     check("nothing merges before the approval", forge.merges(pr) == 0 and full.card()["stage"] == "merging")
@@ -587,22 +549,10 @@ def moved_base(full, pr, head):
     docker("rm", "-f", box["id"])
     first = wait("a red ask", stuck, losing=True)
     check("the container is lost: the card waits behind a red ask", len(first) == 1 and full.id in first[0], first)
-    config, jobs = open(CONFIG).read(), len(host_jobs())
-    begin = config.index("[projects.demo]")
-    again(config[:begin] + config[begin:].replace(SECTION, "", 1))
-    ok, said = ctl("resume", full.id)
-    second = wait("another red ask", lambda: [a for a in stuck() if a not in first], losing=True)
-    # The lost container's record goes a little after the card is held again: only another one would be the retry's.
-    cleared = gone(box)
-    boxes = [c["name"] for c in entities("container") if c["agent"] == full.verify]
-    ran = host_jobs()[jobs:]
-    check("with the project's section gone, `resume` is held again, no container is made and nothing runs on the host",
-          ok and cleared and not boxes and not ran and nothing_on_the_host(), (said, second, cleared, boxes, ran))
-    again(config)
     ok, said = ctl("resume", full.id)
     wait("the ask to close", lambda: not stuck(), losing=True)
     same, new = candidate(full.id)
-    check("with the section back, `resume` makes a new container at the same commit",
+    check("`resume` makes a new container at the same commit",
           ok and same == at and new["name"] != box["name"], said)
     let("checks", "test", of=full.id)
     full.lands()
@@ -636,7 +586,7 @@ def reviewed_too(full, pr, commit):
 
 
 def outside_pushes(forge):
-    scene("5. Bitbucket: somebody else pushes to the PR, first what merges, then what conflicts")
+    scene("4. Bitbucket: somebody else pushes to the PR, first what merges, then what conflicts")
     full = Full("demo-2", forge)
     full.starts()
     base = forge.tip("master")
@@ -688,7 +638,7 @@ def outside_pushes(forge):
 
 
 def on_github(forge):
-    scene("6. GitHub: a lost PR opening, the operator's own merge, and a merge by hand during a verification")
+    scene("5. GitHub: a lost PR opening, the operator's own merge, and a merge by hand during a verification")
     full = Full("hub-1", forge)
     full.starts()
     github.opening.arm()
@@ -738,7 +688,7 @@ def on_github(forge):
 
 
 def nothing_left(made):
-    scene("7. The end")
+    scene("6. The end")
     folder = lambda name: sorted(os.listdir(f"{HOME}/{name}")) if os.path.isdir(f"{HOME}/{name}") else []
     left = lambda: (entities("container"), list(processes("mini")), *map(folder, ("containers", "trains", "clones")),
                     docker("ps", "-aq", "--filter", f"ancestor={IMAGE}").stdout.split())
@@ -767,15 +717,14 @@ def passed_rounds():
 
 
 def run():
-    host, demo, hub = prepare()
+    demo, hub = prepare()
     start()
-    on_the_host(host)
     refusals()
     first = Full("demo-1", demo, visual=True)
     moved_base(first, *publishing(first, *failing(first)))
     outside_pushes(demo)
     on_github(hub)
-    nothing_left((host, demo, hub))
+    nothing_left((demo, hub))
 
 
 if __name__ == "__main__":

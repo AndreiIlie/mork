@@ -1,4 +1,4 @@
-// Trusted-operator `mork container` subcommands (`attach` and `smoke`), refused inside walls.
+// Trusted-operator `mork container` subcommands (`attach` and `smoke`).
 
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -26,14 +26,6 @@ struct SmokeArgs {
 
 /// Dispatches `mork container attach` and `mork container smoke` outside `with_home`.
 pub fn run(rest: &[String]) -> i32 {
-    run_checked(crate::local::inside_wall(), rest)
-}
-
-fn run_checked(in_wall: bool, rest: &[String]) -> i32 {
-    if in_wall {
-        eprintln!("mork container is refused inside a wall");
-        return 1;
-    }
     match rest.first().map(String::as_str) {
         Some("attach") => match parse_attach(&rest[1..]) {
             Ok(args) => run_attach(&args),

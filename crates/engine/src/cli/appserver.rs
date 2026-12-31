@@ -1,4 +1,4 @@
-//! Codex's app-server stream (fac-389): a walled turn's notifications, read as its exec stream is. The reply is the
+//! Codex's app-server stream (fac-389): a turn's notifications. The reply is the
 //! turn's last agent message. New model output confirms the preceding delivered messages.
 
 use mork_types::seen::{DetailKind, StepStatus};

@@ -1,5 +1,4 @@
-//! The Docker containers of a card's seats: which cards may start in such a project, which seat waits for its container,
-//! and what its Mini-Mork's words change.
+//! The Docker containers of a card's seats: which seat waits for its container, and what its Mini-Mork's words change.
 
 use std::collections::BTreeMap;
 
@@ -29,11 +28,6 @@ pub(crate) use keep::{anew, carry, has_kept, held, removed, resumed, retire, set
 use keep::{hold, on_failed};
 pub(crate) use words::section;
 
-/// Whether the project's new cards run their seats in containers.
-pub(crate) fn selected(project: &str, ctx: Ctx<'_>) -> bool {
-    ctx.config.projects.get(project).is_some_and(|p| p.container.is_some())
-}
-
 /// Whether the seat's turns run in a container of its own, made or not.
 pub fn holds(state: &State, a: &Agent) -> bool {
     card_of(state, &a.place).and_then(|c| state.cards.get(&c)).is_some_and(|c| c.contained)
@@ -62,6 +56,14 @@ pub(crate) fn unready(state: &State, a: &Agent) -> bool {
 /// Whether Docker no longer has the seat's container: only `resume` replaces it, so until then no turn runs.
 pub(crate) fn gone(state: &State, a: &Agent) -> bool {
     of_seat(state, a).is_some_and(|c| c.phase == Phase::Gone)
+}
+
+/// Why the seat runs no turn: it has no card, or one whose seats ran on the host.
+pub fn uncontained(state: &State, a: &Agent) -> Option<String> {
+    match card_of(state, &a.place) {
+        Some(card) => (!holds(state, a)).then(|| clones::uncontained(&card)),
+        None => Some(format!("{} has no card, and Mork runs seats only in a card's containers", a.key)),
+    }
 }
 
 /// The seat a request from the container of this name speaks for, while the container is in use.
@@ -175,8 +177,8 @@ pub(crate) fn named(state: &State, key: &AgentKey, made: &Result<(String, String
 type Made = ((String, String), String);
 
 fn settings(card: &Card, made: &Result<(String, String), String>, ctx: Ctx<'_>) -> Result<Made, String> {
-    let set = ctx.config.projects.get(&card.project).and_then(|x| x.container.as_ref());
-    let section = || format!("mork.toml no longer has [projects.{}.container], which names its image", card.project);
+    let set = ctx.config.projects.get(&card.project).map(|x| &x.container);
+    let section = || format!("mork.toml no longer has [projects.{}]", card.project);
     made.clone().and_then(|m| set.map(|s| (m, s.image.clone())).ok_or_else(section))
 }
 

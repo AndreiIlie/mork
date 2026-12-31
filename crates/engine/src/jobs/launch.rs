@@ -19,7 +19,7 @@ pub fn start_supervisor(bin: &Path, dir: &Path, home_root: &Path) -> io::Result<
     without_git_env(&mut cmd);
     cmd.arg("supervise").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let argv = vec![bin.display().to_string(), "supervise".into(), dir.display().to_string()];
-    proclog::record(home_root, "supervisor", &argv, &dir.display().to_string(), false);
+    proclog::record(home_root, "supervisor", &argv, &dir.display().to_string());
     let status = cmd.status()?;
     if status.success() { Ok(()) } else { Err(io::Error::other(format!("the supervisor didn't start: {status}"))) }
 }
@@ -27,7 +27,7 @@ pub fn start_supervisor(bin: &Path, dir: &Path, home_root: &Path) -> io::Result<
 /// Starts `mork mini <dir>`, which detaches at once as a supervisor does.
 pub fn start_mini(bin: &Path, dir: &Path, home_root: &Path) -> io::Result<()> {
     let argv = vec![bin.display().to_string(), "mini".into(), dir.display().to_string()];
-    proclog::record(home_root, "mini", &argv, &dir.display().to_string(), false);
+    proclog::record(home_root, "mini", &argv, &dir.display().to_string());
     let mut cmd = Command::new(bin);
     without_git_env(&mut cmd);
     cmd.args(&argv[1..]).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -51,7 +51,7 @@ pub fn short_env(
     env: &[(String, String)],
 ) -> io::Result<Output> {
     let owned: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
-    proclog::record(home_root, "short", &owned, &cwd.display().to_string(), false);
+    proclog::record(home_root, "short", &owned, &cwd.display().to_string());
     short_unlogged(argv, cwd, timeout, env)
 }
 
@@ -67,7 +67,7 @@ pub fn short_clean(
     output: Stdio,
 ) -> io::Result<Output> {
     let owned: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
-    proclog::record(home_root, "short", &owned, &cwd.display().to_string(), false);
+    proclog::record(home_root, "short", &owned, &cwd.display().to_string());
     let mut cmd = guard(argv);
     cmd.env_clear();
     let mut cmd = piped(cmd, cwd, env);
@@ -225,7 +225,7 @@ impl Drain {
 /// Opens the keyless dashboard address in the system browser.
 pub fn browser(home_root: &Path, address: &str) -> io::Result<()> {
     let argv = ["xdg-open".to_owned(), address.to_owned()];
-    proclog::record(home_root, "browser", &argv, "", false);
+    proclog::record(home_root, "browser", &argv, "");
     let mut child = Command::new(&argv[0]).arg(&argv[1]).stdin(Stdio::null()).spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())

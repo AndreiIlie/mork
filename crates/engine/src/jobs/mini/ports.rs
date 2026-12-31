@@ -12,7 +12,7 @@ use mork_types::relay::Reach;
 
 use super::{call, write_line};
 use crate::clock;
-use crate::jobs::{wall_ports, wall_proxy};
+use crate::jobs::{pipe, service_ports};
 
 /// Opens each port of `words` on the container's loopback, and carries its connections from then on.
 pub(super) fn listen(words: &[String]) -> io::Result<()> {
@@ -47,7 +47,7 @@ fn carry(client: TcpStream, port: u16) -> io::Result<()> {
     let mut host = call()?;
     write_line(&mut host, &Reach { port })?;
     host.read_exact(&mut [0])?;
-    wall_proxy::relay(client, host)
+    pipe::relay(client, host)
 }
 
 /// The host's end of a connection to the card's preview: `socket` is its builder's, there only while the preview is, and
@@ -56,16 +56,16 @@ pub(super) fn reach_preview(client: UnixStream, socket: &Path) -> io::Result<()>
     let peer = UnixStream::connect(socket)?;
     client.set_read_timeout(None)?;
     client.set_write_timeout(None)?;
-    wall_proxy::relay(client, peer)
+    pipe::relay(client, peer)
 }
 
 /// The host's end: connects to `port` unless Mork protects it at this moment, as `reserved` says.
 pub(super) fn reach(mut client: UnixStream, port: u16, reserved: &Path) -> io::Result<()> {
-    let Some(peer) = wall_ports::connect(reserved, SocketAddr::from((Ipv4Addr::LOCALHOST, port)))? else {
+    let Some(peer) = service_ports::connect(reserved, SocketAddr::from((Ipv4Addr::LOCALHOST, port)))? else {
         return Ok(());
     };
     client.write_all(b"\n")?;
     client.set_read_timeout(None)?;
     client.set_write_timeout(None)?;
-    wall_proxy::relay(client, peer)
+    pipe::relay(client, peer)
 }

@@ -192,7 +192,7 @@ pub struct Card {
     /// doesn't count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached: Option<u64>,
-    /// Its seats run in Docker containers, as its project's section said when this run started.
+    /// Its seats run in Docker containers, as every run's do now: false on one that ran on the host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contained: bool,
     /// The starting commit for a container report's seats, or a container full card's builder's first clone.
@@ -430,6 +430,7 @@ impl Card {
             started_ms: now,
             bundled: Some(Bundled::default()),
             awaits: Some(Vec::new()),
+            contained: true,
             ..Self::default()
         }
     }

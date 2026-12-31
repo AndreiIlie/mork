@@ -22,7 +22,7 @@ function Group({ section, refresh }: { section: ConfigSection; refresh: RefreshC
   return <SystemSettings editor={editor} />;
 }
 
-const SYSTEM = ["limits", "slice", "reach"];
+const SYSTEM = ["limits", "slice"];
 
 export function ConfigTabs({ live }: { live: boolean }) {
   const config = useConfig(live);

@@ -122,7 +122,7 @@ fn commands() -> String {
     out + manuals::SEARCH_SIGNATURE + "\n"
 }
 
-// A target's description is the engine's: `targets.toml` is in no wall.
+// A target's description is the engine's: `targets.toml` is in no container.
 fn door_help(args: &[String]) -> Option<Value> {
     let target = args.iter().position(|a| a == "--target").and_then(|i| args.get(i + 1));
     target.map(|t| json!({"door.help": {"target": t}}))

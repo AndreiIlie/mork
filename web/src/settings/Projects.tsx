@@ -70,10 +70,8 @@ function ProjectPage({ section, config, live }: { section: ConfigSection; config
         <Group title="Look back">
           {passes.map(([read, title, words]) => <Pass key={read} editor={editor} read={read} title={title} words={words} />)}
         </Group>
-        <Group title="Wall reach" note="besides the global lists in System">
-          <Entries editor={editor} name="domains" title="Domains" words="Hosts this project's walls reach." placeholder="registry.example or registry.example:8443" />
-          <Entries editor={editor} name="ports" title="Ports" words="More outbound ports for this project's install and build jobs." placeholder="8443 or 8000-8010" />
-          <Entries editor={editor} name="host_ports" title="Host ports" words="Loopback ports on this machine its walls reach. 1024 and up." placeholder="3306 or 6300-6302" />
+        <Group title="Containers">
+          <Entries editor={editor} name="host_ports" title="Host ports" words="Loopback ports on this machine this project's containers reach. 1024 and up." placeholder="3306 or 6300-6302" />
         </Group>
       </fieldset>
     </SettingsPage>

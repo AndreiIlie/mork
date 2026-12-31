@@ -49,7 +49,7 @@ fn engine_lease(card: &CardId) -> mork_types::LeaseId {
 }
 
 /// Starts a job of no agent's turn; the engine's test runs wait for a slot first (4.9.7).
-pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
+pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
     let (card, kind) = match &purpose {
         // A clone's imports run one at a time (fac-97).
         Purpose::Bundle { card, base_in: Some(_), recover, .. } => {
@@ -75,13 +75,7 @@ pub fn start_job(p: &mut Poster<'_>, mut purpose: Purpose, ctx: Ctx<'_>) {
         | Purpose::Build { .. } => return p.intent(Intent::StartJob { purpose }),
     };
     let Some(mut c) = p.card(&card) else { return };
-    if let Purpose::TrainRun { cargo_target, .. } = &mut purpose
-        && cargo_target.is_some()
-        && super::runs::outside_review(p.state, &c)
-    {
-        *cargo_target = None;
-    }
-    if cargo_busy(p, &purpose) || kind.is_some_and(|kind| !lease_job(p, &c, kind, ctx)) {
+    if kind.is_some_and(|kind| !lease_job(p, &c, kind, ctx)) {
         if c.gates.slot_wait.as_ref() != Some(&purpose) {
             c.gates.slot_wait = Some(purpose);
             p.put_card(c);
@@ -157,12 +151,6 @@ fn owed(p: &Poster<'_>, of: impl Fn(&Purpose) -> bool) -> bool {
         || p.intents.iter().any(|i| matches!(i, Intent::StartJob { purpose } if of(purpose)))
 }
 
-fn cargo_busy(p: &Poster<'_>, purpose: &Purpose) -> bool {
-    let Purpose::TrainRun { cargo_target: Some(project), .. } = purpose else { return false };
-    let uses = |w: &Purpose| matches!(w, Purpose::TrainRun { cargo_target: Some(other), .. } if other == project);
-    running(p, uses) || owed(p, uses)
-}
-
 fn slotless_checks(p: &Poster<'_>, w: &Purpose) -> bool {
     matches!(
         w,
@@ -186,11 +174,10 @@ pub(crate) fn release_job_lease(p: &mut Poster<'_>, card: &CardId) -> bool {
     true
 }
 
-/// A recorded or owed job ended. Its slot and Cargo target can now go to waiting jobs.
+/// A recorded or owed job ended. Its slot can now go to waiting jobs.
 pub fn job_done(p: &mut Poster<'_>, purpose: &Purpose, ctx: Ctx<'_>) {
     let (Purpose::Check { card, .. } | Purpose::TrainRun { card, .. }) = purpose else { return };
-    let released = release_job_lease(p, card);
-    if released || matches!(purpose, Purpose::TrainRun { cargo_target: Some(_), .. }) {
+    if release_job_lease(p, card) {
         start_waiting(p, ctx);
     }
 }

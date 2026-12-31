@@ -3,18 +3,18 @@
 
 use std::collections::BTreeSet;
 
-use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::action::ActionWhat;
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::ReviewKind;
 use mork_types::reply::Role;
 use mork_types::review::test_changes::TestChanges;
 use mork_types::review::{Contents, DiffSize, Review, Round, Verdict};
-use mork_types::work::{Cloned, Purpose};
+use mork_types::work::Cloned;
 use mork_types::{CardId, Sha};
 use serde_json::json;
 
 use crate::container::rounds;
-use crate::decide::{Ctx, Intent};
+use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::State;
 
@@ -251,47 +251,42 @@ pub fn ask(
     let wanted = wanted(subject, &review, commit, base, contents, test_changes);
     let reviews =
         |r: &Round| r.head == wanted.head && wanted.contents().iter().all(|(f, c)| r.contents().get(f) == Some(c));
-    let clone = match review.pending().cloned() {
+    let opened = match review.pending().cloned() {
         _ if !new_pr_head(subject, &review) && review.settled(contents) || kept(subject, &review, changes(subject)) => {
             review.next = None;
-            None
+            false
         }
         Some(open) if reviews(&open) => {
             review.next = None;
-            None
+            false
         }
-        // Its clone isn't made yet: the round reviews this instead, its clone made again if need be.
+        // Its clones aren't made yet: the round reviews this instead.
         Some(open) if open.asked.is_none() => {
             review.next = None;
             if let Some(r) = review.open_mut() {
                 *r = Round { n: open.n, ..wanted };
             }
-            Some(commit.clone())
+            true
         }
         Some(_) => {
             review.next = Some(wanted);
-            None
-        }
-        // A failed round's proofs are copied before a round's clone replaces them (fac-377).
-        None if review.proofs_pending() => {
-            review.next = Some(wanted);
-            None
+            false
         }
         None => {
             review.next = None;
             let n = review.rounds.last().map_or(1, |r| r.n + 1);
             review.rounds.push(Round { n, ..wanted });
-            Some(commit.clone())
+            true
         }
     };
-    if let Some(r) = clone.as_ref().and_then(|_| review.open()) {
+    if let Some(r) = review.open().filter(|_| opened) {
         let files: Vec<&String> = r.files.keys().collect();
         p.journal("review.round", Some(rc.id.as_str()), json!({"n": r.n, "commit": r.commit, "files": files}));
     }
     rc.review = Some(Box::new(review));
     p.put_card(rc.clone());
-    if let Some(at) = clone {
-        clone_round(p, &rc, &at);
+    if opened {
+        rounds::opened(p, &rc);
     }
 }
 
@@ -301,15 +296,12 @@ fn adopt(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: Ctx<
     let id = super::cards::card_id(subject.project.as_str(), subject.pr?);
     let prior = p.card(&id).filter(|c| entry(c) && c.pr == subject.pr)?;
     let mut rc = if prior.stage.is_live() {
-        if prior.contained != subject.contained {
-            return None;
-        }
         super::end::adopted(p, prior, &subject.id);
         let mut rc = p.card(&id)?;
         crate::queue::candidates::drop_candidate(p, &mut rc);
         rc
     } else if prior.review.as_ref().is_some_and(|r| r.open_findings().next().is_some()) {
-        super::cards::reopen(p, prior, base, commit, subject.contained, ctx)
+        super::cards::reopen(p, prior, base, commit, ctx)
     } else {
         return None;
     };
@@ -347,7 +339,6 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
         subject.id
     );
     c.stage = Stage::Review;
-    c.contained = subject.contained;
     c.branch = Some(branch);
     c.base_tip = Some(base.clone());
     c.first_seq = p.state.next_seq;
@@ -365,7 +356,7 @@ fn new_card(p: &mut Poster<'_>, subject: &Card, base: &Sha, commit: &Sha, ctx: C
     Some(c)
 }
 
-/// Linked branch reviews and our live cards’ PRs use the inside review wall rules.
+/// Linked branch reviews and our live cards’ PRs are inside reviews.
 pub fn kind(state: &State, rc: &Card) -> ReviewKind {
     if reviewed_card_id(state, rc).is_some() { ReviewKind::Inside } else { ReviewKind::Outside }
 }
@@ -383,79 +374,21 @@ pub fn agents_of(p: &Poster<'_>, id: &CardId) -> Vec<mork_types::AgentKey> {
     p.state.agents.keys().filter(|k| k.as_str().split('/').next() == Some(id.as_str())).cloned().collect()
 }
 
-fn makes_clone(x: &Purpose, id: &CardId) -> bool {
-    matches!(x, Purpose::Clone { card, .. } | Purpose::Install { card, .. } if card == id)
-}
-
-/// Whether the clone `a`'s review card works in is owed, being made, installed or removed: no turn starts in it.
-pub(crate) fn remaking(state: &State, a: &mork_types::state::Agent) -> bool {
-    let card = crate::messages::places::card_of(state, &a.place).and_then(|id| state.cards.get(&id));
-    let Some(id) = card.filter(|c| c.mode == Mode::Review).map(|c| &c.id) else { return false };
-    let running =
-        |j: &mork_types::state::Job| j.settled.is_none() && j.purpose.as_ref().is_some_and(|x| makes_clone(x, id));
-    state.owed_work.values().any(|x| makes_clone(x, id))
-        || state.jobs.values().any(running)
-        || state.actions.values().any(|a| removes_clone(a, id))
-}
-
-fn removes_clone(a: &mork_types::action::Action, id: &CardId) -> bool {
-    matches!(&a.what, ActionWhat::RemoveClone { card, .. } if card == id) && a.status == ActionStatus::Started
-}
-
-// The round's clone, made fresh at its commit; while one is being made or installed, its end
-// makes the next. A container card's review has one in each seat's container, owed by its rounds.
-fn clone_round(p: &mut Poster<'_>, rc: &Card, at: &Sha) {
-    if rounds::reviews(rc) {
-        return rounds::opened(p, rc);
-    }
-    let id = rc.id.clone();
-    let mine = |x: &Purpose| makes_clone(x, &id);
-    let running = p
-        .state
-        .jobs
-        .values()
-        .any(|j| j.settled.is_none() && p.ending.as_ref() != Some(&j.id) && j.purpose.as_ref().is_some_and(mine));
-    let owed = p.state.owed_work.values().any(mine)
-        || p.intents.iter().any(|i| matches!(i, Intent::StartJob { purpose } if mine(purpose)));
-    if running || owed || removing(p, &id) {
-        return;
-    }
-    let branch = rc.branch.clone().unwrap_or_else(|| id.as_str().to_owned());
-    p.intent(Intent::StartJob { purpose: Purpose::Clone { card: id.clone(), at: at.clone(), branch } });
-}
-
-// An ended run's clone removal under way, which a reopened card's new clone waits for: one not started yet sees its run
-// is over, and leaves the clone.
-fn removing(p: &Poster<'_>, id: &CardId) -> bool {
-    p.all_actions().any(|a| removes_clone(a, id))
-}
-
-/// A review card's round still unasked makes its clone, unless one is under way: after a clone removal ended, done or
-/// not, and on `/resume`, an entry's suite beside it may have taken the card's one failed job (fac-375).
+/// A review card's round still unasked starts its foreman again on `/resume`: its clone comes first.
 pub fn reclone(p: &mut Poster<'_>, id: &CardId) {
     let Some(rc) = p.card(id).filter(|c| c.mode == Mode::Review && c.stage.is_live()) else { return };
-    let open = rc.review.as_ref().and_then(|r| r.open()).filter(|o| o.asked.is_none()).map(|o| o.commit.clone());
-    if let Some(at) = open {
-        clone_round(p, &rc, &at);
+    if rc.review.as_ref().and_then(|r| r.open()).is_some_and(|o| o.asked.is_none()) {
+        rounds::opened(p, &rc);
     }
 }
 
-/// A review card's clone is made at `at`, or `installed` in it, as its clone's end read it: its `install` first
-/// (fac-153), then its foreman is asked the round; or, the round asked of another commit since, the clone again.
-pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, installed: bool, ctx: Ctx<'_>) {
-    let at = &c.at;
+/// A review foreman's clone is made at `c.at`, as its end read it: its foreman is asked the round.
+pub fn ready(p: &mut Poster<'_>, mut rc: Card, c: &Cloned, ctx: Ctx<'_>) {
     let Some(subject) = subject(p, &rc) else { return };
     let Some(open) = rc.review.as_ref().and_then(|r| r.open()).cloned() else { return };
-    if open.asked.is_some() {
+    // A round of another commit since gets a clone of its own first.
+    if open.asked.is_some() || open.commit != c.at {
         return;
-    }
-    if open.commit != *at {
-        return clone_round(p, &rc, &open.commit);
-    }
-    let install = ctx.config.projects.get(&rc.project).is_some_and(|pr| pr.install.is_some());
-    if install && !installed {
-        let purpose = Purpose::Install { card: rc.id.clone(), cloned: Some(Box::new(c.clone())) };
-        return p.intent(Intent::StartJob { purpose });
     }
     // An entry's head stays its PR's or its branch's, which the poller compares, and it stays in
     // the train, its round one of its steps (fac-111).

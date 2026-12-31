@@ -32,6 +32,9 @@ pub enum ConfigError {
         key: String,
         table: String,
     },
+    MissingSection {
+        table: String,
+    },
     UnknownSeat {
         line: usize,
         name: String,
@@ -52,6 +55,7 @@ impl std::fmt::Display for ConfigError {
             Self::Toml { line: None, message } => write!(f, "{message}"),
             Self::NotATable { line, name, found } => write!(f, "line {line}: `{name}` must be a table, not {found}"),
             Self::Missing { key, table } => write!(f, "missing key `{key}` in [{table}]"),
+            Self::MissingSection { table } => write!(f, "missing section [{table}]"),
             Self::UnknownSeat { line, name } => write!(f, "line {line}: unknown seat `{name}`"),
             Self::Value { line, message } => write!(f, "line {line}: {message}"),
         }
@@ -107,9 +111,12 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
                     return Err(ConfigError::Missing { key: (*key).to_owned(), table: format!("projects.{name}") });
                 }
             }
+            if !p.as_table().is_some_and(|t| t.contains_key("container")) {
+                return Err(ConfigError::MissingSection { table: format!("projects.{name}.container") });
+            }
         }
     }
-    let mut config: Config = toml::from_str(text).map_err(|e| located(text, &e))?;
+    let mut config: Config = toml::from_str(text).map_err(|e| in_project(text, &e))?;
     let table = toml::de::DeTable::parse(text).map_err(|e| located(text, &e))?;
     config.project_order =
         file_order(table.get_ref(), "projects").into_iter().map(mork_types::ProjectId::new).collect();
@@ -129,7 +136,6 @@ pub fn parse(text: &str) -> Result<Config, ConfigError> {
         });
     }
     context_settings(text, &config.mork)?;
-    crate::config_checks::caches(text, &mut config.mork)?;
     slice(text, &config.slice)?;
     crate::config_checks::check(text, &mut config)?;
     Ok(config)
@@ -241,4 +247,29 @@ fn line_at(text: &str, key: &str) -> usize {
 
 fn located(text: &str, e: &toml::de::Error) -> ConfigError {
     ConfigError::Toml { line: e.span().map(|s| line_of(text, s.start)), message: e.message().trim().to_owned() }
+}
+
+// A refused key or value inside a project's tables names that project: TOML's own words don't.
+fn in_project(text: &str, e: &toml::de::Error) -> ConfigError {
+    let mut error = located(text, e);
+    if let ConfigError::Toml { message, .. } = &mut error
+        && let Some(name) = e.span().and_then(|s| project_at(text, s.start))
+    {
+        *message = format!("project `{name}`: {message}");
+    }
+    error
+}
+
+fn project_at(text: &str, at: usize) -> Option<String> {
+    let root = toml::de::DeTable::parse(text).ok()?;
+    let projects = root.get_ref().get("projects")?.get_ref().as_table()?;
+    projects.iter().find(|(_, p)| holds(p.get_ref(), at)).map(|(name, _)| name.get_ref().to_string())
+}
+
+fn holds(value: &toml::de::DeValue<'_>, at: usize) -> bool {
+    if let Some(items) = value.as_array() {
+        return items.iter().any(|v| v.span().contains(&at) || holds(v.get_ref(), at));
+    }
+    let entries = value.as_table().into_iter().flat_map(|t| t.iter());
+    entries.into_iter().any(|(k, v)| k.span().contains(&at) || v.span().contains(&at) || holds(v.get_ref(), at))
 }

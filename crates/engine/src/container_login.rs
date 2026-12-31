@@ -51,7 +51,7 @@ pub struct Handed {
 pub struct Turn {
     pub job: String,
     pub pool: String,
-    /// The organization and account, as [`claude_accounts::identity`] gives them; Codex's account and user; the line of
+    /// The organization and account, as [`crate::cli::limits::claude_account`] reads them; Codex's account and user; the line of
     /// agy's login; the key of Vibe's account, organization and workspace.
     pub account: String,
     /// The digest of the email that agy's login names.

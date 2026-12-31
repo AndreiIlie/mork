@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use mork_types::config::Cli;
 pub(super) use mork_types::target::valid_prefix;
 use serde::Serialize;
 
@@ -14,48 +13,13 @@ fn path_text(p: &Path) -> Result<&str, String> {
     p.to_str().ok_or_else(|| format!("path is not valid UTF-8: {}", p.display()))
 }
 
-fn domains(cli: Cli) -> &'static [&'static str] {
-    match cli {
-        Cli::Claude => &["api.anthropic.com", "platform.claude.com"],
-        Cli::Codex => &["chatgpt.com", "auth.openai.com"],
-        Cli::Agy => &[
-            "cloudcode-pa.googleapis.com",
-            "daily-cloudcode-pa.googleapis.com",
-            "aicode.googleapis.com",
-            "oauth2.googleapis.com",
-            "www.googleapis.com",
-        ],
-        Cli::Vibe => &["api.mistral.ai", "auth.mistral.ai", "console.mistral.ai", "chat.mistral.ai"],
-    }
-}
-
 pub(super) fn global(tools: &Tools, bin_tools: &Path, assets: Option<&Path>, author: &str) -> Result<String, String> {
-    let mut mounts = Vec::new();
-    for path in &tools.mounts {
-        mounts.push(format!("{{ path = {} }}", quote(path_text(path)?)));
-    }
+    let mut out = "[mork]\nweb_port = 41900\n".to_owned();
     if !tools.links.is_empty() {
-        mounts.push(format!("{{ path = {}, bin = \"bin\" }}", quote(path_text(bin_tools)?)));
+        out.push_str(&format!("toolchains = [{{ path = {}, bin = \"bin\" }}]\n", quote(path_text(bin_tools)?)));
     }
-    let hosts: Vec<_> = tools.clis.iter().flat_map(|cli| domains(*cli)).map(|s| quote(s)).collect();
-    let mut out =
-        format!("[mork]\nweb_port = 41900\ndomains = [{}]\ntoolchains = [{}]\n", hosts.join(", "), mounts.join(", "));
     if let Some(assets) = assets {
         out.push_str(&format!("web_assets = {}\n", quote(path_text(assets)?)));
-    }
-    if let Some(root) = &tools.rustup {
-        out.push_str(&format!("env = {{ RUSTUP_HOME = {} }}\n", quote(path_text(root)?)));
-    }
-    let mut caches = Vec::new();
-    if tools.cargo {
-        caches.push("\".cargo/registry\"");
-        out.push_str("cache_files = [\".cargo/.package-cache\", \".cargo/.package-cache-mutate\"]\n");
-    }
-    if tools.npm {
-        caches.push("\".npm/_cacache\"");
-    }
-    if !caches.is_empty() {
-        out.push_str(&format!("caches = [{}]\n", caches.join(", ")));
     }
     out.push_str(&format!("\n[git]\nauthor = {}\n", quote(author)));
     Ok(out)
@@ -95,7 +59,6 @@ pub(super) struct Project<'a> {
     pub base: &'a str,
     pub test: &'a str,
     pub install: Option<&'static str>,
-    pub domains: Vec<&'static str>,
 }
 
 pub(super) fn add_project(

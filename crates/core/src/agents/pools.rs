@@ -2,29 +2,18 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::config::{Cli, Config, Wall, agy_bucket, bench};
+use mork_types::config::{Cli, Config, agy_bucket, bench};
 use mork_types::state::{Agent, AgentStatus, MessageKind, PoolWait, Sender};
 use mork_types::usage::{
     ClaudeAccountStatus, ClaudeAuth, LIMIT_WINDOW, Limit, Stance, length_ms, pool_key, short_name,
 };
 use serde_json::json;
 
-use super::models::Standing;
 use super::resets;
 use super::usage::{burn_rate, five_hour_normal, pace};
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::{Change, State};
-
-// An unwalled Claude seat's deny list exists only in Claude Code. Agy relies on its wall. A container is outside the
-// host whatever the seat's wall is there.
-pub(crate) fn walls_kept(wall: Wall, seat: &str, at: Standing, cli: Cli) -> bool {
-    let claude_only = seat == "foreman" || matches!(seat, "reviewer" | "review-foreman") && !at.outside;
-    if at.contained {
-        return true;
-    }
-    wall != Wall::None || cli == Cli::Claude || cli == Cli::Codex && !claude_only
-}
 
 pub(crate) fn open(state: &State, ctx: Ctx<'_>, cli: Cli, account: Option<&str>, model: &str) -> bool {
     quote(state, ctx, account, cli, model, &Reservations::default(), None).open

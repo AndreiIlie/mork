@@ -74,7 +74,7 @@ pub(super) fn refused(config: &Config, card: &Card, w: &Purpose) -> Option<Strin
     config.projects.get(&card.project).filter(|_| checks).and_then(unfit)
 }
 
-/// The ID of the image whose container the card's runs are made in; none for a card on the host, or for a container that
+/// The ID of the image whose container the card's runs are made in; none for a container that
 /// Docker lost, since the next one may be made from another image.
 pub(crate) fn image<'s>(state: &'s State, card: &'s Card) -> Option<&'s str> {
     if verify::serves(card) {
@@ -116,9 +116,9 @@ pub(crate) fn tied(commit: &str, image: &str, command: &str) -> String {
     format!("commit {commit}, image {image}, command `{command}`")
 }
 
-/// The same for a container card's checks; none for a host's, whose folder supplied them.
-pub(crate) fn checks_tied(card: &Card, run: &CheckRun) -> Option<String> {
-    let (image, command) = run.folder_commit.split_once(' ').filter(|_| owns(card))?;
+/// The same for a card's checks.
+pub(crate) fn checks_tied(run: &CheckRun) -> Option<String> {
+    let (image, command) = run.folder_commit.split_once(' ')?;
     Some(tied(run.head.as_str(), image, command))
 }
 
@@ -140,12 +140,12 @@ pub(crate) fn run_tied(purpose: &Purpose, run: &FinalRun) -> Option<String> {
 
 const BUILDERS: &str = "the builder's container";
 
-/// The container that a container card's runs are made in, in words.
+/// The container that a card's runs are made in, in words.
 pub(crate) fn place(card: &Card) -> &'static str {
     if verify::serves(card) { "its verification container" } else { BUILDERS }
 }
 
-/// A sentence that says where a run was made, between `lead` and `end`; nothing for a run on the host.
+/// A sentence that says where a run was made, between `lead` and `end`, when what it is tied to is known.
 pub(crate) fn ran_there(card: &Card, lead: &str, tied: Option<String>, end: &str) -> String {
     tied.map(|t| format!("{lead} ran in {}: {t}{end}", place(card))).unwrap_or_default()
 }
@@ -165,7 +165,7 @@ pub(crate) fn suite_uncounted(p: &mut Poster<'_>, card: &Card, purpose: &Purpose
     }
 }
 
-/// Records what a container card's checks ended as, and says in its room that they passed. `discarded` says that the
+/// Records what a card's checks ended as, and says in its room that they passed. `discarded` says that the
 /// whole run counts for nothing.
 pub(crate) fn checked(
     p: &mut Poster<'_>,
@@ -174,7 +174,7 @@ pub(crate) fn checked(
     verdict: &Result<Found, String>,
     discarded: bool,
 ) {
-    let Some(tied) = checks_tied(card, run) else { return };
+    let Some(tied) = checks_tied(run) else { return };
     let (image, command) = run.folder_commit.split_once(' ').unwrap_or_default();
     let (result, findings) = match verdict {
         _ if discarded || run.void.is_some() => ("void", 0),

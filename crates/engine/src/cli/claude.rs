@@ -376,16 +376,14 @@ fn rate_limits(st: &mut StreamState, ev: &Value) {
 }
 
 /// The folders a turn's Claude is given beyond its own.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Dirs<'a> {
-    /// The turn's images, when it has some.
-    pub images: Option<&'a str>,
     /// The running build's skills, loaded as the `mork` plugin (fac-88), versioned with the build.
     pub skills: Option<&'a str>,
-    /// Mork's program where Claude runs in a container; elsewhere the running binary itself.
-    pub program: Option<&'a str>,
-    /// Where the login it was handed is, in a container: it signs in with nothing else.
-    pub login: Option<&'a str>,
+    /// Mork's program in the container.
+    pub program: &'a str,
+    /// Where the login it was handed is: it signs in with nothing else.
+    pub login: &'a str,
 }
 
 /// `claude -p …` exactly as 1.4.8 gives it. `resume` resumes the session; else it starts
@@ -417,9 +415,6 @@ pub fn argv(
     match &seat.tools {
         Some(tools) => a.extend(["--tools".into(), tools.join(",")]),
         None => a.extend(["--disallowedTools".into(), CLAUDE_BLOCKED.join(",")]),
-    }
-    if let Some(d) = dirs.images {
-        a.extend(["--add-dir".into(), d.to_owned()]);
     }
     if let Some(d) = dirs.skills {
         a.extend(["--plugin-dir".into(), d.to_owned()]);

@@ -225,10 +225,6 @@ impl Engine {
         {
             o.card_costs_unknown.insert(id.clone());
         }
-        let turns = self.state.jobs.values().filter(|j| {
-            j.kind == mork_types::job::JobKind::Turn && j.owner.as_str().split('/').next() == Some(id.as_str())
-        });
-        o.outputs.insert(id.clone(), crate::jobs::outputs::produced(&self.opts.home, turns));
         let clone = self.opts.home.clones().join(id.as_str());
         if clone.exists() {
             o.clones.insert(id.clone(), clone.display().to_string());

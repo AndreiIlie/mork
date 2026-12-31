@@ -6,7 +6,6 @@ usage: builder.py <scratch folder> <image> <the other build's commit>, as common
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -14,8 +13,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, HOME, IMAGE, ROOT, SEATS, SOLO_PROJECT, check, cleaned, container, ctl, did, docker,
-    ends_without_mork, entities, environment, git, held_with, host_project, idle, inside, kill_mini, lay_out, line, log,
+    CARD, HOME, IMAGE, ROOT, check, cleaned, container, ctl, did, docker,
+    ends_without_mork, entities, environment, git, held_with, idle, inside, kill_mini, lay_out, line, log,
     messages, play, prompts, quiet, resume, rows, run_inside, scene, sign_in, start, tell, turns, wait, within, write,
 )
 
@@ -40,7 +39,6 @@ PLANTING = ["mkdir -p .git/hooks",
 # It fails on the finding's bug and passes on its fix, by a file beside it.
 SCRIPT = '#!/bin/sh\ntest "$(cat one.txt)" = "$(cat "$(dirname "$0")/wanted")"\n'
 OUTLINE = ["'First part | Add one file | backend=2.0'", "'Second part | Add another | backend=2.0'"]
-SOLO, SOLO_SPARE = "solo-1", f"{ROOT}/solo-spare.git"  # The card of the project without containers, and its backup.
 BACKED_UP = 'forge = { kind = "local", backup = "spare" }'
 # The project's own commands, by the settings that name them. The suite leaves a report that Git sees at first.
 CHECKS = 'test "$#" -eq 0 && sh tools/checks.sh'
@@ -176,19 +174,9 @@ def asked(headline):
 
 def prepare():
     checks = f"checks = '{CHECKS}'"
-    alone = f'{SEATS}[seats.builder]\nwall = "none"\n[seats.review-foreman]\nwall = "none"\n{SOLO_PROJECT}{BACKED_UP}\n'
-    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{BACKED_UP}', alone,
+    lay_out("", f'install = "sh tools/install.sh"\n{checks}\n{BACKED_UP}', "",
             ["A full card.", "Another full card.", "A visual full card."],
             own="", test="sh tools/test.sh")
-    host_project(["A full card on the host."])
-    git("init", "-q", "--bare", SOLO_SPARE)
-    git("remote", "add", "spare", SOLO_SPARE, at="solo")
-    # The host's own seats run the stand-in too, by the Node of the containers' image. Mork finds it beside itself.
-    here = os.path.dirname(os.path.realpath(__file__))
-    os.makedirs(f"{ROOT}/lib")
-    shutil.copy(f"{here}/steps.js", f"{ROOT}/lib/")
-    write(f"{ROOT}/bin/claude", open(f"{here}/claude").read().replace("/usr/bin/env node", f"{ROOT}/node", 1))
-    os.chmod(f"{ROOT}/bin/claude", 0o755)
     write(f"{ROOT}/repo/.gitignore", "node_modules/\n")
     os.makedirs(f"{ROOT}/repo/tools")
     for name, does in COMMANDS.items():
@@ -610,51 +598,8 @@ def landing(fixed, own):
           not os.path.exists(MARK))
 
 
-def solo():
-    scene("13. In a project without the section a card lands from the host, and the hooks that it brings run")
-    builder, clone = f"{SOLO}/builder", f"{HOME}/clones/{SOLO}"
-    this = lambda: next(c for c in entities("card") if c["id"] == SOLO)
-    asked_there = lambda headline: [m for m in asked(headline) if m["place"] == SOLO]
-
-    def takes(seat, step, outcome, run=(), **reply):
-        idle(seat)
-        tell(seat, step, run=[f"cd {clone} && {c}" for c in run], outcome=outcome, hand=HAND, reply=reply)
-
-    ok, said = ctl("start", SOLO, "--mode", "full", "--difficulty", "2.0")
-    if not ok:
-        raise RuntimeError(f"start: {said}")
-    wait("its builder's first turn", lambda: turns(builder))
-    takes(builder, "outline", "brief-ready", [f"{BIN} ctl deliverables {SOLO} {OUTLINE[0]}"], handoff="Begin.")
-    wait("the outline's approval to be asked",
-         lambda: any(a["open"] and a["kind"] == "approve-brief" and a["place"] == SOLO for a in entities("ask")))
-    ok, said = ctl("approve", SOLO)
-    if not ok:
-        raise RuntimeError(f"approve: {said}")
-    wait("the planning turn", lambda: asked_there("Plan the next deliverable"))
-    takes(builder, "plan", "brief-ready")
-    wait("the request to build", lambda: asked_there("Build it"))
-    takes(builder, "one", "built", ["echo one > one.txt", "git add one.txt", *bringing(lambda hook: f": > {ROOT}/solo-ran-{hook}"),
-                                    "git commit -qm One"], review=2.0)
-    review = lambda: [c for c in entities("card") if c["mode"] == "review" and c["branch"] == this()["branch"]
-                      and c["project"] == "solo"]
-    wait("its review's round", lambda: review()[0]["review"]["rounds"][-1].get("asked"))
-    head = this()["head"]
-    follows("solo", f": > {ROOT}/solo-ran-fsmonitor")
-    takes(f"{review()[0]['id']}/foreman", "pass", "review-pass")
-    wait("its landing", lambda: this()["stage"] == "done")
-    wait("its backup", lambda: git("for-each-ref", at="solo-spare.git"))
-    tips = git("rev-parse", "master", at="solo"), git("rev-parse", "master", at="solo-spare.git")
-    check("its checkout and its backup have the commit", tips == (head, head), tips)
-    ran = [hook for hook in (*BROUGHT, "fsmonitor") if os.path.exists(f"{ROOT}/solo-ran-{hook}")]
-    check("the landing and the backup push set off the hooks it brought and the checkout's file-system monitor, as ever",
-          {"post-merge", "pre-push", "reference-transaction", "fsmonitor"} <= set(ran), ran)
-    check("and none of its seats had a container", len(turns(builder)) > 2
-          and not [j["id"] for j in turns() if j["owner"].startswith((SOLO, "branch-solo")) and j["spec"].get("container")])
-    check("the hooks of the project with containers still have set nothing off", not os.path.exists(MARK))
-
-
 def visual():
-    scene("14. A visual full card runs in containers with attachments, operator approvals, brief, toggles and rerun")
+    scene("13. A visual full card runs in containers with attachments, operator approvals, brief, toggles and rerun")
     cid, seat, rev = "demo-3", "demo-3/builder", "branch-demo-demo-3"
     foreman = f"{rev}/foreman"
     ref1, ref2 = f"{ROOT}/reference.txt", f"{ROOT}/reference-2.txt"
@@ -783,7 +728,6 @@ def run():
     voiding(tip)
     head = passing(joining())
     landing(*correcting(head, *failing(head)))
-    solo()
     visual()
 
 

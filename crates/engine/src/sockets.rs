@@ -1,5 +1,5 @@
-//! The two sockets (1.6): `mork.sock`, the operator's, and `run/agent.sock`, the agents'. Until the
-//! engine is ready, every request is answered `recovering` here, without reaching it.
+//! The operator's socket (1.6), `mork.sock`, and the connections inside the engine that containers' commands come in
+//! on. Until the engine is ready, every request is answered `recovering` here, without reaching it.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -9,12 +9,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 
 use mork_types::protocol::{Answer, ComposerRequest, ErrorBody, ErrorCode, Frame, Hello, HelloLine, MAX_LINE, Request};
-use mork_types::state::Sender;
 
 use crate::access::Access;
 use crate::lock::Lock;
 
-/// Which socket a connection came in on: the sender's identity (1.5.4).
+/// Where a connection came from: the operator's socket, or an agent's container through its relay (1.5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     Operator,
@@ -166,20 +165,15 @@ fn answer_line(id: u64, result: Result<serde_json::Value, ErrorBody>) -> serde_j
 /// What the readers send the engine.
 #[derive(Debug)]
 pub enum Incoming {
-    /// A request, with its sender: `None` for a peer of `agent.sock` in no running job; and an
-    /// agent's job, whose wall it came from.
+    /// A request on the operator's socket.
     Request {
         conn: Arc<Conn>,
         req: Request,
-        sender: Option<Sender>,
-        job: Option<mork_types::JobId>,
     },
     /// A line typed in the web composer, which the engine reads as a command or answers itself.
     Composer {
         conn: Arc<Conn>,
         req: ComposerRequest,
-        sender: Option<Sender>,
-        job: Option<mork_types::JobId>,
     },
     /// A command from a container through its Mini-Mork.
     Relayed {
@@ -208,20 +202,16 @@ pub struct Shared {
     pub(crate) state_version: Lock<Option<u32>>,
     /// Commands reach the engine only once recovery has ended (2.7.2).
     pub ready: AtomicBool,
-    /// The home's `jobs/`, where a peer of `agent.sock` is looked up (1.5.4).
-    pub jobs_dir: std::path::PathBuf,
     next_conn: AtomicU64,
 }
 
 impl Shared {
     pub fn new(build: String, dirty: bool, home: String, access: Option<Access>) -> Arc<Self> {
-        let jobs_dir = std::path::PathBuf::from(&home).join("jobs");
         Arc::new(Self {
             build,
             dirty,
             home,
             access,
-            jobs_dir,
             state_version: Lock::new(None),
             ready: AtomicBool::new(false),
             next_conn: AtomicU64::new(1),
@@ -234,15 +224,12 @@ impl Shared {
     }
 
     // A client finds the running build beneath the home its hello names: the operator group can't enter the
-    // private one, and a wall doesn't show the access folder.
-    fn home_of(&self, origin: Origin) -> String {
-        match &self.access {
-            Some(access) if origin == Origin::Operator => access.home().root().display().to_string(),
-            _ => self.home.clone(),
-        }
+    // private one.
+    fn home_of(&self) -> String {
+        self.access.as_ref().map_or_else(|| self.home.clone(), |access| access.home().root().display().to_string())
     }
 
-    fn hello(&self, origin: Origin) -> String {
+    fn hello(&self) -> String {
         let state_version = *self.state_version.lock();
         let h = HelloLine {
             hello: Hello {
@@ -250,7 +237,7 @@ impl Shared {
                 dirty: self.dirty,
                 protocol: mork_types::protocol::PROTOCOL,
                 state_version,
-                home: self.home_of(origin),
+                home: self.home_of(),
             },
         };
         serde_json::to_string(&Frame::Hello(h)).unwrap_or_default()
@@ -308,38 +295,37 @@ pub fn operator_peer_allowed(
 }
 
 /// Accepts connections on a thread of its own.
-pub fn serve(listener: UnixListener, origin: Origin, shared: Arc<Shared>, tx: mpsc::Sender<Incoming>) {
+pub fn serve(listener: UnixListener, shared: Arc<Shared>, tx: mpsc::Sender<Incoming>) {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
             let shared = Arc::clone(&shared);
             let tx = tx.clone();
-            std::thread::spawn(move || connection(stream, origin, &shared, &tx));
+            std::thread::spawn(move || connection(stream, &shared, &tx));
         }
     });
 }
 
-fn connection(stream: UnixStream, origin: Origin, shared: &Shared, tx: &mpsc::Sender<Incoming>) {
+fn connection(stream: UnixStream, shared: &Shared, tx: &mpsc::Sender<Incoming>) {
     let peer = mork_sys::peer_cred(&stream).ok();
     // A connection from outside the operator group, or one whose user is unknown, is closed before its hello.
-    if origin == Origin::Operator {
-        let groups = mork_sys::peer_groups(&stream).unwrap_or_default();
-        let group = shared.access.as_ref().map(Access::gid);
-        if !operator_peer_allowed(peer, &groups, mork_sys::effective_uid(), group) {
-            return;
-        }
+    let groups = mork_sys::peer_groups(&stream).unwrap_or_default();
+    let group = shared.access.as_ref().map(Access::gid);
+    if !operator_peer_allowed(peer, &groups, mork_sys::effective_uid(), group) {
+        return;
     }
     let Ok(reader) = stream.try_clone() else { return };
-    let Ok(conn) = Conn::new(shared.next_conn.fetch_add(1, Ordering::SeqCst), origin, peer, stream) else { return };
-    conn.send_line(&shared.hello(origin));
+    let Ok(conn) = Conn::new(shared.next_conn.fetch_add(1, Ordering::SeqCst), Origin::Operator, peer, stream) else {
+        return;
+    };
+    conn.send_line(&shared.hello());
     let mut reader = BufReader::new(reader);
-    let mut sender: Option<Option<(Sender, Option<mork_types::JobId>)>> = None;
     loop {
         match read_line(&mut reader) {
             Ok(None) => break,
             Ok(Some(Line::TooLarge)) => unread(&conn, tx, 0, ErrorCode::TooLarge, "the line is over 1 MiB"),
             Ok(Some(Line::NotUtf8)) => unread(&conn, tx, 0, ErrorCode::Invalid, "the line isn't UTF-8"),
-            Ok(Some(Line::Text(text))) => handle_line(&conn, shared, tx, &text, &mut sender),
+            Ok(Some(Line::Text(text))) => handle_line(&conn, shared, tx, &text),
             Err(_) => break,
         }
     }
@@ -353,14 +339,8 @@ fn unread(conn: &Conn, tx: &mpsc::Sender<Incoming>, id: u64, code: ErrorCode, wh
     conn.answer(id, Err(ErrorBody::new(code, why)));
 }
 
-fn handle_line(
-    conn: &Arc<Conn>,
-    shared: &Shared,
-    tx: &mpsc::Sender<Incoming>,
-    text: &str,
-    sender: &mut Option<Option<(Sender, Option<mork_types::JobId>)>>,
-) {
-    let asked = match asked(text, conn.origin) {
+fn handle_line(conn: &Arc<Conn>, shared: &Shared, tx: &mpsc::Sender<Incoming>, text: &str) {
+    let asked = match asked(text) {
         Ok(a) => a,
         Err(e) => {
             let id =
@@ -373,12 +353,10 @@ fn handle_line(
         conn.answer(id, Err(ErrorBody::new(ErrorCode::Recovering, "Mork is recovering")));
         return;
     }
-    let who = sender.get_or_insert_with(|| identify(conn, &shared.jobs_dir)).clone();
-    let (sender, job) = who.map_or((None, None), |(s, j)| (Some(s), j));
     let conn = Arc::clone(conn);
     let _ = tx.send(match asked {
-        Asked::Command(req) => Incoming::Request { conn, req, sender, job },
-        Asked::Composer(req) => Incoming::Composer { conn, req, sender, job },
+        Asked::Command(req) => Incoming::Request { conn, req },
+        Asked::Composer(req) => Incoming::Composer { conn, req },
     });
 }
 
@@ -387,27 +365,11 @@ enum Asked {
     Composer(ComposerRequest),
 }
 
-// The web bridge comes in on the operator's socket: only there is a composer's line read.
-fn asked(text: &str, origin: Origin) -> serde_json::Result<Asked> {
-    serde_json::from_str(text).map(Asked::Command).or_else(|e| match origin {
-        Origin::Operator => serde_json::from_str(text).map(Asked::Composer).map_err(|_| e),
-        Origin::Agent => Err(e),
-    })
-}
-
-// The sender, known once per connection: the socket says the operator unless the peer runs in an
-// unwalled job, or the wall says which agent (looked up here, never on the engine's thread).
-fn identify(conn: &Conn, jobs_dir: &Path) -> Option<(Sender, Option<mork_types::JobId>)> {
-    let pid = conn.peer?.pid;
-    match conn.origin {
-        Origin::Operator => Some(
-            crate::jobs::identity::of_unwalled_peer(jobs_dir, pid)
-                .map_or((Sender::Operator, None), |(agent, job)| (Sender::Agent(agent), Some(job))),
-        ),
-        Origin::Agent => {
-            crate::jobs::identity::of_peer(jobs_dir, pid).map(|(agent, job)| (Sender::Agent(agent), Some(job)))
-        }
-    }
+// The web bridge comes in on this socket with its composer's lines.
+fn asked(text: &str) -> serde_json::Result<Asked> {
+    serde_json::from_str(text)
+        .map(Asked::Command)
+        .or_else(|e| serde_json::from_str(text).map(Asked::Composer).map_err(|_| e))
 }
 
 enum Line {

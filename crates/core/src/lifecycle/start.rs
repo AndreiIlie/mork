@@ -68,17 +68,9 @@ pub fn port_range(configured: &str) -> Option<std::ops::RangeInclusive<u16>> {
     Some(from.max(1)..=to)
 }
 
-pub(crate) fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
-    port_beside(p, ctx, &Default::default())
-}
-
-// No other card's or project's `host_ports` may lead to the preview of a card in containers.
-fn contained_port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
-    let shared = ctx.config.projects.values().flat_map(|x| Ports::each(&x.host_ports)).collect();
-    port_beside(p, ctx, &shared)
-}
-
-fn port_beside(p: &Poster<'_>, ctx: Ctx<'_>, shared: &BTreeSet<u16>) -> Option<u16> {
+// No card's or project's `host_ports` may lead to another card's preview.
+fn port(p: &Poster<'_>, ctx: Ctx<'_>) -> Option<u16> {
+    let shared: BTreeSet<u16> = ctx.config.projects.values().flat_map(|x| Ports::each(&x.host_ports)).collect();
     let mut used: BTreeSet<_> = live_card_ports(p.state).map(|(port, _)| port).collect();
     used.extend(p.live_card_ports());
     used.extend(ctx.config.mork.web_port);
@@ -100,15 +92,10 @@ fn start_in(
     c.fixes = options.fixes.map(|id| super::routing_input::fixed(p, &id, &bc.project)).transpose()?;
     c.description = bc.description.clone();
     let visual = super::visual::of_run(&c, options.visual, prior.as_ref())?;
-    let owns = crate::container::clones::owns(&c);
     super::stops::stop_owed(p, id, ctx);
     c.acceptance = bc.acceptance.clone();
-    // A report's containers serve no preview, so its card takes none of the host's ports.
-    c.port = match (owns, mode) {
-        (false, _) => port(p, ctx),
-        (true, Mode::Full) => contained_port(p, ctx),
-        (true, _) => None,
-    };
+    // Only a full card serves a preview, so no other takes one of the host's ports.
+    c.port = if mode == Mode::Full { port(p, ctx) } else { None };
     if let Some(prior) = prior.as_ref().filter(|x| x.mode != Mode::Review && mode != Mode::Review) {
         continued(&mut c, prior);
         crate::attachments::displaced(p, prior, &c.project);
@@ -159,7 +146,6 @@ fn prepared<'s>(
     let prior = p.card(id);
     let run = prior.as_ref().map_or(1, |c| c.run + 1);
     let mut c = Card::new(id.clone(), &bc.project, &bc.title, mode, run, p.now);
-    c.contained = matches!(mode, Mode::Report | Mode::Full) && crate::container::selected(&bc.project, ctx);
     crate::container::clones::startable(&c, ctx)?;
     c.carries = super::carried::members(p, id, mode, carries, prior.as_ref(), ctx)?;
     if let Some(rid) = reviewed(p, id, prior.as_ref(), mode, &c, ctx) {
@@ -253,8 +239,8 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, result: &Value, ctx: Ctx<'_>) 
         c.base_tip = Some(tip.clone());
         c.branch = Some(branch.clone());
         super::lookback::fetched(&mut c, &at);
-        // Contained report seats each get a detached clone at `at` in their own container, with no host clone or install.
-        if c.contained && c.mode == Mode::Report {
+        // A report's seats each get a detached clone at `at` in their own container, with no install.
+        if c.mode == Mode::Report {
             c.seeded = Some(at);
             p.put_card(c.clone());
             made(p, c, ctx);
@@ -282,7 +268,6 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
     if card.stage != Stage::Starting {
         return;
     }
-    super::lookback::cloned(&mut card, v);
     if let Some(fork) = v.get("fork").and_then(Value::as_str) {
         card.fork = Some(mork_types::Sha::new(fork));
     }

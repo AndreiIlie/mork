@@ -32,29 +32,16 @@ const BLANKED: [&str; 18] = [
     "CLAUDE_CODE_USE_GATEWAY_AUTH",
 ];
 
-/// Claude's turn settings, including synchronous, fail-closed PreToolUse hooks.
-pub fn settings(seat: &Seat, program: Option<&str>, login: Option<&str>) -> String {
-    let unwalled = program.is_none() && seat.wall == mork_types::config::Wall::None;
+/// Claude's turn settings, including a synchronous, fail-closed PreToolUse hook.
+pub fn settings(seat: &Seat, program: &str, login: &str) -> String {
     let mut v: Value = serde_json::from_str(SETTINGS).unwrap_or_else(|_| serde_json::json!({}));
-    let bin = program.map_or_else(|| std::env::current_exe().unwrap_or_default(), Into::into);
-    let bin = bin.to_string_lossy().replace('\'', "'\\''");
-    let command = format!("'{bin}' claude-agent-hook");
-    let hook = |matcher: &str, command: String| {
-        serde_json::json!({
-            "matcher": matcher, "hooks": [{"type": "command", "command": command, "onFailure": "block"}]
-        })
-    };
-    let mut hooks = vec![hook("Agent", command)];
-    if unwalled {
-        hooks.push(hook("Read|Grep|Glob|Bash", format!("'{bin}' claude-path-hook")));
-    }
-    v["hooks"] = serde_json::json!({"PreToolUse": hooks});
+    let command = format!("'{program}' claude-agent-hook");
+    let hook = serde_json::json!({"type": "command", "command": command, "onFailure": "block"});
+    v["hooks"] = serde_json::json!({"PreToolUse": [{"matcher": "Agent", "hooks": [hook]}]});
     if let Some(model) = &seat.advisor {
         v["advisorModel"] = Value::String(model.clone());
     }
-    if let Some(dir) = login {
-        only_login(&mut v, dir);
-    }
+    only_login(&mut v, login);
     v.to_string()
 }
 

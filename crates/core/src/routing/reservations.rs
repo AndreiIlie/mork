@@ -38,7 +38,7 @@ pub(crate) fn snapshot_of<'a, 'c>(
                     .map(|s| (Arm { cli: s.cli, model: s.model, effort: s.effort }, j.account.clone()))
             })
             .or_else(|| {
-                models::turn_pair_on(state, ctx.config, a, Some(c))
+                models::turn_pair(ctx.config, a)
                     .map(|ch| (Arm { cli: ch.cli, model: ch.model.clone(), effort: ch.effort }, ch.account.clone()))
             });
         let Some((arm, account)) = picked else { continue };

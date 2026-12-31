@@ -84,11 +84,6 @@ impl Call {
         Secrets::gather(&self.home, &self.config, &self.telemetry)
     }
 
-    /// Whether the action's card runs its seats in containers, whatever its project's settings say now.
-    pub fn contained(&self) -> bool {
-        self.card.as_ref().is_some_and(|k| k.contained)
-    }
-
     pub fn door_redactor(&self) -> crate::door::redact::Redactor {
         crate::door::redactor(&self.home, &self.secrets())
     }
@@ -149,12 +144,12 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
         ActionWhat::MoveBase { card, project, base, target, .. } => {
             let p = c.project(project)?;
             let m = c.mirror(project)?;
-            let to = Checkout::open(&c.home, &p, c.contained()).map_err(failed)?;
+            let to = Checkout::open(&c.home, &p).map_err(failed)?;
             checkout::move_base(&to, &m, card.as_str(), base, target.as_str()).map_err(failed)
         }
-        ActionWhat::BackupPush { project, base, remote, quiet, .. } => {
+        ActionWhat::BackupPush { project, base, remote, .. } => {
             let p = c.project(project)?;
-            let from = Checkout::open(&c.home, &p, *quiet).map_err(failed)?;
+            let from = Checkout::open(&c.home, &p).map_err(failed)?;
             checkout::push_backup(&from, base, remote).map_err(failed)
         }
         ActionWhat::RemoveClone { card, run, keep_proofs } => {
@@ -216,8 +211,7 @@ fn remove_train(dir: &Path) -> Result<Value, ActionFailure> {
     Ok(json!({"removed": true}))
 }
 
-// The card's train clones that outlived their candidates (a passed one's, kept to its landing):
-// what can't go now goes at the engine's next start (fac-68).
+// The train clones that an older build left of the card.
 fn remove_trains(home: &crate::paths::Home, card: &CardId) {
     let mine = format!("{card}-");
     for e in std::fs::read_dir(home.trains()).into_iter().flatten().flatten() {
@@ -311,13 +305,9 @@ fn take(c: &Call, card: &CardId, head: &Sha, job: &str) -> Result<Value, ActionF
     let bundle = c.home.job(job).join("io/out.bundle");
     let r = format!("refs/cards/{card}");
     let before = mirror::rev(&c.home, &m, &r);
-    let got = if mork_core::container::clones::owns(k) {
-        let base = k.fork.as_ref().or(k.base_tip.as_ref()).ok_or_else(|| failed("the card has no base"))?;
-        let e = import::Expected { name: OUT_REF, head: head.as_str(), on: &[base.as_str()] };
-        import::checked(&c.home, &m, &bundle, &r, e).map_err(failed)?
-    } else {
-        mirror::bundle_in(&c.home, &m, &bundle, &r).map_err(failed)?
-    };
+    let base = k.fork.as_ref().or(k.base_tip.as_ref()).ok_or_else(|| failed("the card has no base"))?;
+    let e = import::Expected { name: OUT_REF, head: head.as_str(), on: &[base.as_str()] };
+    let got = import::checked(&c.home, &m, &bundle, &r, e).map_err(failed)?;
     if got != head.0 {
         return Err(failed(format!("the bundle holds {got}, not the head {head} its status named")));
     }

@@ -1,9 +1,7 @@
-//! The merge train's work in a disposable clone of a card's own (fac-68), inside its wall: the candidate is made
+//! The merge train's work in a disposable clone of a card's own (fac-68), inside a container: the candidate is made
 //! from the mirror's commits, never touching the card's branch; each run writes what the engine reads into `io/`.
 
-use std::ffi::OsStr;
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
@@ -13,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::container_work::{changed, settled};
-use super::work::{BundleIn, NO_HOOKS, Order, WorkError, dirty_paths, git_bytes, io_err, sh, write};
+use super::work::{BundleIn, Order, WorkError, dirty_paths, io_err, sh, write};
 
 /// A final run's checks. A plain command shares no field with the older form, so a binary that knows only that one, as a
 /// container kept since then may hold, refuses the order and never runs the command with arguments added.
@@ -48,13 +46,6 @@ struct Checked {
     exit: Option<i32>,
     signal: Option<i32>,
     output: String,
-}
-
-/// A run on its project's shared Cargo target: the target's folder and the configured copies Cargo may read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CargoInputs {
-    pub target: String,
-    pub copies: Vec<String>,
 }
 
 // The queue's git runs no hook and no fsmonitor: its merges are no agent's, and its reads of the
@@ -94,14 +85,10 @@ fn merge_in(dir: &Path, what: &str, message: &str) -> Result<Vec<String>, WorkEr
 /// The candidate, in an empty folder: the branch at the commit pushed last or the head, the head merged in, then the
 /// commit made and bundled out for the mirror. A conflict is named, its merge aborted.
 pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
-    let Order::Candidate { head: h, on, pushed, branch, base, exclude, tracked, local_base } = order else {
+    let Order::Candidate { head: h, on, pushed, branch, base, tracked, local_base } = order else {
         return Err(WorkError::Order("not a candidate".into()));
     };
     git(dir, &["init", "-q"])?;
-    if !exclude.is_empty() {
-        let lines: String = exclude.iter().map(|f| format!("/{}\n", f.trim_start_matches('/'))).collect();
-        std::fs::write(dir.join(".git/info/exclude"), lines).map_err(io_err("info/exclude"))?;
-    }
     for b in [Some(h), Some(on), pushed.as_ref()].into_iter().flatten() {
         fetch_in(dir, b)?;
     }
@@ -230,23 +217,19 @@ fn run_checks(dir: &Path, io: &Path, checks: &FinalChecks) -> Result<Checked, Wo
 /// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after. `kept`
 /// says that its clone is a container's builder's own.
 pub(super) fn final_run(dir: &Path, io: &Path, order: &Order, kept: bool) -> Result<(), WorkError> {
-    let Order::Final { expect, install, checks, test, cargo, restore } = order else {
+    let Order::Final { expect, install, checks, test } = order else {
         return Err(WorkError::Order("not a train's run".into()));
     };
     let before = checkout(dir)?;
     let ready = before["head"].as_str() == Some(expect.as_str()) && before["clean"].as_bool() == Some(true);
-    if let Some(cargo) = cargo.as_ref().filter(|_| ready) {
-        warm_inputs(dir, expect, cargo)?;
-    }
     let (mut checked, mut ran, mut exit, mut output) = (Checked::default(), false, None, String::new());
     // The project's install first, in a clone just made: its failure is told as its own, no suite having run.
-    if let Some(i) = install.as_deref().filter(|_| ready) {
-        let i = restore.as_ref().map_or(i, |r| super::restore::command(dir, i, r));
-        if let Some(failure) = install_failure(dir, io, i, kept)? {
-            let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
-                           "exit": null, "output": "", "install": failure});
-            return write(io, "final.json", &j);
-        }
+    if let Some(i) = install.as_deref().filter(|_| ready)
+        && let Some(failure) = install_failure(dir, io, i, kept)?
+    {
+        let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
+                       "exit": null, "output": "", "install": failure});
+        return write(io, "final.json", &j);
     }
     if ready {
         if let Some(k) = checks {
@@ -262,39 +245,4 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order, kept: bool) -> Res
                    "checks_signal": checked.signal, "checks_output": checked.output, "ran": ran, "exit": exit,
                    "output": output});
     write(io, "final.json", &j)
-}
-
-// The candidate may have been checked out before the Cargo target's last build. A later run of the same candidate
-// skips the refresh while the target's last refresh was its own, so its earlier build stays fresh.
-fn warm_inputs(dir: &Path, expect: &str, cargo: &CargoInputs) -> Result<(), WorkError> {
-    let mark = Path::new(&cargo.target).join(".mork-inputs");
-    let mine = format!("{}\n{expect}\n", dir.display());
-    if std::fs::read_to_string(&mark).is_ok_and(|last| last == mine) {
-        return Ok(());
-    }
-    let args = [NO_HOOKS.as_slice(), &["ls-files", "--stage", "-z"]].concat();
-    refresh_inputs(dir, &git_bytes(dir, &args)?, &cargo.copies, crate::clock::system_time())?;
-    std::fs::write(&mark, mine).map_err(io_err(mark.display().to_string()))
-}
-
-fn refresh_inputs(dir: &Path, index: &[u8], copies: &[String], now: std::time::SystemTime) -> Result<(), WorkError> {
-    let tracked = index.split(|&b| b == 0).filter_map(|entry| {
-        let tab = entry.iter().position(|&b| b == b'\t')?;
-        let (info, path) = (&entry[..tab], &entry[tab + 1..]);
-        // A symlink's target is only an input we can touch if it is itself in the clone's file list.
-        info.starts_with(b"100").then(|| Path::new(OsStr::from_bytes(path)))
-    });
-    let root = std::fs::File::open(dir).map_err(io_err(dir.display().to_string()))?;
-    let copied = copies.iter().map(|p| (Path::new(p), true));
-    for (path, copy) in tracked.map(|path| (path, false)).chain(copied) {
-        let file = match mork_sys::open_file_beneath(&root, path) {
-            // The configured copy list can change after the candidate was prepared.
-            Err(e) if copy && e.kind() == std::io::ErrorKind::NotFound => continue,
-            result => result.map_err(io_err(path.display().to_string()))?,
-        };
-        crate::files::require_regular(file)
-            .and_then(|f| f.set_modified(now))
-            .map_err(io_err(path.display().to_string()))?;
-    }
-    Ok(())
 }

@@ -88,7 +88,7 @@ pub fn build(home: &Home, rest: &[String]) -> i32 {
         Ok(c) => c,
         Err(e) => return fail(&e),
     };
-    for d in [home.jobs(), home.builds(), home.build_home(), home.run_dir()] {
+    for d in [home.jobs(), home.builds(), home.run_dir()] {
         let _ = std::fs::create_dir_all(d);
     }
     let spec = match builds::prepare(&ctx, commit, clock::now_ms()) {
@@ -289,11 +289,8 @@ fn desktop_exec(path: &Path) -> io::Result<String> {
     Ok(exec)
 }
 
-/// `mork web` (fac-671): prints the local web bridge's keyed link; refused inside walls.
+/// `mork web` (fac-671): prints the local web bridge's keyed link.
 pub fn web(home: &Home) -> i32 {
-    if inside_wall() {
-        return fail("mork web is refused inside a wall");
-    }
     if home.is_anothers() {
         return ctl::anothers_web(home, &commit()).map_or_else(
             |code| code,
@@ -340,15 +337,8 @@ fn web_port(home: &Home) -> Result<u16, String> {
     }
 }
 
-pub(crate) fn inside_wall() -> bool {
-    ["MORK_JOB", "MORK_AGENT_SOCK"].iter().any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
-}
-
 pub fn init(home: &Home, rest: &[String]) -> i32 {
     use mork_engine::init::{Options, register};
-    if inside_wall() {
-        return fail("mork init is refused inside a wall");
-    }
     let mut opts = Options::default();
     let mut args = rest.iter().map(String::as_str);
     while let Some(arg) = args.next() {
@@ -386,9 +376,6 @@ fn init_usage() -> i32 {
 
 /// `mork image build <recipe>`: builds a local Docker agent image from a standalone trusted recipe.
 pub fn image(rest: &[String]) -> i32 {
-    if inside_wall() {
-        return fail("mork image is refused inside a wall");
-    }
     let Some(sub) = rest.first().map(String::as_str) else {
         return image_usage();
     };

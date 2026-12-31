@@ -1,5 +1,5 @@
 //! Git in the operator's checkout: a local `/merge` (4.11.3), checked before anything moves, with an optional
-//! non-forced backup push after landing. In a project with containers nothing that a landed commit brings runs there.
+//! non-forced backup push after landing. Nothing that a landed commit brings runs there.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -16,28 +16,22 @@ use crate::paths::Home;
 
 const T: Duration = Duration::from_secs(120);
 
-/// The operator's checkout of a project. `quiet`, Git runs there with its hooks and its file-system monitor off.
+/// The operator's checkout of a project. Git runs there with its hooks and its file-system monitor off.
 pub struct Checkout<'a> {
     home: &'a Home,
     dir: &'a Path,
-    quiet: bool,
 }
 
 impl<'a> Checkout<'a> {
-    /// A quiet one is refused while its Git config leaves another way open for a landed file to run.
-    pub fn open(home: &'a Home, project: &'a ProjectConfig, quiet: bool) -> Result<Self, GitError> {
-        let quiet = quiet || project.container.is_some();
+    /// Refused while its Git config leaves another way open for a landed file to run.
+    pub fn open(home: &'a Home, project: &'a ProjectConfig) -> Result<Self, GitError> {
         let dir = Path::new(&project.repo);
-        if quiet {
-            trusted(home, dir)?;
-        }
-        Ok(Self { home, dir, quiet })
+        trusted(home, dir)?;
+        Ok(Self { home, dir })
     }
 
     fn git_env(&self, args: &[&str], env: &[(String, String)]) -> Result<String, GitError> {
-        let mut all = if self.quiet { NO_HOOKS.to_vec() } else { Vec::new() };
-        all.extend_from_slice(args);
-        git_env(self.home, self.dir, &all, T, env)
+        git_env(self.home, self.dir, &reading(args), T, env)
     }
 
     fn git(&self, args: &[&str]) -> Result<String, GitError> {
@@ -54,14 +48,13 @@ impl<'a> Checkout<'a> {
 
 /// Git's arguments for a read that moves no file of a project's checkout, and so runs no filter: its config isn't looked
 /// at, but its hooks and its file-system monitor are off as for a landing.
-pub fn reading<'a>(project: &ProjectConfig, args: &[&'a str]) -> Vec<&'a str> {
-    let quiet = project.container.as_ref().map(|_| NO_HOOKS);
-    quiet.iter().flatten().chain(args).copied().collect()
+pub fn reading<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    NO_HOOKS.iter().chain(args).copied().collect()
 }
 
 /// Such a read, in the checkout itself.
 pub fn read(home: &Home, project: &ProjectConfig, args: &[&str], timeout: Duration) -> Result<String, GitError> {
-    git(home, Path::new(&project.repo), &reading(project, args), timeout)
+    git(home, Path::new(&project.repo), &reading(args), timeout)
 }
 
 /// Refuses a checkout whose Git config takes something from its own work tree, which a landed commit can change, or

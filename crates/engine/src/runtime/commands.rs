@@ -49,10 +49,7 @@ fn loaded_job_status(j: &Job) -> Value {
 
 // Who a request counts as: its socket's sender, or a configured project's orchestrator on the operator's
 // socket (fac-119, fac-244).
-fn sent_as(sent_as: Option<&str>, from: Option<Sender>, config: &Config) -> Result<Sender, ErrorBody> {
-    let Some(from) = from else {
-        return Err(ErrorBody::new(ErrorCode::Refused, "this connection comes from no running job"));
-    };
+fn sent_as(sent_as: Option<&str>, from: Sender, config: &Config) -> Result<Sender, ErrorBody> {
     let Some(name) = sent_as else { return Ok(from) };
     let Some(project) = name.strip_prefix(ORCHESTRATOR) else {
         let gone = if name == "pa" { ": the projects' orchestrators replaced the PA (fac-244)" } else { "" };
@@ -73,10 +70,10 @@ fn sent_as(sent_as: Option<&str>, from: Option<Sender>, config: &Config) -> Resu
 impl Engine {
     pub(super) fn incoming(&mut self, inc: Incoming) {
         match inc {
-            Incoming::Request { conn, req, sender, job } => {
+            Incoming::Request { conn, req } => {
                 let id = req.id;
                 let piece = req.cmd.get("card.attach.file").is_some();
-                if let Some(result) = self.request(&conn, req, sender, job) {
+                if let Some(result) = self.request(&conn, req, Sender::Operator, None) {
                     // Wherever a piece is refused, what came before it is only a part.
                     if piece && result.is_err() {
                         self.attaching.remove(&conn.id);
@@ -84,10 +81,10 @@ impl Engine {
                     conn.answer(id, result);
                 }
             }
-            Incoming::Composer { conn, req, sender, job } => {
+            Incoming::Composer { conn, req } => {
                 let id = req.id;
                 match composer::read(&self.state, req) {
-                    Composed::Command(req) => self.incoming(Incoming::Request { conn, req, sender, job }),
+                    Composed::Command(req) => self.incoming(Incoming::Request { conn, req }),
                     Composed::Answer(answer) => conn.answer(id, answer),
                 }
             }
@@ -110,13 +107,13 @@ impl Engine {
         &mut self,
         conn: &Arc<Conn>,
         req: Request,
-        sender: Option<Sender>,
+        sender: Sender,
         job: Option<JobId>,
     ) -> Option<Result<Value, ErrorBody>> {
         let cmd = match Command::parse(&req.cmd) {
             Ok(c) => c,
             Err(inv)
-                if sender == Some(Sender::Operator)
+                if sender == Sender::Operator
                     && (req.cmd.get("config.change").is_some() || req.cmd.get("config").is_some()) =>
             {
                 return Some(err(
@@ -189,7 +186,7 @@ impl Engine {
             Command::ConfigChange { change } => self.config_change(&change),
             Command::Quality { project } => return self.quality(conn, id, project),
             Command::Usage {} => Ok(self.usage()),
-            cmd @ (Command::Stance { .. } | Command::PoolReset { .. }) => self.pool_command(cmd, from, job.as_ref()),
+            cmd @ (Command::Stance { .. } | Command::PoolReset { .. }) => self.pool_command(cmd, from),
             Command::Build { commit } => self.start_build(&commit, None),
             Command::Pin { commit } => self.pin_cmd(&commit, &from),
             Command::Reload { target } => self.reload_cmd(target.as_deref(), &from),
@@ -204,8 +201,16 @@ impl Engine {
                 return self.preview_request(conn, id, card, action, false, from);
             }
             Command::Demo { card } => return self.preview_request(conn, id, card, None, true, from),
-            other => self.carried(conn, other, from, job.as_ref()),
+            other => self.carried(conn, other, from),
         })
+    }
+
+    /// A command `core` decides.
+    pub(super) fn decided(&mut self, cmd: Command, from: Sender) -> Result<Value, ErrorBody> {
+        if let Command::MessageSendNow { place, seq } = &cmd {
+            self.refresh_recipient(place, *seq);
+        }
+        self.apply_answering(&Event::Command { from, cmd }).answer.unwrap_or_else(|| Ok(json!({})))
     }
 
     fn web_key(&self) -> Result<Value, ErrorBody> {
@@ -229,7 +234,7 @@ impl Engine {
     }
 
     // Core uses the same ID as the quota readings. The reply echoes the selector the caller sent.
-    fn pool_command(&mut self, mut cmd: Command, from: Sender, job: Option<&JobId>) -> Result<Value, ErrorBody> {
+    fn pool_command(&mut self, mut cmd: Command, from: Sender) -> Result<Value, ErrorBody> {
         let name = cmd.name();
         let (Command::Stance { pool, .. } | Command::PoolReset { pool, .. }) = &mut cmd else {
             return err(ErrorCode::Invalid, "expected a quota pool command");
@@ -237,7 +242,7 @@ impl Engine {
         let key = super::usage::pool_key(&self.state, clock::now_ms(), self.claude_pools(), pool)
             .map_err(|why| ErrorBody::new(ErrorCode::Refused, why))?;
         let selector = std::mem::replace(pool, key);
-        let mut answer = self.decided(cmd, from, job)?;
+        let mut answer = self.decided(cmd, from)?;
         answer[name]["pool"] = json!(selector);
         Ok(answer)
     }
@@ -341,9 +346,6 @@ impl Engine {
         commit: &str,
         purpose: Option<&mork_types::work::Purpose>,
     ) -> Result<Value, ErrorBody> {
-        if matches!(purpose, Some(mork_types::work::Purpose::Build { contained: true, .. })) {
-            builds::contained::section_stands(&self.ctx.config).map_err(|e| ErrorBody::new(ErrorCode::Refused, e))?;
-        }
         let spec =
             builds::prepare(&self.ctx, commit, clock::now_ms()).map_err(|e| ErrorBody::new(ErrorCode::Refused, e))?;
         let id = spec.id.clone();

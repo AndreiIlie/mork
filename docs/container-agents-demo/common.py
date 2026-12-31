@@ -22,17 +22,12 @@ DOCKER = os.environ["DOCKER_HOST"].removeprefix("unix://")
 CARD = "demo-1"
 FOREMAN, RESEARCHER = f"{CARD}/foreman", f"{CARD}/researcher-1"
 PLACES = {FOREMAN: CARD, RESEARCHER: f"{RESEARCHER}/dm"}
-# With no wall for them on the host, which their containers don't care about.
-SEATS = """[seats.foreman]
-wall = "none"
-[seats.researcher]
-wall = "none"
-"""
-# A project without containers.
+# Another project, whose seats have containers of their own.
 SOLO_PROJECT = f"""[projects.solo]
 repo = "{ROOT}/solo"
 test = "true"
 board = {{ kind = "markdown", path = "{ROOT}/solo-board" }}
+container = {{ image = "{IMAGE}" }}
 """
 # A model of each CLI in Mork's catalog, with an effort it takes.
 MODELS = {"claude": ("claude-opus-5-5", "high"), "codex": ("gpt-6-luna", "high"), "agy": ("claude-opus-5-5", "high"),
@@ -445,7 +440,7 @@ monthly = 200
 
 def lay_out(mork, project, other, cards, own='project = "demo"', test="true", pools=CLAUDE_POOL):
     """Mork's home, its configuration with the settings given, a board with the cards and a repository."""
-    for d in ("home/agent-home", "user", "run", "tools", "bin", "repo", "board/backlog/tasks",
+    for d in ("user", "run", "tools", "bin", "repo", "board/backlog/tasks",
               "board/backlog/completed", "board/backlog/archive/tasks", "home/logins/claude/main", "home/logins/codex"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     # Mork finds only these programs, so that nothing there can start a CLI the scenario doesn't know of.
@@ -511,8 +506,8 @@ def install(subject, protocols=None, beside=(), at="repo", bin_path=None, expect
     return commit
 
 
-def host_project(cards):
-    """Another project, `solo`, whose seats run on the host: its board and repository."""
+def other_project(cards):
+    """Another project, `solo`: its board and repository."""
     for d in ("solo", "solo-board/backlog/tasks", "solo-board/backlog/completed", "solo-board/backlog/archive/tasks"):
         os.makedirs(f"{ROOT}/{d}", mode=0o700)
     board(f"{ROOT}/solo-board", "solo", cards)

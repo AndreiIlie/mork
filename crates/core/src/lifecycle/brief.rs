@@ -106,11 +106,7 @@ fn approved(p: &mut Poster<'_>, mut c: Card, approval: Approval, ctx: Ctx<'_>) {
     p.put_card(c);
     asks::close(p, cid.as_str(), &[AskKind::ApproveBrief]);
     if let Some(c) = p.card(&cid) {
-        if crate::container::clones::owns(&c) {
-            crate::container::clones::open(p, c);
-        } else {
-            begin(p, c);
-        }
+        crate::container::clones::open(p, c);
     }
     crate::messages::announce::brief_approved(p, &cid, &draft);
     p.journal("brief.approved", Some(cid.as_str()), record);
@@ -254,7 +250,7 @@ pub(super) fn recapped(
     let id = card.id.clone();
     // Its session wrote the recap, so it holds it as the plan (fac-623).
     if let Some(mut a) = p.agent(&who.key) {
-        crate::agents::prompt::held::wrote(&mut a, job, "plan", draft.trim());
+        crate::agents::prompt::held::wrote(&mut a, "plan", draft.trim());
         p.put_agent(a);
     }
     p.journal("brief.planned", Some(id.as_str()), json!({}));

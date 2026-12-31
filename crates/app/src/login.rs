@@ -46,7 +46,7 @@ impl<'a> SignIn<'a> {
     }
 }
 
-/// `mork login claude <pool>|codex|agy|vibe`: the CLI's own sign-in, on the operator's terminal and in no wall.
+/// `mork login claude <pool>|codex|agy|vibe`: the CLI's own sign-in, on the operator's terminal.
 pub fn run(home: &Home, rest: &[String]) -> i32 {
     sign_in::apart(|| attempt(home, rest).unwrap_or_else(|e| fail(&e))).unwrap_or_else(|e| fail(&e))
 }

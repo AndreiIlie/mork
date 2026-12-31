@@ -160,7 +160,7 @@ fn deliverables(run: Option<&Card>) -> Value {
 /// `projects`: each project's name, base, board prefix, where it lives, and its auto switch (fac-233).
 pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
     let config = ctx.config;
-    let quotas = crate::lifecycle::trigger::auto_headrooms(state, ctx);
+    let spare = crate::lifecycle::trigger::auto_headroom(state, ctx).map(|quota| quota.spare);
     let list: Vec<Value> = config
         .ordered_projects()
         .filter_map(|n| config.projects.get(n).map(|p| (n, p)))
@@ -169,7 +169,6 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
                 state.board.values().find(|b| &b.project == name && !b.prefix.is_empty()).map(|b| b.prefix.clone())
             });
             let live = crate::lifecycle::lookback::live(state, name);
-            let spare = quotas.of(name, ctx).map(|quota| quota.spare);
             let passes = mork_types::lookback::Read::ALL.map(|read| {
                 let config = p.passes.get(&read).cloned().unwrap_or_default();
                 let last = state.lookbacks.get(name).and_then(|rows| rows.get(&read));

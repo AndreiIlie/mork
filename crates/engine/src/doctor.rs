@@ -8,7 +8,6 @@ use mork_core::maintenance::upkeep::KEEP_JOBS;
 use mork_core::state::State;
 
 use crate::builds;
-use crate::jobs::context::wall_unavailable;
 use crate::jobs::procs;
 use crate::paths::Home;
 use crate::runtime::upkeep::jobs_in_use;
@@ -100,12 +99,7 @@ pub fn findings(home: &Home, jobs: Option<&JobsSeen>, state: Option<&State>, now
     if home.pin_next().exists() {
         out.push(format!("a pin.next is left from a reload that never finished: {}", home.pin_next().display()));
     }
-    if let Some(why) = wall_unavailable() {
-        out.push(format!("a wall can't start: {why}"));
-    }
     test_homes(tmp, "mork-test-", &mut out);
-    test_namespaces(&home.agent_home(), &mut out);
-    test_namespaces(&home.own_home(), &mut out);
     // Without a readable state we cannot know which clones are live, so give no deletion advice (fac-725).
     if let Some(state) = state {
         orphan_clones(home, state, &mut out);
@@ -132,20 +126,9 @@ fn orphan_clones(home: &Home, state: &State, out: &mut Vec<String>) {
             out.push(format!("clone {name} belongs to no live card: rm -r {}", e.path().display()));
         }
     }
-    let kept = mork_core::queue::candidates::clones(state);
     for e in std::fs::read_dir(home.trains()).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !kept.contains(&name) {
-            out.push(format!("train clone {name} belongs to no candidate: rm -r {}", e.path().display()));
-        }
-    }
-    for c in state.cards.values() {
-        // A container card's clones live in its seats' containers, not under `clones/`.
-        let here = !mork_core::container::clones::owns(c);
-        let made = here && c.stage.is_live() && c.stage != mork_types::card::Stage::Starting;
-        if made && !home.clones().join(c.id.as_str()).is_dir() {
-            out.push(format!("card {} is live, and its clone is gone: close it, or start it again", c.id));
-        }
+        out.push(format!("train clone {name} is an older build's: rm -r {}", e.path().display()));
     }
 }
 
@@ -173,19 +156,6 @@ fn job_processes(jobs: &JobsSeen, out: &mut Vec<String>) {
             && jobs.get(&job).is_some_and(Option::is_some)
         {
             out.push(format!("process {pid} carries the MORK_JOB of settled job {job}: kill {pid}"));
-        }
-    }
-}
-
-fn test_namespaces(job_home: &Path, out: &mut Vec<String>) {
-    // Earlier workspaces and test homes used `.t<6 hex>` folders beneath HOME (fac-471).
-    let Ok(entries) = std::fs::read_dir(job_home) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let namespace = name.len() == 8 && name.starts_with(".t") && name[2..].bytes().all(|b| b.is_ascii_hexdigit());
-        if namespace && entry.file_type().is_ok_and(|t| t.is_dir()) {
-            test_homes(&entry.path(), "t-", out);
         }
     }
 }

@@ -1,12 +1,11 @@
-// A failed train run's whole log is copied to where the seats of each card its news reaches can read it, out of Git's
-// sight: into the card's clone (fac-164), or a container card's `work/` folder.
+// A failed train run's whole log is copied to where the seats of each card its news reaches can read it: the card's
+// `work/` folder.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use mork_core::container::clones;
-use mork_core::queue::suite_log::{BESIDE, COPIES};
+use mork_core::queue::suite_log::BESIDE;
 use mork_types::CardId;
 use mork_types::card::{Card, Mode};
 
@@ -28,14 +27,10 @@ impl Engine {
         std::iter::once(c).chain(ours).filter_map(|c| self.log_place(c)).collect()
     }
 
-    // The host has no clone of a container card's. A review there reads no log of its own run.
+    // A review reads no log of its own run.
     fn log_place(&self, c: &Card) -> Option<Place> {
-        let (root, dir) = match (clones::owns(c), c.mode) {
-            (true, Mode::Review) => return None,
-            (true, _) => (self.opts.home.work(), Path::new(c.id.as_str()).join(BESIDE)),
-            (false, _) => (self.clone_dir(c.id.as_str()), PathBuf::from(COPIES)),
-        };
-        Some(Place { card: c.id.clone(), root, dir })
+        let dir = Path::new(c.id.as_str()).join(BESIDE);
+        (c.mode != Mode::Review).then(|| Place { card: c.id.clone(), root: self.opts.home.work(), dir })
     }
 }
 

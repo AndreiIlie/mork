@@ -29,7 +29,7 @@ pub struct Ctx<'a> {
     pub config: &'a Config,
     /// Host ports the engine could not bind on IPv4 loopback.
     pub unavailable_ports: &'a std::collections::BTreeSet<u16>,
-    /// Why no container card may start in the project of the `start` being decided, by the Git config of its checkout.
+    /// Why no full card may start in the project of the `start` being decided, by the Git config of its checkout.
     pub checkout_refused: Option<&'a str>,
     pub claude_accounts: &'a std::collections::BTreeMap<String, mork_types::usage::ClaudeAccountStatus>,
     pub vibe_status: &'a mork_types::usage::VibePoolStatus,
@@ -78,18 +78,13 @@ pub enum Event {
         id: JobId,
         end: JobEnd,
     },
-    /// No wall can start: the owed turn doesn't launch, and the agent shows why (1.4.11.6).
-    WallMissing {
-        agent: AgentKey,
-        reason: String,
-    },
-    /// An owed turn couldn't be made (no clone, no allowed model, a folder not made): the agent shows
+    /// An owed turn couldn't be made (no container, no allowed model, a folder not made): the agent shows
     /// why and waits, its turn owed, for a message or its `resume` (fac-146).
     TurnUnmade {
         agent: AgentKey,
         reason: String,
     },
-    /// A contained look-back's inputs were written, where its seats read them, from the commit its history starts at.
+    /// A look-back's inputs were written, where its seats read them, from the commit its history starts at.
     LookbackPrepared {
         card: CardId,
         from: Option<Sha>,
@@ -194,11 +189,6 @@ pub enum Event {
         /// Its build, already in place, tried for the pin: pinned, or refused by the pin's checks.
         pinned: Option<Result<(), String>>,
     },
-    /// A project's checks folder was read at this commit (4.7.7), or could not be read (`None`).
-    ChecksFolderSeen {
-        project: mork_types::ProjectId,
-        commit: Option<String>,
-    },
     /// Time passed: queues to start, fetches and polls due.
     Tick,
     Started,
@@ -251,12 +241,6 @@ pub enum Event {
         id: mork_types::ActionId,
         ended: bool,
     },
-    /// A failed round's proofs were copied into its fixer's clone: the files copied, or why not (fac-377).
-    ProofsCopied {
-        review: CardId,
-        round: u32,
-        result: Result<u32, String>,
-    },
     /// A project's orchestrator's hook opened, or closed (fac-119, fac-244): main says so.
     Hooked {
         project: mork_types::ProjectId,
@@ -280,13 +264,10 @@ pub enum Intent {
     WriteRecord { card: CardId },
     /// Read a card's PR again right before its merge call (4.11.2.4).
     ReadPr { card: CardId },
-    /// Copy review card `review`'s proofs into `card`'s clone, for round `round`'s fix (fac-263).
-    CopyProofs { review: CardId, card: CardId, round: u32 },
     /// Remove a handoff's copy, `dir` under `project`'s records, its note deleted (fac-287).
     RemoveHandoff { project: mork_types::ProjectId, dir: String },
-    /// Hand message `seq` to running turn `job`, its words and images, for its CLI to read while it works (fac-389):
-    /// each image copied from its source to its name in the turn's `$MORK_IO`, as the job's `io_copies` record it.
-    Deliver { job: JobId, seq: u64, text: String, images: Vec<(String, String)> },
+    /// Hand message `seq`'s words to running turn `job`, for its CLI to read while it works (fac-389).
+    Deliver { job: JobId, seq: u64, text: String },
 }
 
 /// A journal entry, appended in the same transaction (2.2.4).
@@ -337,8 +318,7 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::JobRunning { id } => turns::running(state, id),
         Event::SessionSeen { id, session } => turns::session_seen(state, id, session, ctx.now),
         Event::JobEnded { id, end } => crate::agents::ends::ended(state, id, end, ctx),
-        Event::WallMissing { agent, reason } => crate::agents::seats::held(state, agent, reason, "wall.missing", ctx),
-        Event::TurnUnmade { agent, reason } => crate::agents::seats::held(state, agent, reason, "turn.unmade", ctx),
+        Event::TurnUnmade { agent, reason } => crate::agents::seats::held(state, agent, reason, ctx),
         Event::LookbackPrepared { card, from, inputs } => lookback::prepared(state, card, from.as_ref(), inputs, ctx),
         Event::BuildEnded { id, commit, result, pinned } => {
             updates::build_ended(state, id, commit, result, pinned, ctx)
@@ -365,13 +345,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::MaterialRead { previous, build } => {
             crate::maintenance::material::material(state, previous.as_ref(), build, ctx)
         }
-        Event::ProofsCopied { review, round, result } => {
-            let mut p = crate::post::Poster::for_ctx(state, ctx);
-            crate::reviews::verdict::copied(&mut p, review, *round, result, ctx);
-            let mut d = Decision::default();
-            p.finish(&mut d);
-            d
-        }
         Event::Hooked { project, hooked } => crate::messages::streams::hooked(state, project, *hooked, ctx.now),
         Event::AttachmentsKept { set, names } => crate::attachments::kept(state, set, names, ctx),
         Event::BoardsRead { cards, prefixes } => events::boards_read(state, cards, prefixes, ctx),
@@ -381,7 +354,6 @@ fn route(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
         Event::PrRead { card, seen, before_merge } => crate::queue::pr::pr_read(state, card, seen, *before_merge, ctx),
         Event::OpenPrsRead { project, prs } => crate::reviews::watch::open_prs(state, project, prs, ctx),
         Event::TokenRead { project, refused } => token::token(state, project, refused.as_deref(), ctx),
-        Event::ChecksFolderSeen { project, commit } => events::checks_folder(project, commit.as_ref()),
         Event::Tick => events::tick(state, ctx),
         Event::Started => events::started(state, ctx),
         Event::FeedReset { pool, entry } => crate::agents::resets::feed_seen(state, pool, entry.as_ref(), ctx),

@@ -172,7 +172,7 @@ pub enum ActionWhat {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep: Option<crate::mini::Keep>,
     },
-    /// A door call (fac-1): a read on a target outside every wall, or the misc door's command.
+    /// A door call (fac-1): a read on a target outside every container, or the misc door's command.
     Door(Box<crate::door_call::DoorCall>),
 }
 

@@ -52,18 +52,12 @@ fn compared<'a>(section: &'a ConfigSection, key: &str, update: &FieldChange) -> 
     Ok(field)
 }
 
-fn array(key: &str, list: &[String], global: bool) -> Result<Value> {
+fn array(list: &[String]) -> Result<Value> {
     let mut array = toml_edit::Array::new();
     for raw in list {
-        if key == "domains" {
-            array.push(raw.as_str());
-            continue;
-        }
         let port = Ports::parse(raw)?;
         if port.from == port.to {
             array.push(i64::from(port.from));
-        } else if global {
-            return Err("Global ports must be individual port numbers.".into());
         } else {
             array.push(format!("{}-{}", port.from, port.to));
         }
@@ -71,9 +65,9 @@ fn array(key: &str, list: &[String], global: bool) -> Result<Value> {
     Ok(Value::Array(array))
 }
 
-fn toml_value(key: &str, value: &ConfigValue, global: bool) -> Result<Value> {
+fn toml_value(key: &str, value: &ConfigValue) -> Result<Value> {
     match value {
-        ConfigValue::Entries(items) if matches!(key, "ports" | "host_ports" | "domains") => array(key, items, global),
+        ConfigValue::Entries(items) if key == "host_ports" => array(items),
         ConfigValue::Text(s)
             if matches!(
                 key,
@@ -103,7 +97,7 @@ fn ordinary(s: &mut String, section: &ConfigSection, field: &ConfigField, v: &Co
     path.extend(field.key.split('.'));
     let key = path.last().copied().ok_or("Unknown setting.")?;
     let default = field.default.as_ref() == Some(v);
-    let value = if default { None } else { Some(toml_value(key, v, section.project.is_none())?) };
+    let value = if default { None } else { Some(toml_value(key, v)?) };
     document::set(s, &path, value)?;
     // Removing its last dotted key must still leave the required mork table.
     if path[0] == "mork" && document::doc(s)?.as_table().get("mork").is_none() {

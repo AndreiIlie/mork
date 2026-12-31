@@ -15,11 +15,6 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    /// The journal's events, oldest first.
-    pub fn events(&self) -> Result<Vec<JournalRow>> {
-        self.journal_rows("", [])
-    }
-
     /// One card's journal events, oldest first (its record, 2.9.1).
     pub fn card_events(&self, card: &str) -> Result<Vec<JournalRow>> {
         self.journal_rows("WHERE card = ?1", [card])

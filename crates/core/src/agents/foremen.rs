@@ -3,6 +3,7 @@ use mork_types::reply::Role;
 use mork_types::state::{Agent, Choice};
 use mork_types::{AgentKey, CardId};
 
+use crate::decide::Ctx;
 use crate::messages::places::Who;
 use crate::post::Poster;
 
@@ -26,23 +27,21 @@ pub(crate) fn start_foreman(p: &mut Poster<'_>, card: &Card, mut a: Agent) {
 pub(crate) fn new_dm(p: &Poster<'_>, who: &Who) -> Agent {
     let mut a = crate::post::new_agent(who);
     if let Some(room) = who.key.as_str().strip_suffix("/dm").and_then(|key| p.agent(&AgentKey::new(key))) {
-        a.choice = rooms_pair(p, &room);
+        a.choice = rooms_pair(p.ctx, &room);
         a.difficulty = room.difficulty;
     }
     a
 }
 
 // The pair a card seat's DM inherits: its room's offered next pair.
-pub(crate) fn rooms_pair(p: &Poster<'_>, room: &Agent) -> Option<Choice> {
-    let card = crate::messages::places::card_of(p.state, &room.place).and_then(|c| p.card(&c));
-    let at = super::models::standing_on(p.state, card.as_ref());
-    super::models::next(p.ctx.config, room, at).cloned()
+pub(crate) fn rooms_pair(ctx: Ctx<'_>, room: &Agent) -> Option<Choice> {
+    super::models::next(ctx.config, room).cloned()
 }
 
 pub(crate) fn put_picked(p: &mut Poster<'_>, a: Agent) {
     let key = AgentKey::new(format!("{}/dm", a.key));
     if let Some(mut dm) = p.remaining_agent(&key).filter(|dm| dm.choice.is_none() && dm.pending.is_none()) {
-        dm.choice = rooms_pair(p, &a);
+        dm.choice = rooms_pair(p.ctx, &a);
         dm.difficulty.clone_from(&a.difficulty);
         p.put_agent(dm);
     }

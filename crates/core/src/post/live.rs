@@ -41,19 +41,13 @@ impl Poster<'_> {
         // Its answer settled first: a delegated answer is said so where it arrives.
         self.answered(who, from);
         let Some(m) = self.messages.iter().find(|m| m.seq == seq) else { return true };
-        let text = crate::agents::prompt::delivered(m);
-        // Named in its turn's `io/` as its inputs are: no output of the turn, and a retry's to carry.
-        let images: Vec<(String, String)> = m
-            .images
-            .iter()
-            .enumerate()
-            .map(|(n, src)| {
-                (format!("images/m{seq}-{}-{}", n + 1, src.rsplit('/').next().unwrap_or_default()), src.clone())
-            })
-            .collect();
-        job.io_copies.extend(images.iter().cloned());
+        let mut text = crate::agents::prompt::delivered(m);
+        if !m.images.is_empty() {
+            let n = m.images.len();
+            text.push_str(&format!("\n\n{n} image(s) came with this message and can't be shown in a container."));
+        }
         job.delivered.push(seq);
-        self.intent(Intent::Deliver { job: job.id.clone(), seq, text, images });
+        self.intent(Intent::Deliver { job: job.id.clone(), seq, text });
         self.journal(
             "deliver",
             None,

@@ -14,11 +14,6 @@ pub fn outline_approved(card: &Card) -> bool {
     card.approval.is_some()
 }
 
-/// Whether a card's agents may write its clone: not a report card's (section 4).
-pub fn clone_writable(card: &Card) -> bool {
-    card.mode != Mode::Report
-}
-
 pub fn mode_word(m: Mode) -> &'static str {
     match m {
         Mode::Full => "full",

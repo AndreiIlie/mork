@@ -17,7 +17,7 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::State;
 
-/// Whether the card is a container card's review, each of whose seats has a clone of its own.
+/// Whether the card is a review each of whose seats has a clone of its own: not one that ended on the host.
 pub fn reviews(card: &Card) -> bool {
     clones::owns(card) && card.mode == Mode::Review
 }
@@ -60,8 +60,8 @@ pub(super) fn asks(p: &Poster<'_>, card: &CardId, a: &Agent) -> bool {
     a.key == foreman(card) && free(a) && p.card(card).is_some_and(|c| waits(&c))
 }
 
-/// A round was opened. On the host its request comes at once and starts a foreman whose turn failed or was stopped; here
-/// the clone comes first, so its foreman is started for that.
+/// A round was opened. Its request waits for the foreman's clone, so a foreman whose turn failed or was stopped is
+/// started for that.
 pub(crate) fn opened(p: &mut Poster<'_>, rc: &Card) {
     let stopped = |a: &Agent| a.paused && matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped);
     let Some(mut a) = p.agent(&foreman(&rc.id)).filter(|a| waits(rc) && stopped(a)) else { return };
@@ -79,6 +79,6 @@ pub(crate) fn made(p: &mut Poster<'_>, card: Card, (key, n): (&AgentKey, u32), c
     put(p, Container { stands: Some(at.clone()), given: Some(at.clone()), round: Some(n), ..c });
     // A round opened meanwhile gets a clone of its own first, even on the same commit.
     if *key == foreman(&card.id) && latest(&card).is_some_and(|r| r.n == n) {
-        crate::reviews::gate::ready(p, card, cloned, true, ctx);
+        crate::reviews::gate::ready(p, card, cloned, ctx);
     }
 }

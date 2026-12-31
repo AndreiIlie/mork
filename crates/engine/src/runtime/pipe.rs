@@ -46,7 +46,6 @@ pub struct Pipe {
     /// Clone jobs whose thread reads have not returned yet (fac-448).
     pub review_threads: std::collections::BTreeSet<mork_types::JobId>,
     pub(super) work: super::work_threads::Workers,
-    pub(super) snapshots: super::snapshot_work::Snapshots,
 }
 
 /// Reads every board's cards (4.18): `tasks/`, `completed/`, `archive/`; and each board's id
@@ -71,13 +70,12 @@ impl Engine {
     pub(super) fn carry_out_later(&mut self, intent: Intent) {
         match intent {
             Intent::StopJob { id } => self.stop_job(&id),
-            Intent::Deliver { job, seq, text, images } => self.deliver(&job, seq, &text, &images),
+            Intent::Deliver { job, seq, text } => self.deliver(&job, seq, text),
             Intent::StartJob { purpose } => self.start_work(&purpose),
             Intent::RunAction { id } => self.run_action(&id),
             Intent::Notify { ask } => self.notify(&ask),
             Intent::WriteRecord { card } => self.write_record(&card),
             Intent::ReadPr { card } => self.read_pr(&card, true),
-            Intent::CopyProofs { review, card, round } => self.copy_proofs(&review, &card, round),
             Intent::RemoveHandoff { project, dir } => self.remove_handoff(&project, &dir),
         }
     }
@@ -135,33 +133,6 @@ impl Engine {
             && prefixes == self.state.world.board_prefixes;
         if !same {
             self.apply(&Event::BoardsRead { cards, prefixes });
-        }
-        self.read_checks_folders();
-    }
-
-    fn read_checks_folders(&mut self) {
-        let folders: std::collections::BTreeMap<mork_types::ProjectId, String> = self
-            .ctx
-            .config
-            .projects
-            .iter()
-            .filter_map(|(n, p)| p.active_checks()?.folder().map(|folder| (n.clone(), folder.to_owned())))
-            .collect();
-        let seen = &self.state.world.checks_folders;
-        let mut updates: Vec<_> = seen
-            .keys()
-            .filter(|project| !folders.contains_key(*project))
-            .cloned()
-            .map(|project| (project, None))
-            .collect();
-        for (project, folder) in folders {
-            let commit = crate::git::head_of(std::path::Path::new(&folder));
-            if seen.get(&project) != commit.as_ref() {
-                updates.push((project, commit));
-            }
-        }
-        for (project, commit) in updates {
-            self.apply(&Event::ChecksFolderSeen { project, commit });
         }
     }
 

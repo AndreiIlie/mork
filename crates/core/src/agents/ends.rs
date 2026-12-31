@@ -219,9 +219,9 @@ fn in_error(a: &mut Agent, words: &str) {
 
 fn wait_for_auth(p: &mut Poster<'_>, a: &mut Agent, job: &Job, pool: Option<String>, ctx: Ctx<'_>) {
     a.owed = Some(retry_of(p.state, a, job, false, false));
-    let moved = pool.as_deref().is_none_or(|pool| {
-        super::models::turn_elsewhere(p.state, a, ctx, pool) || super::choice::after_limit(p, a, ctx, true)
-    });
+    let moved = pool
+        .as_deref()
+        .is_none_or(|pool| super::models::turn_elsewhere(a, ctx, pool) || super::choice::after_limit(p, a, ctx, true));
     match pool {
         Some(pool) if a.retiring.is_some() || !moved => super::pools::wait_for_sign_in(a, pool, ctx.now),
         _ => (a.status, a.not_before) = (AgentStatus::Idle, None),
@@ -298,7 +298,7 @@ fn wait_for_limit(p: &mut Poster<'_>, a: &mut Agent, job: &Job, until: i64, sess
         .clone()
         .or_else(|| a.choice.as_ref().map(|c| super::pools::pool(c.cli, &c.model, c.account.as_deref())));
     let moved = |p: &mut Poster<'_>, a: &mut Agent| {
-        hit.as_deref().is_some_and(|pool| super::models::turn_elsewhere(p.state, a, ctx, pool))
+        hit.as_deref().is_some_and(|pool| super::models::turn_elsewhere(a, ctx, pool))
             || super::choice::after_limit(p, a, ctx, session.limit_reached)
     };
     if a.retiring.is_none() && moved(p, a) {
@@ -376,7 +376,7 @@ fn apply_reply(
             b.fill(&mut r);
         }
         super::reply::check(a.role, &r, job)?;
-        crate::messages::images::reply_allowed(job, &r)?;
+        crate::messages::images::reply_allowed(&r)?;
         let routes = crate::messages::replies::routes(state, &who, &r);
         crate::lifecycle::replies::check_outcome(p, &who, &r, job, a, &routes)?;
         let sent = crate::lifecycle::submission::fields(p, &who, &r, job)?;

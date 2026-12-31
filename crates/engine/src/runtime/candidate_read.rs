@@ -11,11 +11,10 @@ use mork_types::{JobId, Sha};
 
 use super::container_work::received;
 use super::work::{failed, finished};
-use super::work_end::read_report;
 use super::work_plan::Worktree;
 use super::{Engine, Input};
 use crate::git::{import, mirror};
-use crate::jobs::container_candidate::{IMAGE_ENV, RESULT};
+use crate::jobs::container_candidate::RESULT;
 use crate::jobs::container_work::OUT;
 use crate::jobs::folder::JobDir;
 
@@ -33,13 +32,12 @@ impl Engine {
         };
         let paths = mork_core::reviews::gate::paths(&self.state, &work.card);
         let before = mork_core::reviews::gate::last_read(&self.state, &work.card);
-        let apart = job.spec.env.contains_key(IMAGE_ENV);
         let lock = self.pipe.locks.of(&work.card.project);
         self.pipe.work.settling.insert(job.id.clone(), work.card.id.clone());
         let (job, purpose, io, tx) = (job.id.clone(), purpose.clone(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
-            let end = work.made(&purpose, (&io, apart), &paths, before.as_ref()).unwrap_or_else(failed);
+            let end = work.made(&purpose, &io, &paths, before.as_ref()).unwrap_or_else(failed);
             let _ = tx.send(Input::CandidateRead { job, end: Box::new(end) });
         });
         true
@@ -56,56 +54,35 @@ impl Engine {
 }
 
 impl Worktree {
-    // The commit made goes into the mirror as `refs/train/<card>`; a conflict names its paths alone (4.12.1). `apart`, it
-    // was made in a container, which only its result has left.
+    // The commit made goes into the mirror as `refs/train/<card>`; a conflict names its paths alone (4.12.1).
+    // It was made in a container, which only its result has left.
     pub(super) fn made(
         &self,
         purpose: &Purpose,
-        (io, apart): (&Path, bool),
+        io: &Path,
         paths: &BTreeSet<String>,
         before: Option<&(Sha, Sha)>,
     ) -> Result<JobEnd, String> {
         let Purpose::Candidate { head, retry, .. } = purpose else { return Err("not a candidate".into()) };
-        let v = match apart {
-            true => received(&io.join(RESULT), io, false)?,
-            false => read_report(io, "made.json").ok_or("it wrote no made.json")?,
-        };
-        let mut m: Made = serde_json::from_value(v).map_err(|e| format!("what it made: {e}"))?;
+        let made = received(&io.join(RESULT), io, false)?;
+        let mut m: Made = serde_json::from_value(made).map_err(|e| format!("what it made: {e}"))?;
         if !m.conflicts.is_empty() || (retry.is_some() && m.commit.as_ref() != Some(head)) {
             return Ok(finished(serde_json::to_value(m).map_err(|e| e.to_string())?));
         }
         let mir = mirror::ensure(&self.home, &self.card.project)?;
-        if apart {
-            self.import_apart(&m, &mir, purpose, &io.join(OUT))?;
-        } else if retry.is_none() {
-            self.import_made(&m, &mir, &io.join(OUT))?;
-        }
+        self.import_apart(&m, &mir, purpose, &io.join(OUT))?;
         if retry.is_none() {
             self.read_contents(&mut m, &mir, purpose, paths, before)?;
         }
-        m.cargo = if apart { self.has_cargo(&m, &mir)? } else { self.complete_clone(purpose)? };
         m.image = self.image(&m)?;
         let end = finished(serde_json::to_value(m).map_err(|e| e.to_string())?);
-        if apart {
-            // All of it is in the job's `io/` under its own names now.
-            let _ = std::fs::File::create(io.join(RESULT));
-        }
+        // All of it is in the job's `io/` under its own names now.
+        let _ = std::fs::File::create(io.join(RESULT));
         Ok(end)
     }
 
     fn train_ref(&self) -> String {
         format!("refs/train/{}", self.card.id)
-    }
-
-    fn import_made(&self, m: &Made, mir: &Path, bundle: &Path) -> Result<(), String> {
-        if !bundle.is_file() {
-            return Ok(());
-        }
-        let got = mirror::bundle_in(&self.home, mir, bundle, &self.train_ref())?;
-        if m.commit.as_ref().map(Sha::as_str) != Some(got.as_str()) {
-            return Err(format!("the bundle holds {got}, not the candidate its result named"));
-        }
-        Ok(())
     }
 
     // A container's word is taken for nothing that the mirror can tell: a new commit holds all that it was made of, and
@@ -129,24 +106,6 @@ impl Worktree {
         Ok(())
     }
 
-    // Whether the commit has a `Cargo.toml` that is a file or a link.
-    fn has_cargo(&self, m: &Made, mir: &Path) -> Result<bool, String> {
-        let Some(commit) = &m.commit else { return Ok(false) };
-        let found = mirror::contents_at(&self.home, mir, commit.as_str(), &["Cargo.toml"])?;
-        Ok(found.values().any(|entry| entry.starts_with("100") || entry.starts_with("120")))
-    }
-
-    // The project's copy files go into a host card's clone; whether it has a `Cargo.toml` then.
-    fn complete_clone(&self, purpose: &Purpose) -> Result<bool, String> {
-        let Purpose::Candidate { card, clone, .. } = purpose else { return Err("not a candidate".into()) };
-        let dir = self.home.trains().join(format!("{card}-{clone}"));
-        for f in &self.project.copy {
-            super::work_end::copy_in(&Path::new(&self.project.repo).join(f), &dir, f)
-                .map_err(|e| format!("the copy file {f}: {e}"))?;
-        }
-        Ok(dir.join("Cargo.toml").symlink_metadata().is_ok_and(|m| m.is_file() || m.is_symlink()))
-    }
-
     // The image that a verification container would run the candidate's commands in, if it has any to run.
     fn image(&self, m: &Made) -> Result<Option<String>, String> {
         let p = &self.project;
@@ -155,8 +114,7 @@ impl Worktree {
         if !runs || !(apart || verify::serves(&self.card)) {
             return Ok(None);
         }
-        let set = p.container.as_ref().ok_or("mork.toml no longer has the project's container section")?;
-        super::containers::image_id(&set.image).map(Some)
+        super::containers::image_id(&p.container.image).map(Some)
     }
 
     fn read_contents(

@@ -79,38 +79,8 @@ fn json_values(file: io::Result<File>, pointers: &[&str]) -> Vec<String> {
     pointers.iter().filter_map(|p| v.pointer(p).and_then(Value::as_str).map(str::to_owned)).collect()
 }
 
-// The whole text is always a value, and each `KEY=value` line's value as written: TOML reads `0xdeadbeef`
-// as a number spelled otherwise (3.8.1, M4.4, M5.23).
-fn values_of(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(v) = serde_json::from_str::<Value>(text) {
-        strings_of(&v, &mut out);
-    } else if let Ok(t) = toml::from_str::<toml::Value>(text) {
-        strings_of(&serde_json::to_value(t).unwrap_or_default(), &mut out);
-    }
-    out.extend(
-        text.lines()
-            .filter_map(|l| l.trim().strip_prefix("export ").unwrap_or(l.trim()).split_once('='))
-            .map(|(_, v)| v.trim().trim_matches(['"', '\'']).to_owned()),
-    );
-    out.push(text.trim().to_owned());
-    out
-}
-
-fn strings_of(v: &Value, out: &mut Vec<String>) {
-    match v {
-        Value::String(s) => out.push(s.clone()),
-        // A number is a value as written (`PIN=12345678` reads as TOML; M5.6).
-        Value::Number(n) => out.push(n.to_string()),
-        Value::Array(a) => a.iter().for_each(|x| strings_of(x, out)),
-        Value::Object(o) => o.values().for_each(|x| strings_of(x, out)),
-        Value::Null | Value::Bool(_) => {}
-    }
-}
-
 impl Secrets {
-    /// Reads them: the token, the telemetry headers, the credential sets, the copy
-    /// files, the shared CLI logins (F-A1, F-A2).
+    /// Reads them: the tokens, the telemetry headers, the shared CLI logins and their copies (F-A1, F-A2).
     pub fn gather(home: &Home, config: &Config, telemetry: &BTreeMap<String, String>) -> Self {
         let mut s = Self::default();
         crate::bitbucket::add_secrets(&mut s);
@@ -131,43 +101,24 @@ impl Secrets {
                 }
             }
         }
-        for seat in config.seats.values().filter_map(|x| x.credentials.clone()) {
-            for file in files_under(Path::new(&seat), 0) {
-                for v in std::fs::read_to_string(&file).map(|t| values_of(&t)).unwrap_or_default() {
-                    s.add("a credential", &v);
-                }
-            }
-        }
-        for p in config.projects.values() {
-            for f in &p.copy {
-                for v in std::fs::read_to_string(Path::new(&p.repo).join(f)).map(|t| values_of(&t)).unwrap_or_default()
-                {
-                    s.add(&format!("a value of {f}"), &v);
-                }
-            }
-        }
         s.add_agent_logins(&home.logins(), &home.login_home());
         s.add_codex(crate::codex_login::copy(home));
         s.add_container_copies(&home.containers());
-        s.add_agy_copies(&home.homes(), &home.login_home());
-        s.add_vibe_copies(&home.homes(), &home.login_home());
+        s.add_agy(login_files::regular(&home.login_home(), Path::new(crate::cli::agy::TOKEN)));
+        s.add_vibe(login_files::regular(&home.login_home(), Path::new(crate::vibe_login::TOKEN)));
         if let Ok(key) = crate::web::key::read(&home.web_key()) {
             s.add("the web bridge key", &key);
         }
         s
     }
 
-    /// The digests of the CLIs' login tokens: the shared logins, the containers' copies, and those in a seat's `own` home.
-    /// Other secrets have none, as a short one could be guessed from it.
-    pub fn login_digests(home: &Home, own: Option<&Path>) -> Vec<Digest> {
+    /// The digests of the CLIs' login tokens: the shared logins and the containers' copies. Other secrets have none, as a
+    /// short one could be guessed from it.
+    pub fn login_digests(home: &Home) -> Vec<Digest> {
         let mut s = Self::default();
         s.add_agent_logins(&home.logins(), &home.login_home());
         s.add_codex(crate::codex_login::copy(home));
         s.add_container_copies(&home.containers());
-        if let Some(own) = own {
-            s.add_agy(login_files::regular(own, Path::new(crate::cli::agy::TOKEN)));
-            s.add_vibe(login_files::regular(own, Path::new(crate::vibe_login::TOKEN)));
-        }
         s.values().map(Digest::of).collect()
     }
 
@@ -228,14 +179,6 @@ impl Secrets {
         }
     }
 
-    fn add_vibe_copies(&mut self, homes: &Path, login_home: &Path) {
-        let token = Path::new(crate::vibe_login::TOKEN);
-        self.add_vibe(login_files::regular(login_home, token));
-        for dir in files::child_dirs(homes).unwrap_or_default() {
-            self.add_vibe(login_files::regular(&dir, token));
-        }
-    }
-
     fn add_codex(&mut self, file: io::Result<File>) {
         let codex = ["/tokens/id_token", "/tokens/access_token", "/tokens/refresh_token", "/OPENAI_API_KEY"];
         for v in json_values(file, &codex) {
@@ -255,15 +198,6 @@ impl Secrets {
         ];
         for v in json_values(file, &agy) {
             self.add("the agy login", &v);
-        }
-    }
-
-    // A seat's own renewal differs from the shared login, so each real home's expected token file is read too.
-    fn add_agy_copies(&mut self, homes: &Path, login_home: &Path) {
-        let token = Path::new(crate::cli::agy::TOKEN);
-        self.add_agy(login_files::regular(login_home, token));
-        for dir in files::child_dirs(homes).unwrap_or_default() {
-            self.add_agy(login_files::regular(&dir, token));
         }
     }
 
@@ -398,21 +332,3 @@ impl Secrets {
 }
 
 pub use mork_core::internals::{in_commits, internals};
-
-// As its walls see it (3.7.3, M3.5): a symlink is never followed, in or out of the set; the depth
-// is bounded.
-fn files_under(dir: &Path, depth: u32) -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    if depth > 16 {
-        return out;
-    }
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let Ok(kind) = e.file_type() else { continue };
-        if kind.is_dir() {
-            out.extend(files_under(&e.path(), depth + 1));
-        } else if kind.is_file() {
-            out.push(e.path());
-        }
-    }
-    out
-}

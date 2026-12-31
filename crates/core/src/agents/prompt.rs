@@ -19,7 +19,7 @@ mod rerun;
 mod specification;
 
 use held::Sections;
-pub(super) use rerun::{Asked, continuation, rerun};
+pub(super) use rerun::{Asked, rerun};
 use specification::specification;
 
 pub use crate::maintenance::manuals::{CONTRACT, role_file};
@@ -30,10 +30,9 @@ pub(super) fn resumes(a: &Agent) -> bool {
 }
 
 /// A woken agent's prompt, a new session's whole start or a resumed one's follow-up, with the sections it sends.
-pub(super) fn turn(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool) -> (String, BTreeMap<String, String>) {
+pub(super) fn turn(state: &State, a: &Agent, ctx: Ctx<'_>) -> (String, BTreeMap<String, String>) {
     let resumed = resumes(a);
-    // A turn through `codex exec` can't rely on its session: it sends everything.
-    let mut s = Sections::of(a, resumed && !codex_exec);
+    let mut s = Sections::of(a, resumed);
     let text = if resumed { follow_up(state, a, ctx, &mut s) } else { startup(state, a, ctx, &mut s) };
     (text, s.staged)
 }
@@ -54,7 +53,7 @@ fn startup(state: &State, a: &Agent, ctx: Ctx<'_>, s: &mut Sections<'_>) -> Stri
     );
     let preview = crate::lifecycle::preview::line(state, a, ctx.config);
     let visual = crate::lifecycle::visual::line(state, a);
-    for line in [super::fresh::line(a), super::children::line(state, a), preview, visual].into_iter().flatten() {
+    for line in [super::fresh::line(a), super::children::line(a), preview, visual].into_iter().flatten() {
         let _ = writeln!(out, "{line}");
     }
     out.push_str(&crate::container::section(state, a, ctx));
@@ -221,7 +220,7 @@ fn under_review<'a>(state: &'a State, c: &Card) -> Option<&'a Card> {
     })
 }
 
-// The final request includes short retries and corrections. Its saved prefix stays apart from the text to replay.
+// The final request includes retries and corrections. Its saved prefix stays apart from the text to replay.
 pub(super) fn after_compaction(state: &State, a: &Agent) -> String {
     let Some(c) = a.needs_specification.then(|| card_of(state, a)).flatten() else { return String::new() };
     let mut text = String::from("# Current card specification\n");
@@ -333,10 +332,9 @@ fn author(m: &Message) -> String {
     }
 }
 
-/// The images of the news an agent's next turn reads: the same messages its text does, each path once.
-pub(super) fn news_images(state: &State, a: &Agent) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    read(state, a).into_iter().flat_map(|m| m.images.iter()).filter(|i| seen.insert(i.as_str())).cloned().collect()
+/// How many images the news of an agent's next turn has: of the same messages its text does, each path once.
+pub(super) fn news_images(state: &State, a: &Agent) -> usize {
+    read(state, a).into_iter().flat_map(|m| &m.images).collect::<std::collections::HashSet<_>>().len()
 }
 
 // The news of an agent's place since its last turn, one line per message.

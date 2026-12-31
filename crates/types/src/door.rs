@@ -55,7 +55,7 @@ pub struct FileCat {
     pub path: String,
 }
 
-/// `file.get`: a named-root file copied into the asking turn's `$MORK_IO`, or an orchestrator's private
+/// `file.get`: a named-root file copied for an orchestrator, outside a turn, to its private
 /// `<mork home>/door/files/<call id>-<file name>`, kept three days (fac-173, fac-409).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -253,7 +253,7 @@ pub const OPS: &[OpSpec] = &[
     OpSpec {
         name: "file.get",
         returns: "file",
-        about: "a regular file under a named root, copied byte for byte into your io/ folder, $MORK_IO, or for an orchestrator outside a turn into <mork home>/door/files/<call id>-<file name> (private, kept three days), up to 20 MB; no symlink, no `..`",
+        about: "a regular file under a named root, copied byte for byte for an orchestrator outside a turn into <mork home>/door/files/<call id>-<file name> (private, kept three days), up to 20 MB; no symlink, no `..`",
         params: &[req("root", "string", "a named root"), req("path", "string", "relative to the root")],
     },
     OpSpec {
@@ -340,7 +340,7 @@ pub fn help() -> String {
          {\"query\": \"SELECT id FROM app.users WHERE name = 'O''Neil'\"}\n\
          JSON\n\
          )\"\n\n\
-         Acts on a machine outside your wall, through the engine. A resolved call the target's\n\
+         Acts on a machine outside your container, through the engine. A resolved call the target's\n\
          allowlist permits runs directly, and the answer is\n\
          {\"door\": {\"status\": \"done\", rows|text|json, \"truncated\", \"elapsed\" (ms)}}.\n\
          Calls run one at a time per target, in ask order. A queued request gets a waiting line\n\

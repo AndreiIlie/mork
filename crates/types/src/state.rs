@@ -14,9 +14,9 @@ pub use owed::{LoginAccount, Owed, SameAccount};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sender {
-    /// The operator: the window, or `mork ctl` outside a wall (`mork.sock`).
+    /// The operator: the window, or `mork ctl` outside every container (`mork.sock`).
     Operator,
-    /// An agent, known by the wall its connection came from (`agent.sock`).
+    /// An agent, known by the container its command came from.
     Agent(AgentKey),
     Engine,
     /// A project's outside orchestrator: `mork ctl --as orchestrator:<project>` on `mork.sock`,
@@ -79,7 +79,7 @@ pub struct Message {
     pub number: Option<u64>,
     /// A hand, when the message is one (3.5.4): its text, color and ask.
     pub hand: Option<Box<crate::reply::Hand>>,
-    /// The images it carries (`say`'s `images`), as paths outside any wall.
+    /// The images it carries (`say`'s `images`), as paths on the host.
     pub images: Vec<String>,
     /// A reply's findings it carries (`report-ready`'s, a review's), shown under its line and
     /// kept in the record (T4.7, 5.7.5).
@@ -286,8 +286,7 @@ pub struct Agent {
     /// turn sends a section again only when it changed. Empty for a new or compacted session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub held: BTreeMap<String, String>,
-    /// Its `$MORK_IO` folder's id under the home's `io/` (fac-654): its first turn's job id, kept for the seat's
-    /// lifetime; none before its first turn.
+    /// Set by older builds alone: the id of the `io/` folder that a seat on the host had for its images.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub io: Option<String>,
     /// When its latest turn that reached the model ended, for prompt-cache expiry (fac-670).

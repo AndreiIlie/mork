@@ -8,7 +8,7 @@ pub struct Observed {
     pub claim: bool,
     pub lock_held: bool,
     pub exit: bool,
-    /// `run.json` exists: the wall started.
+    /// `run.json` exists: its command started.
     pub run: bool,
     /// Its CLI may be running in a container, whatever became of what followed it.
     pub boxed: bool,

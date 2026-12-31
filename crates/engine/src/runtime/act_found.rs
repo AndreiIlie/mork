@@ -48,7 +48,7 @@ pub fn found(c: &Call) -> Found {
 // Recovery cannot publish the new tip to live clones until the mirror has caught up (fac-613).
 fn move_base(c: &Call, project: &str, base: &str, (from, target): (&Sha, &Sha)) -> Found {
     let Ok(p) = c.project(project) else { return unclear("the project is gone") };
-    let opened = Checkout::open(&c.home, &p, c.contained());
+    let opened = Checkout::open(&c.home, &p);
     let result = match opened.and_then(|k| checkout::found(&k, base, from.as_str(), target.as_str())) {
         Ok(Some(result)) => result,
         Ok(None) => return Found::NotDone,

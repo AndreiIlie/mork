@@ -1,7 +1,6 @@
 //! A card's candidates (fac-68, fac-375): each made of its card's head on the base's tip, in a clone of its own; given
-//! up, its jobs stop before its clone goes. A result for a given-up candidate only removes its clone.
+//! up, its jobs stop. A result for a given-up candidate counts for nothing.
 
-use mork_types::action::ActionWhat;
 use mork_types::ask::AskKind;
 use mork_types::card::{Candidate, Card, Landing};
 use mork_types::state::Job;
@@ -10,7 +9,7 @@ use mork_types::{CardId, Sha};
 use serde_json::json;
 
 use super::members::{hold, say};
-use super::order::{candidate, clone_of, is_train, place};
+use super::order::{candidate, is_train, place};
 use super::train::maintain;
 use crate::container::{clones, verify};
 use crate::decide::{Ctx, Intent};
@@ -85,13 +84,8 @@ pub(crate) fn jobs_of(p: &Poster<'_>, card: &CardId) -> (Vec<Job>, bool) {
     (running, owed)
 }
 
-/// Its clone is removed, its jobs having ended (fac-68).
-pub fn release(p: &mut Poster<'_>, card: &CardId, clone: i64) {
-    p.act(ActionWhat::RemoveTrain { card: card.clone(), clone });
-}
-
 /// Drops the candidate and clears train holds and slot waits, including with no candidate (fac-98).
-/// Its jobs stop before clone removal; the caller sets the landing and preserves any queued hold.
+/// Its jobs stop; the caller sets the landing and preserves any queued hold.
 pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
     if is_train(c.failed_job.as_ref()) {
         c.failed_job = None;
@@ -102,9 +96,11 @@ pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
     if is_train(c.gates.slot_wait.as_ref()) {
         c.gates.slot_wait = None;
     }
-    let Some(k) = candidate(c).cloned() else { return };
+    if candidate(c).is_none() {
+        return;
+    }
     verify::given_up(p, c);
-    // A job asked for and not yet started never starts: its clone would outlive the release.
+    // A job asked for and not yet started never starts.
     let mine = |x: &Purpose| is_train(Some(x)) && x.card() == Some(&c.id);
     let pending = p.intents.iter().filter_map(|i| {
         let Intent::StartJob { purpose } = i else { return None };
@@ -120,9 +116,6 @@ pub fn drop_candidate(p: &mut Poster<'_>, c: &mut Card) {
         super::leases::release_job_lease(p, &c.id);
     }
     let (running, _) = jobs_of(p, &c.id);
-    if running.is_empty() {
-        release(p, &c.id, k.clone);
-    }
     for j in running {
         crate::lifecycle::stops::stop_job(p, j);
     }
@@ -158,17 +151,6 @@ pub fn current(c: &Card, purpose: &Purpose) -> bool {
     }
 }
 
-/// A train job that ended without its result for a candidate given up: its clone goes.
-pub fn stale(p: &mut Poster<'_>, c: &Card, purpose: &Purpose) -> bool {
-    if current(c, purpose) {
-        return false;
-    }
-    if let Some(clone) = clone_of(purpose) {
-        release(p, &c.id, clone);
-    }
-    true
-}
-
 pub(super) fn list(paths: &[String]) -> String {
     let shown: Vec<&str> = paths.iter().take(10).map(String::as_str).collect();
     let more = paths.len().saturating_sub(shown.len());
@@ -193,14 +175,14 @@ pub(crate) fn conflict(purpose: &Purpose, into: &str, on: &Sha, m: &Made) -> Str
 /// A candidate made: an entry's conflict ends its run, our card's leaves for its join through its builder; a commit
 /// runs its checks.
 pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ctx<'_>) {
-    if stale(p, &c, purpose) {
+    if !current(&c, purpose) {
         return;
     }
     if let (Purpose::Candidate { on, retry: Some(retry), .. }, Some(Landing::Test(k))) = (purpose, c.landing.as_ref()) {
         if m.commit != k.commit || m.tree != k.tree || !m.conflicts.is_empty() {
             return hold(p, c, purpose.clone(), AskKind::Error, "the fresh clone did not match its candidate");
         }
-        let k = Candidate { cargo: m.cargo, ..k.clone() };
+        let k = k.clone();
         return super::runs::start(p, c, k, on.clone(), retry.checks, retry.test.clone(), ctx);
     }
     let Some(Landing::Prepare(mut k)) = c.landing.clone() else { return };
@@ -210,7 +192,6 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         return maintain(p, project.as_str(), ctx);
     }
     if !m.conflicts.is_empty() {
-        release(p, &c.id, k.clone);
         let base = ctx.config.projects.get(&project).map_or("the base", |x| x.base.as_str());
         let why = conflict(purpose, base, &k.on, &m);
         say(p, &c.id, "left the merge queue: a conflict", &format!("{} left the merge queue: {why}.", c.id));
@@ -227,12 +208,11 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         return hold(p, c, purpose.clone(), AskKind::Error, "its candidate named no commit or tree");
     };
     if clones::by_builder(&c) && !k.apart && c.head.as_ref() != Some(&commit) {
-        release(p, &c.id, k.clone);
         rejoin(p, c, "the base moved", k.on, ctx);
         return maintain(p, project.as_str(), ctx);
     }
     (k.commit, k.tree, k.contents) = (Some(commit.clone()), Some(tree), m.contents);
-    (k.cargo, k.image) = (m.cargo, m.image);
+    k.image = m.image;
     k.review_changes = m.review_changes;
     if let Some(review) = c.review.as_deref_mut() {
         review.entry_size = m.diff_size;
@@ -256,21 +236,4 @@ pub(super) fn rejoin(p: &mut Poster<'_>, mut c: Card, why: &str, tip: Sha, ctx: 
     say(p, &c.id, "left verification: the base moved", &text);
     super::members::drop_landing(p, &mut c);
     super::joins::through_foreman(p, c, &why, tip, ctx);
-}
-
-/// A card's train jobs and its clone: what the start's sweep keeps of `trains/` (fac-68).
-pub fn clones(state: &crate::state::State) -> Vec<String> {
-    let of = |id: &CardId, clone: i64| format!("{id}-{clone}");
-    let mut out: Vec<String> = state.cards.values().filter_map(|c| candidate(c).map(|k| of(&c.id, k.clone))).collect();
-    out.extend(
-        state
-            .jobs
-            .values()
-            .filter(|j| j.settled.is_none())
-            .filter_map(|j| j.purpose.as_ref())
-            .filter_map(|purpose| Some(of(purpose.card()?, clone_of(purpose)?))),
-    );
-    out.sort();
-    out.dedup();
-    out
 }

@@ -2,11 +2,10 @@
 // contract and, after a compaction, every standing section (fac-620).
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 use mork_types::JobId;
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Job};
+use mork_types::state::Agent;
 
 use super::held::{self, Sections};
 use super::{fixed, reply_reminder};
@@ -26,7 +25,7 @@ pub(in crate::agents) enum Asked<'j> {
 pub(in crate::agents) fn rerun(
     state: &State,
     a: &Agent,
-    (asked, resume, codex_exec): (Asked<'_>, bool, bool),
+    (asked, resume): (Asked<'_>, bool),
     asked_prompt: &str,
 ) -> (String, BTreeMap<String, String>) {
     let last = || state.jobs.values().filter(|j| j.owner == a.key && j.settled.is_some()).max_by_key(|j| j.settled_ms);
@@ -35,14 +34,14 @@ pub(in crate::agents) fn rerun(
         Asked::Correction(of) => (Some(of), true),
     };
     let asked = of.map_or_else(last, |j| state.jobs.get(j));
-    let restore = resume && held::lost(a, asked, codex_exec, correction);
+    let restore = resume && held::lost(a, asked);
     let prompt = if restore { without_again(asked_prompt) } else { asked_prompt };
     let mut text = asked.and_then(contract_since).map_or_else(|| prompt.to_owned(), |c| format!("{prompt}\n\n{c}"));
     text.push_str(&crate::attachments::current(state, a, prompt));
     // A retry's session holds what its earlier prompt sent, unless it lost it: then only what is given again counts.
     let mut staged = if restore || correction { BTreeMap::new() } else { held::retried(state, a, asked_prompt) };
-    let mut s = Sections::holding(a, (correction && !restore && !codex_exec).then_some(&a.held));
-    // A session that lost its sections, or launches through `codex exec`, reads them again.
+    let mut s = Sections::holding(a, (correction && !restore).then_some(&a.held));
+    // A session that lost its sections reads them again.
     if restore {
         text.push_str(AGAIN);
         fixed(state, a, &mut s, &mut text);
@@ -57,37 +56,6 @@ pub(in crate::agents) fn rerun(
     }
     staged.append(&mut s.staged);
     (text, staged)
-}
-
-const CONTINUE: &str = "Your turn ended before its reply; this one runs it again. Its request, the prompt that began this session, is already in it word for word and is not sent again. Go on with it from where you stopped, and reply to it.";
-
-/// A short retry's prompt and the sections it stages (fac-626): the request its session holds, continued, with the
-/// cut note when it was cut, today's contract, the standing sections changed since, the reply's reminder and guidance.
-pub(in crate::agents) fn continuation(
-    state: &State,
-    a: &Agent,
-    (request, codex_exec): (&Job, bool),
-    cut: bool,
-) -> (String, BTreeMap<String, String>) {
-    let mut text = String::new();
-    if cut {
-        let _ = write!(text, "{}\n\n", crate::agents::turns::CUT_NOTE);
-    }
-    let _ = writeln!(text, "{CONTINUE}");
-    if let Some(c) = contract_since(request) {
-        let _ = writeln!(text, "\n{c}");
-    }
-    text.push_str(&crate::attachments::current(state, a, request.request_text()));
-    // Its session holds what the request's prompt sent and no later one may have replaced, read so at launch; through
-    // `codex exec` all is sent (fac-620).
-    let certain = held::certain(state, a, request);
-    let mut s = Sections::holding(a, (!codex_exec).then_some(&certain));
-    fixed(state, a, &mut s, &mut text);
-    reply_reminder(state, a, &mut s, &mut text);
-    let mut sent = s.staged;
-    let mut staged = certain;
-    staged.append(&mut sent);
-    (text.trim_end().to_owned(), staged)
 }
 
 const AGAIN: &str = "\n\n# Your standing sections, again\n\nYour session may no longer hold the sections it was given, as after a compaction of its context: here they are as they stand.\n";

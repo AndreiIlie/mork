@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproducible Docker-host demonstration for `mork container smoke` and `mork container attach`:
-# verifies remote-env and inside-wall refusals, full fixture round trip with disconnect/reconnect
+# verifies remote-env refusals, full fixture round trip with disconnect/reconnect
 # gap semantics, scoped cleanup, client stdin EOF draining final live frames and real exit status.
 set -euo pipefail
 
@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "==> 0. Verify remote Docker environment variables and inside-wall execution are refused"
+echo "==> 0. Verify remote Docker environment variables are refused"
 if DOCKER_HOST=tcp://127.0.0.1:2375 "$MORK_BIN" container smoke --image "$BASE_IMAGE" >/dev/null 2>&1; then
     echo "FAIL: remote DOCKER_HOST should have been refused" >&2
     exit 1
@@ -49,14 +49,6 @@ if DOCKER_CONTEXT=remote-demo "$MORK_BIN" container smoke --image "$BASE_IMAGE" 
 fi
 if DOCKER_TLS_VERIFY=1 "$MORK_BIN" container smoke --image "$BASE_IMAGE" >/dev/null 2>&1; then
     echo "FAIL: DOCKER_TLS_VERIFY should have been refused" >&2
-    exit 1
-fi
-if MORK_JOB=demo-job "$MORK_BIN" container smoke --image "$BASE_IMAGE" >/dev/null 2>&1; then
-    echo "FAIL: MORK_JOB inside-wall invocation should have been refused" >&2
-    exit 1
-fi
-if MORK_AGENT_SOCK=/tmp/agent.sock "$MORK_BIN" container attach nonexistent >/dev/null 2>&1; then
-    echo "FAIL: MORK_AGENT_SOCK inside-wall invocation should have been refused" >&2
     exit 1
 fi
 

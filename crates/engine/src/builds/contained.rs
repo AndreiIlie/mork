@@ -1,12 +1,11 @@
-//! Builds of Mork in a Docker container of their own, when its project has a container section: what each one's job is
-//! made of, and what an ended one left. `jobs::container_build` is the job itself.
+//! Builds of Mork, each in a Docker container of its own: what each one's job is made of, and what an ended one left. `jobs::container_build` is the job itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use mork_types::config::{Config, ContainerConfig};
-use mork_types::job::{JobKind, JobSpec, WallMode};
+use mork_types::config::ContainerConfig;
+use mork_types::job::{JobKind, JobSpec};
 use mork_types::{AgentKey, JobId};
 
 use super::{BuildError, WEB_ENV, io};
@@ -19,27 +18,11 @@ use crate::lock::Lock;
 use crate::paths::Home;
 use crate::{clock, files, git};
 
-// Names the image of a container build, and tells it from one in a wall once it has ended.
+// Names the build's image, which tells its job from the ones that older builds ran on the host.
 const IMAGE_ENV: &str = "MORK_BUILD_IMAGE";
 
 // How long a folder may be there before the job it was made for: another process may be writing that one now.
 const NEW: Duration = Duration::from_secs(60);
-
-pub(super) fn is(spec: &JobSpec) -> bool {
-    spec.env.contains_key(IMAGE_ENV)
-}
-
-/// Refuses a build that a container card owes while Mork's project has no container section any more.
-pub fn section_stands(config: &Config) -> Result<(), String> {
-    let id = config.mork.project.as_ref().ok_or(BuildError::NoSelfBuild)?;
-    if config.projects.get(id).is_some_and(|p| p.container.is_some()) {
-        return Ok(());
-    }
-    Err(format!(
-        "the card that landed it ran in containers, so its build runs only in one, and [projects.{id}.container] is \
-         gone. Put that section back before a retry: a retry without it builds on the host."
-    ))
-}
 
 /// The job of one build in a container, with the commit's archive and the build's order in a folder of its own.
 pub(super) fn prepare(
@@ -81,10 +64,8 @@ pub(super) fn prepare(
         env.insert(WEB_ENV.to_owned(), "1".to_owned());
     }
     let argv = vec![ctx.bin.display().to_string(), "container-build".to_owned(), folder.display().to_string()];
-    let places = ctx.unwalled_places(&order.io, Vec::new(), Vec::new(), None, &[]);
-    let mut spec = ctx.spec(&id, JobKind::Build, &owner, argv, "/", &places, env, Some(Vec::new()), now);
-    spec.wall = WallMode::None;
-    spec.mounts.clear();
+    let mut spec = ctx.spec(&id, JobKind::Build, &owner, argv, now);
+    spec.env = env;
     Ok(spec)
 }
 
@@ -114,7 +95,7 @@ pub fn leftovers(home: &Home, unsettled: &BTreeSet<&str>) -> Vec<PathBuf> {
     let mut found = files::child_dirs(&home.builds().join("src")).unwrap_or_default();
     found.retain(|folder| {
         let Some(name) = folder.file_name().and_then(|n| n.to_str()) else { return false };
-        // A build in a wall has its commit's folder here.
+        // An older build made on the host has its commit's folder here.
         let is_commit = name.len() == 40 && name.bytes().all(|b| b.is_ascii_hexdigit());
         !is_commit && !unsettled.contains(name) && has_ended(&JobDir::new(home.job(name)), folder)
     });

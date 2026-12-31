@@ -12,8 +12,8 @@ use mork_types::relay::Held;
 use serde::{Deserialize, Serialize};
 
 use super::{call, read_line, write_line};
+use crate::jobs::pipe;
 use crate::jobs::preview::{self, Worker};
-use crate::jobs::wall_proxy;
 
 const STEP: Duration = Duration::from_millis(100);
 const CONNECTS: Duration = Duration::from_secs(10);
@@ -81,5 +81,5 @@ fn carry(n: u64, id: u64, port: u16) -> io::Result<()> {
     let server = server?;
     mini.read_exact(&mut [0])?;
     mini.write_all(b"\n")?;
-    wall_proxy::relay(server, mini)
+    pipe::relay(server, mini)
 }

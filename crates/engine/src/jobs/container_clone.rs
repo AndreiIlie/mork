@@ -14,7 +14,7 @@ use super::container_work::{UNUSED, refused};
 use super::work::{
     BundleIn, RebasePrevious, WorkError, dirty_paths, fetch_in, git, git_no_hooks, io_err, local_base, project_previous,
 };
-use crate::snapshots::tree;
+use crate::tree;
 
 // All that a review seat's `.git` keeps through its rounds.
 const KEPT: &str = "mork";

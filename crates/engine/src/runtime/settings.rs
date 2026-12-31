@@ -1,5 +1,5 @@
 use super::Engine;
-use crate::jobs::wall_ports::PortEdit;
+use crate::jobs::service_ports::PortEdit;
 use crate::{config_edit, secrets::Secrets};
 use mork_types::config::view::ConfigChange;
 use mork_types::config::{Config, Ports};
@@ -28,9 +28,9 @@ impl Engine {
         Secrets::gather(&self.opts.home, &self.ctx.config, &self.ctx.telemetry)
     }
 
-    /// The local ports no wall's proxy reaches: the bridge's and the tunnels'.
+    /// The local ports no container's `host_ports` reach: the bridge's and the tunnels'.
     pub(super) fn service_ports(&self, config: &Config) -> std::collections::BTreeSet<u16> {
-        crate::jobs::wall_ports::service_ports(config, self.bound_web_port)
+        crate::jobs::service_ports::service_ports(config, self.bound_web_port)
     }
 
     pub(super) fn config_answer(&self) -> Result<Value, ErrorBody> {

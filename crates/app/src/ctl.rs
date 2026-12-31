@@ -15,32 +15,23 @@ use crate::{attach, transfer};
 
 const NO_ANSWER: &str = "no answer: the command may or may not have happened; look before sending it again.";
 
-fn agent_socket() -> Option<PathBuf> {
-    std::env::var_os("MORK_AGENT_SOCK").filter(|v| !v.is_empty()).map(PathBuf::from)
-}
-
-fn socket(home: &Home) -> PathBuf {
-    agent_socket().unwrap_or_else(|| home.mork_sock())
-}
-
 pub(super) struct Link {
     stream: UnixStream,
     reader: BufReader<UnixStream>,
     build: String,
-    // From `hello`: inside a wall, the only way to the engine's `builds/` (1.6.4).
+    // From `hello`: the way to the engine's `builds/` for another user, who can't enter its home (1.6.4).
     home: Option<PathBuf>,
 }
 
 impl Link {
     // The engine runs as another user, so neither can count on reading the other's files.
     fn is_anothers(&self) -> bool {
-        agent_socket().is_none()
-            && mork_sys::peer_cred(&self.stream).is_ok_and(|engine| engine.uid != mork_sys::effective_uid())
+        mork_sys::peer_cred(&self.stream).is_ok_and(|engine| engine.uid != mork_sys::effective_uid())
     }
 }
 
 fn connect(home: &Home) -> Result<Link, String> {
-    online(&socket(home))?.ok_or_else(|| not_running(home))
+    online(&home.mork_sock())?.ok_or_else(|| not_running(home))
 }
 
 pub(super) fn not_running(home: &Home) -> String {
@@ -72,7 +63,7 @@ fn hello(stream: UnixStream) -> Result<Link, String> {
     Ok(Link { stream, reader, build: hello.build, home })
 }
 
-// The running build lives under the engine home advertised in `hello`. A walled caller has its own HOME (1.6.4).
+// The running build lives under the engine home advertised in `hello` (1.6.4).
 // Returns only on failure.
 fn hand_over(home: &Home, link: &Link, args: &[String]) -> i32 {
     let build = link.build.as_str();
@@ -281,7 +272,7 @@ fn print_wakes(ok: &Value) -> i32 {
 
 /// One command to the engine. `Ok(None)` means the socket had no listener.
 pub fn request(home: &Home, cmd: &Value) -> Result<Option<Value>, String> {
-    online(&socket(home))?.map(|link| request_link(link, cmd)).transpose()
+    online(&home.mork_sock())?.map(|link| request_link(link, cmd)).transpose()
 }
 
 /// The bound dashboard port, or `None` when the operator socket has no listener.

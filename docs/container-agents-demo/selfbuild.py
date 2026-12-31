@@ -17,18 +17,15 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, HOME, IMAGE, ROOT, SEATS, check, ctl, docker, entities, environment, folder, git, idle, inside, inspect,
+    BIN, HOME, IMAGE, ROOT, check, ctl, docker, entities, environment, folder, git, idle, inside, inspect,
     kill_main, lay_out, messages, play, processes, reload, rows, scene, sign_in, skip, start, tell, turns, wait, write,
 )
 
 SOURCE = os.path.realpath(os.environ["DEMO_SOURCE"])
 HERE = os.path.dirname(os.path.realpath(__file__))
-SECTION = f'[projects.demo.container]\nimage = "{IMAGE}"\n'
 CONFIG = f"{ROOT}/mork.toml"
 CLONE = "/work/demo"
 HAND = {"changes": ["One file is added."], "code_shape": ["No module changes."]}
-# Longer than Mork takes between two looks at the base.
-LOOK = 25
 # Under the most that a build may bring back.
 BIG = 400 << 20
 BEFORE = set()  # Another Mork's builds, which this run leaves alone.
@@ -159,7 +156,7 @@ def in_container(ran, home):
     if len(ran) != 1:
         return False
     argv = ran[0]["argv"]
-    return (ran[0]["walled"] is False and len(argv) >= 3 and argv[-2] == "container-build"
+    return (len(argv) >= 3 and argv[-2] == "container-build"
             and argv[-1].startswith(f"{home}/builds/src/"))
 
 
@@ -178,8 +175,7 @@ def refused(what, name, commit, before, says=""):
 
 def prepare():
     BEFORE.update(left("container") + left("network"))
-    seats = f'{SEATS}[seats.builder]\nwall = "none"\n[seats.review-foreman]\nwall = "none"\n'
-    lay_out("", 'forge = { kind = "local" }', seats, ["A full card.", "Another full card."])
+    lay_out("", 'forge = { kind = "local" }', "", ["A full card."])
     sign_in("demo-access-1")
     real = json.loads(subprocess.check_output([BIN, "version", "--json"], env=environment()))["commit"]
     shutil.copy(BIN, f"{ROOT}/repo/mork.bin")
@@ -415,36 +411,8 @@ def landing():
     check("the build is of the card's commit", kept and not any(clean()))
 
 
-def without_section():
-    scene("7. The section goes before a container card lands: its build is refused, and never made on the host")
-    before, config = pinned(), open(CONFIG).read()
-
-    def drop():
-        write(CONFIG, config.replace(SECTION, ""))
-        reload(before[0])
-
-    tip = lands("demo-2", drop)
-    wait("its build", lambda: builds(tip))
-    end = settled(builds(tip)[0]["id"])
-    said = wait("the word in main", lambda: messages("Put that section back"))
-    check("the commit has landed, its build is refused, and main says what to do",
-          end != "applied" and len(said) == 1 and tip[:7] in said[0]["text"], said[0]["text"])
-    time.sleep(LOOK)
-    kill_main()
-    start()
-    time.sleep(LOOK)
-    check("Mork's looks at the base, before and after a restart, start no build, and the pin and the shortcut stay",
-          len(builds(tip)) == 1 and pinned() == before and not os.path.exists(f"{HOME}/builds/{tip}")
-          and not os.listdir(f"{HOME}/builds/src"), len(builds(tip)))
-    write(CONFIG, config)
-    reload(before[0])
-    name = asked(tip)
-    check("with the section back, a retry builds in a container and is pinned", settled(name) == "applied"
-          and job(name)["spec"]["argv"][1] == "container-build" and is_pinned(tip) and not any(clean()))
-
-
 def without_mork():
-    scene("8. `mork build` with no engine running")
+    scene("7. `mork build` with no engine running")
     made = commit("Build without an engine", {"alone.txt": ""}, side=True)
     kill_main()
     log_path = f"{HOME}/logs/processes.log"
@@ -458,7 +426,7 @@ def without_mork():
 
 
 def real_source():
-    scene("9. The real source, cold, and the program that comes of it")
+    scene("8. The real source, cold, and the program that comes of it")
     home, commit, config = f"{ROOT}/real", subprocess.check_output(
         ["git", "-C", SOURCE, "rev-parse", "HEAD"], text=True).strip(), f"{ROOT}/real.toml"
     os.makedirs(home, mode=0o700)
@@ -499,7 +467,6 @@ def run():
     failures()
     interruptions()
     landing()
-    without_section()
     without_mork()
     real_source()
 

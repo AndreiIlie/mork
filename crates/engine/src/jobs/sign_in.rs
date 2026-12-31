@@ -55,7 +55,7 @@ impl Run {
     pub fn attended(&self) -> io::Result<i32> {
         let _tmp = Scratch::make(self.tmp.clone())?;
         let (program, args) = self.argv.split_first().ok_or_else(|| io::Error::other("empty argv"))?;
-        proclog::record(&self.root, "login", &self.argv, &self.cwd, false);
+        proclog::record(&self.root, "login", &self.argv, &self.cwd);
         let mut cmd = Command::new(program);
         cmd.args(args).env_clear().envs(&self.env).current_dir(&self.cwd);
         mork_sys::prepare_foreground_spawn(&mut cmd);

@@ -90,10 +90,8 @@ struct Setup {
 }
 
 impl Setup {
-    fn detect(repo: &Path, bin: &Path, data: &Path) -> Result<Self, String> {
-        let host = std::env::var_os("HOME").ok_or("set HOME to detect installed tools")?;
-        let host = Path::new(&host).canonicalize().map_err(|e| at(Path::new(&host), e))?;
-        let tools = detect::installed(&host, data)?;
+    fn detect(repo: &Path, bin: &Path) -> Result<Self, String> {
+        let tools = detect::installed()?;
         let identity = |key| {
             git::unlogged(repo, &["config", "--get", key])
                 .ok()
@@ -200,7 +198,6 @@ struct Registration {
     base: String,
     test: String,
     image: String,
-    domains: Vec<&'static str>,
     install: Option<&'static str>,
 }
 
@@ -247,22 +244,14 @@ impl Registration {
         }
         let cargo = root.join("Cargo.toml").is_file();
         let package_path = root.join("package.json");
-        let has_package = package_path.is_file();
-        let package = if !cargo && opts.test.is_none() && has_package {
+        let package = if !cargo && opts.test.is_none() && package_path.is_file() {
             Some(fs::read_to_string(&package_path).map_err(|e| at(&package_path, e))?)
         } else {
             None
         };
         let test = text::test_command(opts.test, cargo, package.as_deref())?.to_owned();
         let install = root.join("package-lock.json").is_file().then_some("npm ci");
-        let mut domains = Vec::new();
-        if cargo {
-            domains.extend(["index.crates.io", "static.crates.io"]);
-        }
-        if has_package {
-            domains.push("registry.npmjs.org");
-        }
-        Ok(Self { home, config, root, name, base, test, image, domains, install })
+        Ok(Self { home, config, root, name, base, test, image, install })
     }
 
     fn save(&self, prior: Option<&Existing>, setup: Option<&Setup>, given: Option<&str>) -> Result<String, String> {
@@ -284,13 +273,7 @@ impl Registration {
             }
             _ => return Err("the configuration disappeared: run mork init again".into()),
         };
-        let project = text::Project {
-            repo: &self.root,
-            base: &self.base,
-            test: &self.test,
-            install: self.install,
-            domains: self.domains.clone(),
-        };
+        let project = text::Project { repo: &self.root, base: &self.base, test: &self.test, install: self.install };
         let full = text::add_project(&start, name, &board, &project, &self.image)?;
         let parsed = config::parse(&full)?;
         let permissions = if prior.is_some() {
@@ -371,8 +354,7 @@ pub fn register(home: &Home, opts: &Options<'_>, bin: &Path) -> Result<String, S
         return Ok(message);
     }
     let registration = Registration::prepare(home, config, root, opts)?;
-    let setup =
-        if existing.is_none() { Some(Setup::detect(&registration.root, bin, registration.home.root())?) } else { None };
+    let setup = if existing.is_none() { Some(Setup::detect(&registration.root, bin)?) } else { None };
     let _locks = locks(registration.home.root(), &registration.config)?;
     let current = Existing::read(&registration.config)?;
     if let Some(message) = current.as_ref().and_then(|old| old.registered(&registration.root)) {

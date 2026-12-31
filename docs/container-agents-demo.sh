@@ -72,14 +72,13 @@ if [ -n "$DEMO_SELF_BUILD" ]; then
     git -C "$DEMO_SOURCE" rev-parse --verify -q HEAD >/dev/null || missing "$DEMO_SOURCE is no checkout" "set DEMO_SOURCE"
     export DEMO_SOURCE
 fi
-for tool in docker git tar python3 bwrap systemctl "$MORK_BIN"; do
+for tool in docker git tar python3 systemctl "$MORK_BIN"; do
     command -v "$tool" >/dev/null 2>&1 || missing "$tool not found" "install it, or set MORK_BIN=/path/to/mork for Mork"
 done
 MORK_BIN="$(command -v "$MORK_BIN")"
 if [ -n "$REAL_CLIS" ]; then
     command -v openssl >/dev/null 2>&1 || missing "openssl not found" "install it: it makes this run's certificates"
     for cli in "${clis[@]}"; do
-        # A link would lead Mork's walls to a folder that they don't show.
         { [ -x "$REAL_CLIS/$cli" ] && [ ! -L "$REAL_CLIS/$cli" ]; } \
             || missing "REAL_CLIS has no program $cli" "copy the Linux programs of ${clis[*]} there, not links to them"
     done
@@ -116,8 +115,6 @@ read -r version cgroup driver security <<<"$facts"
 high="$(systemctl --user show agents.slice --property MemoryHigh --value)"
 [ "$high" = 17179869184 ] \
     || missing "agents.slice has MemoryHigh=$high, not 16G" "make its unit as docs/container-agents.md says"
-bwrap --ro-bind / / --unshare-user --unshare-net true 2>/dev/null \
-    || missing "bwrap can't make a user namespace" "Mork uses bwrap for host-mode cards and reports: allow user namespaces for bwrap"
 docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 \
     || missing "the image $BASE_IMAGE isn't here, and this never pulls" "docker pull $BASE_IMAGE, or set BASE_IMAGE"
 
@@ -226,11 +223,6 @@ folder="mkdir -p /work/demo && chown -R node /work && command -v node"
 [ -z "$DEMO_VIBE" ] || folder="mkdir -p /home/node/.vibe && echo MISTRAL_API_KEY=image-key >/home/node/.vibe/.env && chown -R node /home/node/.vibe && $folder"
 draft="$(docker create --network none --user 0 "$BASE_IMAGE" sh -c "$folder")"
 node="$(docker start -a "$draft")"
-if [ -n "$DEMO_BUILDER$DEMO_PR$DEMO_HOSTED$DEMO_LOOKBACK" ]; then
-    # The seats of a project without containers run their stand-in on the host.
-    docker cp -L "$draft:$node" "$scratch/node" >/dev/null
-    "$scratch/node" --version >/dev/null || missing "the image's Node doesn't run on this host" "install libstdc++6"
-fi
 # Settings of an image's own, which must not reach its CLIs.
 own=(--change 'USER node' --change 'WORKDIR /home/node' --change 'ENV OPENAI_API_KEY=image-key CODEX_HOME=/nowhere')
 if [ -n "$REAL_CLIS" ]; then

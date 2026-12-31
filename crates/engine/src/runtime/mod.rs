@@ -42,20 +42,16 @@ mod records;
 mod recover;
 mod relayed;
 mod reloads;
-mod retries;
 mod review_proofs;
 mod review_threads;
 mod routing;
-mod say_images;
 mod search;
 mod settings;
-mod snapshot_work;
 mod startup;
 mod suite_logs;
 mod suite_watch;
 mod transfers;
 mod tunnels;
-mod turn_images;
 mod unloaded;
 mod update_check;
 mod updates;
@@ -223,7 +219,7 @@ pub struct Engine {
     pub watchers: Vec<(Arc<Conn>, Watched)>,
     pub tx: Sender<Input>,
     pub last_upkeep: Option<Instant>,
-    /// Kept open for a reload's exec: the lock and the two listeners' descriptors.
+    /// Kept open for a reload's exec: the lock and the listener's descriptors.
     pub keep: startup::Kept,
     /// Each agent's latest turn, as its stream showed it.
     pub seen: BTreeMap<mork_types::AgentKey, AgentSeen>,
@@ -239,9 +235,6 @@ pub struct Engine {
     pub hooks: hooks::Hooks,
     /// The queued lines for waiting orchestrators.
     pub wakes: wakes::Wakes,
-    /// The empty folders unwalled closing turns run in where a clone was (fac-147), removed once
-    /// no turn is in them.
-    pub closing_dirs: std::collections::BTreeSet<std::path::PathBuf>,
     /// The full cards' preview workers (fac-196).
     pub previews: previews::Previews,
     /// The live cards' suite runs, read as they run (fac-697).
@@ -270,7 +263,6 @@ pub enum Input {
         job: JobId,
         end: Box<mork_core::decide::JobEnd>,
     },
-    SnapshotSettled(Box<snapshot_work::SnapshotSettled>),
     /// The poller asked Bitbucket who the token is, whatever it answered (3.7.2).
     TokenAsked(mork_types::ProjectId),
     /// The views' reads of the world, made on their thread.
@@ -413,13 +405,12 @@ impl Engine {
         match intent {
             Intent::StopJob { id } => self.stop_job(id),
             // At once: the turn it is for may end any moment.
-            Intent::Deliver { job, seq, text, images } => self.deliver(job, *seq, text, images),
+            Intent::Deliver { job, seq, text } => self.deliver(job, *seq, text.clone()),
             Intent::StartJob { .. }
             | Intent::RunAction { .. }
             | Intent::Notify { .. }
             | Intent::WriteRecord { .. }
             | Intent::ReadPr { .. }
-            | Intent::CopyProofs { .. }
             | Intent::RemoveHandoff { .. } => self.pipe.later.push(intent.clone()),
         }
     }
@@ -441,7 +432,6 @@ impl Engine {
                 Ok(Input::ReviewThreads { job, end }) => self.review_threads_read(&job, *end),
                 Ok(Input::WorkPrepared(p)) => self.work_prepared(*p),
                 Ok(Input::CandidateRead { job, end }) => self.candidate_read(&job, *end),
-                Ok(Input::SnapshotSettled(s)) => self.snapshot_settled(*s),
                 Ok(Input::TokenAsked(project)) => self.token_asked(project),
                 Ok(Input::Routing(result)) => self.routing_read(result),
                 Ok(Input::Outside(r)) => self.outside_read(*r),

@@ -11,7 +11,7 @@ use mork_types::attachments::{Attachments, Entry, Item, folders, item, limit_ref
 use mork_types::{CardId, ProjectId};
 
 use crate::paths::Home;
-use crate::snapshots::tree;
+use crate::tree;
 
 const FILES: &str = "files";
 const LIST: &str = "list.txt";
@@ -246,7 +246,7 @@ fn matches(dir: &Path, set: &Attachments) -> Result<(), String> {
     }
 }
 
-// A bind shows the files as they are, so a wall's seat reads one only if the engine's user can.
+// A bind shows the files as they are, so a seat reads one only if the engine's user can.
 fn readable(dir: &Path, set: &Attachments) -> Result<(), String> {
     for f in set.files.iter().filter(|f| !f.is_folder()) {
         mork_sys::open_no_follow(&dir.join(FILES).join(&f.path))
@@ -271,19 +271,15 @@ fn held(why: &str) -> String {
     )
 }
 
-/// Makes `root` hold a copy of each set, by its card, and nothing else. `again` copies even what is there and looks the
-/// same, for a folder its seat can write.
-pub fn copy_to(home: &Home, sets: &[&Attachments], root: &Path, again: bool) -> Result<(), String> {
-    copies(home, sets, root, again).map_err(|why| held(&why))
+/// Makes `root` hold a copy of each set, by its card, and nothing else.
+pub fn copy_to(home: &Home, sets: &[&Attachments], root: &Path) -> Result<(), String> {
+    copies(home, sets, root).map_err(|why| held(&why))
 }
 
-fn copies(home: &Home, sets: &[&Attachments], root: &Path, again: bool) -> Result<(), String> {
+fn copies(home: &Home, sets: &[&Attachments], root: &Path) -> Result<(), String> {
     let failed = |e: io::Error| format!("the seat's attachments folder can't be made: {e}");
-    if again || sets.is_empty() {
-        tree::remove(root).map_err(failed)?;
-    }
     if sets.is_empty() {
-        return Ok(());
+        return tree::remove(root).map_err(failed);
     }
     dir(root).map_err(failed)?;
     for old in fs::read_dir(root).map_err(failed)? {
@@ -333,13 +329,13 @@ fn one(from: &Path, to: &Path, f: &Entry) -> io::Result<()> {
     out.set_modified(src.metadata()?.modified()?)
 }
 
-/// Removes every version that isn't its card's current one and that `used` doesn't name.
-pub fn sweep<'s>(home: &Home, sets: impl Iterator<Item = &'s Attachments>, used: &BTreeSet<PathBuf>) {
+/// Removes every version that isn't its card's current one.
+pub fn sweep<'s>(home: &Home, sets: impl Iterator<Item = &'s Attachments>) {
     let current: BTreeSet<PathBuf> = sets.map(|s| at(home, s)).collect();
     let within = |dir: &Path| crate::files::child_dirs(dir).unwrap_or_default();
     let projects = within(&home.attachments()).into_iter().filter(|p| p.file_name().is_none_or(|n| n != INCOMING));
     for version in projects.flat_map(|p| within(&p)).flat_map(|card| within(&card)) {
-        if !current.contains(&version) && !used.contains(&version) {
+        if !current.contains(&version) {
             let _ = tree::remove(&version);
         }
     }

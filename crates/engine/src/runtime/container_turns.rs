@@ -9,7 +9,7 @@ use mork_core::decide::{Event, JobEnd};
 use mork_types::JobId;
 use mork_types::config::Cli;
 use mork_types::container::{Container, Phase};
-use mork_types::job::{ExitRecord, InContainer, JobKind, Live, WallMode};
+use mork_types::job::{ExitRecord, InContainer, JobKind, Live};
 use mork_types::mini::{Ask, Recorded, Run};
 use mork_types::reply::Role;
 use mork_types::review::registry::Handed;
@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::Engine;
 use super::container_files;
-use super::pump::{job_of, turn_prompt};
+use super::pump::job_of;
 use super::watch::CLAIM_WAIT;
 use crate::cli::claude_settings::LOGIN_DIR;
 use crate::cli::codex::RENEWS_AT;
@@ -26,7 +26,6 @@ use crate::jobs::docker_attach::owned;
 use crate::jobs::folder::JobDir;
 use crate::jobs::mini::vibe_home::CAP;
 use crate::jobs::mini::{Folder, handed_login, handed_skills};
-use crate::jobs::wall::WallPlaces;
 use crate::{cli, clock, files, random};
 
 impl Engine {
@@ -40,7 +39,7 @@ impl Engine {
         let (mut job, session) = self.boxed_turn(plan, skills.as_deref(), &login)?;
         if owns {
             let folder = Folder::of(&self.opts.home, &c.name).map_err(|e| e.to_string())?;
-            // What was put beside the review is its foreman's alone, as on the host.
+            // What was put beside the review is its foreman's alone.
             let inputs =
                 (a.role != Role::Reviewer).then(|| container_files::inputs_of(&self.opts.home, c.card.as_str()));
             // A closing turn reads no evidence, and an ended card's folder may be gone.
@@ -65,7 +64,7 @@ impl Engine {
         if owns {
             let sets = self.checked_attachments(a)?;
             let folder = Folder::of(&self.opts.home, &c.name).map_err(|e| e.to_string())?;
-            crate::attachments::copy_to(&self.opts.home, &sets, &folder.attachments(), false)?;
+            crate::attachments::copy_to(&self.opts.home, &sets, &folder.attachments())?;
             if !sets.is_empty() {
                 env.insert(mork_core::attachments::ENV.into(), mork_core::attachments::AT.into());
             }
@@ -146,8 +145,7 @@ impl Engine {
         }
     }
 
-    /// Has a turn outside a wall of this host, which has no end yet and nobody to follow it, followed again; false for any
-    /// other.
+    /// Has a turn in a container, which has no end yet and nobody to follow it, followed again; false for any other job.
     pub(super) fn reach_boxed(&mut self, id: &JobId, dir: &JobDir) -> bool {
         if dir.exit_path().exists() {
             return false;
@@ -197,7 +195,7 @@ impl Engine {
         false
     }
 
-    /// What is known to be lost of a turn that ran outside a wall of this host.
+    /// What is known to be lost of a turn that ran in a container.
     pub(super) fn lost_of(&self, job: &Job, exit: Option<&ExitRecord>) -> Option<String> {
         match (&job.spec.container, exit) {
             (None, _) => None,
@@ -233,20 +231,20 @@ impl Engine {
             let thread = plan.session.as_deref().filter(|_| plan.resume).map(str::to_owned);
             let (model, effort) = (Some(seat.model.clone()), Some(seat.effort));
             let live = Live::Codex { thread, images: Vec::new(), model, effort };
-            return Ok((cli::codex::app_server_argv(seat, &[], style.as_deref(), cap), live, None));
+            return Ok((cli::codex::app_server_argv(seat, style.as_deref(), cap), live, None));
         }
         if seat.cli == Cli::Agy {
             return Ok((super::pump::agy_argv(plan, seat, &schema.to_string()), Live::Agy, None));
         }
         if seat.cli == Cli::Vibe {
-            let (argv, live) = self.vibe_turn(plan, seat, &[])?;
+            let (argv, live) = self.vibe_turn(plan, seat)?;
             return Ok((argv, live, None));
         }
         let session = match &plan.session {
             Some(id) => id.to_string(),
             None => random::uuid().map_err(|e| e.to_string())?,
         };
-        let dirs = cli::claude::Dirs { images: None, skills, program: Some(owned::BINARY), login: Some(login) };
+        let dirs = cli::claude::Dirs { skills, program: owned::BINARY, login };
         let argv = cli::claude::argv(seat, &session, plan.resume, schema, dirs, style.as_deref(), cap);
         Ok((argv, Live::Claude { session: session.clone() }, Some(session)))
     }
@@ -262,15 +260,11 @@ impl Engine {
         let id = random::job_id(now, &a.key, &self.opts.home.jobs()).map_err(|e| e.to_string())?;
         let schema = self.reply_schema(a, seat.cli);
         let (argv, live, session) = self.boxed_cli(plan, skills, login, &schema)?;
-        let places = WallPlaces::default();
-        let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, "", &places, BTreeMap::new(), None, now);
-        spec.mounts.clear();
-        spec.wall = WallMode::None;
+        let mut spec = self.ctx.spec(&id, JobKind::Turn, &a.key, argv, now);
         spec.live = Some(live);
-        // The session is out of a short retry's sight there: each try sends its whole request.
         let files = BTreeMap::from([("schema.json".to_owned(), schema.to_string())]);
-        let mut job = job_of(spec, turn_prompt(plan, None, &[], ""), files);
-        job.continues = plan.short.as_ref().and(plan.request.clone());
+        let mut job = job_of(spec, plan.prompt.clone(), files);
+        job.continues.clone_from(&plan.continues);
         job.opening = plan.corrects.is_none() && (!plan.resume || job.continues.is_some());
         job.specification_bytes = plan.specification_bytes;
         job.entity_not_found_retried = plan.entity_not_found_retried;

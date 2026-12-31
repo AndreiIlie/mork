@@ -177,7 +177,7 @@ impl Folder {
     }
     // Mork home's list of the ports nothing of a seat may reach. The folder is `containers/<name>` of that home.
     fn reserved(&self) -> PathBuf {
-        self.dir.join("../..").join(super::wall_ports::FILE)
+        self.dir.join("../..").join(super::service_ports::FILE)
     }
     fn binary(&self) -> PathBuf {
         self.dir.join("bin/mork")

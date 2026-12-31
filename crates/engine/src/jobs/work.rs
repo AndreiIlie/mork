@@ -1,5 +1,5 @@
-//! `mork work <order.json>`: the git of a clone, run inside its wall (1.2.4, 4.2); the merge train's work in a
-//! clone of its own is `runner`'s (fac-68). Each writes what the engine reads into the job's `io/`.
+//! What `mork container-work` shares with the runs that `runner` makes in its clones: their orders, and Git on a clone.
+//! Each writes what the engine reads into the job's `io/`.
 
 use std::path::Path;
 use std::process::Command;
@@ -27,47 +27,10 @@ pub struct RebasePrevious {
 /// The file of a job's `io/` that says what became of that projection.
 pub const REBASED: &str = "rebased.json";
 
-/// What a work job does.
+/// What a run in a clone of the queue's does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "work", rename_all = "kebab-case")]
 pub enum Order {
-    /// Clones a bundle on the branch at `start`, excluding copied project files from commits.
-    /// With `base`, integrates its tip first; continued runs start at their own head (fac-111).
-    Clone {
-        from: BundleIn,
-        branch: String,
-        start: String,
-        exclude: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        base: Option<BundleIn>,
-        /// The base's name, its local branch set to `origin/<base>` (fac-165).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        local_base: Option<String>,
-        /// A review round's previous candidate, kept reachable as `refs/rounds/<n>` (fac-251).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        previous: Option<BundleIn>,
-        /// Rare base commits not reachable from `from` or `previous`, fetched then unref'd (fac-628).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        extra: Vec<BundleIn>,
-        /// Projects `previous` onto the moved base as `refs/rounds/<n>-on-base` (fac-628).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rebase_previous: Option<RebasePrevious>,
-    },
-    /// The clone's status, its commits past `base_tip` bundled out, and the base in first; with
-    /// `fork_in`, a fork point the clone lacked, in before the base (fac-12).
-    Bundle {
-        base_tip: String,
-        base_in: Option<BundleIn>,
-        diff: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        fork_in: Option<BundleIn>,
-        /// The base's name, its local branch moved with `origin/<base>` (fac-165).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        local_base: Option<String>,
-        /// A refresh's: the base in and the status written, no commits bundled out (fac-333).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        base_only: bool,
-    },
     /// A merge train's candidate made in an empty folder of its own (fac-68): the head, on the
     /// commit pushed last when there is one, with `on` merged in.
     Candidate {
@@ -76,7 +39,6 @@ pub enum Order {
         pushed: Option<BundleIn>,
         branch: String,
         base: String,
-        exclude: Vec<String>,
         /// The branches whose `origin/<name>` is `on`: the base, and a PR's destination when it is another.
         #[serde(default)]
         tracked: Vec<String>,
@@ -85,22 +47,10 @@ pub enum Order {
     },
     /// The merge train's run in a candidate's clone (fac-10, fac-68): the install, the checks, the
     /// suite.
-    Final {
-        expect: String,
-        install: Option<String>,
-        checks: Option<super::runner::FinalChecks>,
-        test: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cargo: Option<super::runner::CargoInputs>,
-        /// The snapshot copied in place of the install (fac-986); none, or one that can't be used, runs `install`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        restore: Option<super::restore::Restore>,
-    },
-    /// A clone's install on a project with snapshots (fac-986): `restore`, or `install` when it can't be used.
-    Install { install: String, restore: super::restore::Restore },
+    Final { expect: String, install: Option<String>, checks: Option<super::runner::FinalChecks>, test: Option<String> },
 }
 
-/// What stopped a work order, printed by `mork work` (1.12.4).
+/// What stopped a work order (1.12.4).
 #[derive(Debug)]
 pub enum WorkError {
     /// git couldn't run.
@@ -159,35 +109,6 @@ pub(super) fn write(io: &Path, name: &str, v: &serde_json::Value) -> Result<(), 
     std::fs::write(io.join(name), v.to_string()).map_err(io_err(name))
 }
 
-/// Runs the order at `order_path`; the folder it works in is the current one.
-pub fn run(order_path: &Path) -> Result<i32, WorkError> {
-    let text = std::fs::read_to_string(order_path).map_err(io_err(order_path.display().to_string()))?;
-    let order: Order =
-        serde_json::from_str(&text).map_err(|source| WorkError::Json { what: "the order".into(), source })?;
-    let io = order_path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let here = std::env::current_dir().map_err(io_err("the working folder"))?;
-    match order {
-        Order::Clone { from, branch, start, exclude, base, local_base, previous, extra, rebase_previous } => {
-            let ins: Vec<&BundleIn> = base.iter().chain(previous.iter()).chain(extra.iter()).chain([&from]).collect();
-            let at = Start { branch: &branch, start: &start, local_base: local_base.as_deref() };
-            clone(&here, &io, &ins, &at, &exclude, &extra, rebase_previous.as_ref())
-        }
-        Order::Bundle { base_tip, base_in, diff, fork_in, local_base, base_only } => {
-            if let Some(f) = &fork_in {
-                fetch_in(&here, f)?;
-            }
-            if let Some(b) = &base_in {
-                fetch_forward(&here, b)?;
-            }
-            bundle(&here, &io, &base_tip, diff, local_base.as_deref(), !base_only)
-        }
-        Order::Candidate { .. } => super::runner::candidate(&here, &io, &order),
-        Order::Final { .. } => super::runner::final_run(&here, &io, &order, false),
-        Order::Install { install, restore } => return super::restore::install(&here, &install, &restore),
-    }
-    .map(|()| 0)
-}
-
 pub(super) fn fetch_in(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {
     let spec = format!("+{}:{}", b.r#ref, b.into);
     git(dir, &["fetch", "-q", "--no-tags", &b.bundle, &spec]).map(|_| ())
@@ -205,44 +126,8 @@ pub(super) fn fetch_forward(dir: &Path, b: &BundleIn) -> Result<(), WorkError> {
     git(dir, &["update-ref", "-d", BASE_IN]).map(|_| ())
 }
 
-struct Start<'a> {
-    branch: &'a str,
-    start: &'a str,
-    local_base: Option<&'a str>,
-}
-
-fn clone(
-    dir: &Path,
-    io: &Path,
-    ins: &[&BundleIn],
-    at: &Start<'_>,
-    exclude: &[String],
-    extra: &[BundleIn],
-    rebase: Option<&RebasePrevious>,
-) -> Result<(), WorkError> {
-    let (branch, start) = (at.branch, at.start);
-    git(dir, &["init", "-q"])?;
-    if !exclude.is_empty() {
-        let lines: String = exclude.iter().map(|f| format!("/{}\n", f.trim_start_matches('/'))).collect();
-        std::fs::write(dir.join(".git/info/exclude"), lines).map_err(io_err("info/exclude"))?;
-    }
-    for b in ins {
-        fetch_in(dir, b)?;
-    }
-    git(dir, &["checkout", "-q", "-b", branch, start])?;
-    local_base(dir, at.local_base, branch)?;
-    if let Some(rebased) = rebase.and_then(|rp| project_previous(dir, rp)) {
-        write(io, REBASED, &rebased)?;
-    }
-    // Keep fetched base objects resolvable by SHA without leaving temporary refs behind (fac-628).
-    for b in extra {
-        let _ = git_no_hooks(dir, &["update-ref", "-d", &b.into]);
-    }
-    status(dir, io, start, false).map(|_| ())
-}
-
 /// Projects a preceding round onto the moved base, and what came of it; none when Git couldn't. It runs in the clone's
-/// own wall or container, never in the shared mirror (fac-628).
+/// own container, never in the shared mirror (fac-628).
 pub(super) fn project_previous(dir: &Path, rp: &RebasePrevious) -> Option<serde_json::Value> {
     let mb = format!("--merge-base={}", rp.prev_base);
     let out = Command::new("git")
@@ -288,27 +173,6 @@ fn merged_only(dir: &Path, prev_ref: &str, projected: &str, conflicts: &[String]
     merged.difference(&since).filter(|path| !conflicts.contains(path)).cloned().collect()
 }
 
-fn status(dir: &Path, io: &Path, base_tip: &str, diff: bool) -> Result<(String, Option<String>, usize), WorkError> {
-    let branch = git(dir, &["symbolic-ref", "-q", "--short", "HEAD"]).unwrap_or_default();
-    let head = git(dir, &["rev-parse", "--verify", "-q", "HEAD"]).ok().filter(|h| h.len() == 40);
-    let porcelain = git(dir, &["status", "--porcelain=v1", "-z", "--untracked-files=all"])?;
-    let dirty = dirty_paths(&porcelain);
-    let ahead = match &head {
-        Some(h) if h != base_tip => {
-            let range = format!("{base_tip}..{h}");
-            git(dir, &["rev-list", "--count", &range]).ok().and_then(|n| n.trim().parse().ok()).unwrap_or(1)
-        }
-        _ => 0,
-    };
-    if diff {
-        let d = git(dir, &["diff", "--no-color", base_tip]).unwrap_or_default();
-        std::fs::write(io.join("diff"), d).map_err(io_err("diff"))?;
-    }
-    let st = json!({"branch": branch, "head": head, "clean": dirty.is_empty(), "dirty": dirty, "bundle": false});
-    write(io, "status.json", &st)?;
-    Ok((branch, head, ahead))
-}
-
 // The local base on `origin/<base>`, for `git log <base>..HEAD` to read as the gate does (fac-165):
 // never the branch checked out, never in a clone with no `origin/<base>`.
 pub(super) fn local_base(dir: &Path, base: Option<&str>, branch: &str) -> Result<(), WorkError> {
@@ -333,22 +197,6 @@ pub(super) fn dirty_paths(z: &str) -> Vec<String> {
         }
     }
     out
-}
-
-fn bundle(dir: &Path, io: &Path, base_tip: &str, diff: bool, base: Option<&str>, out: bool) -> Result<(), WorkError> {
-    let (branch, head, ahead) = status(dir, io, base_tip, diff)?;
-    local_base(dir, base, &branch)?;
-    let Some(head) = head.filter(|_| out && ahead > 0) else { return Ok(()) };
-    let out = io.join("out.bundle").display().to_string();
-    let tip = if branch.is_empty() { "HEAD".to_owned() } else { branch };
-    let not = format!("^{base_tip}");
-    git(dir, &["bundle", "create", "-q", &out, &tip, &not])?;
-    let mut st: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(io.join("status.json")).map_err(io_err("status.json"))?)
-            .map_err(|source| WorkError::Json { what: "status.json".into(), source })?;
-    st["bundle"] = json!(true);
-    st["head"] = json!(head);
-    write(io, "status.json", &st)
 }
 
 pub(super) fn sh(dir: &Path, cmd: &str, args: &[&str]) -> (i32, String) {

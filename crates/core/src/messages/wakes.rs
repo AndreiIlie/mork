@@ -77,9 +77,8 @@ pub fn settled(state: &State, card: &Card) -> bool {
     });
     // And the container of its builder, whose clone's handoff is copied as it goes.
     let builder = crate::container::clones::builder(&card.id);
-    let contained = crate::container::clones::owns(card)
-        && state.containers.values().any(|c| c.agent == builder && c.run == card.run);
-    !closing && !held && !contained && !crate::agents::closing::clone_going(state, id)
+    let there = state.containers.values().any(|c| c.agent == builder && c.run == card.run);
+    !closing && !held && !there && !crate::agents::closing::clone_going(state, id)
 }
 
 /// The line for a card whose run ended, done or closed, and what it left among the notes `notes` lists under its

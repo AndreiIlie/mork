@@ -177,7 +177,6 @@ class Provider:
         self.held = {k: threading.Event() for k in ("claude", "codex", "usage")}  # Clear, it delays the answer.
         for event in self.held.values():
             event.set()
-        self.hushed = {}  # By step, what lets go of Codex's model calls in it: until then they get no answer.
         self.ports = {"inside": self.listen("inside", inside), "outside": self.listen("outside", 0)}
 
     # What the scenario does with it.
@@ -445,19 +444,9 @@ class Provider:
                 waiting = []
                 known = {"side": side, "token": mark(token), "account": account.name}
                 events = self.responses(known, token not in self.refused, token, body)
-                self.hush(s, body.get("prompt_cache_key"))
             for e in events:
                 self.send(s, e)
         return False
-
-    def hush(self, s, thread):
-        """Keeps a call open while its step is hushed. Codex gives up on a silent model after five minutes."""
-        steps = self.brain.threads.get(thread, {}).get("steps")
-        step = steps[0]["name"] if steps else None
-        if gate := self.hushed.get(step):
-            self.note("hushed", step=step)
-            while not gate.wait(20):
-                self.send(s, {"type": "response.in_progress", "response": {"id": "hushed"}})
 
     @staticmethod
     def send(s, event):

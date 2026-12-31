@@ -1,4 +1,4 @@
-//! The mirrors (4.2.1): bare repositories the engine owns, never inside a wall.
+//! The mirrors (4.2.1): bare repositories the engine owns, never inside a container.
 
 use std::path::Path;
 use std::time::Duration;
@@ -138,7 +138,7 @@ pub fn blob(home: &Home, mirror: &Path, id: &str) -> Result<Vec<u8>, GitError> {
     super::run(Some(home), mirror, &["cat-file", "blob", id], FETCH, &[])
 }
 
-/// Points `refs/mork/<name>` at a commit and writes it as a bundle: what a wall job takes
+/// Points `refs/mork/<name>` at a commit and writes it as a bundle: what a job takes
 /// into a clone (4.2.2, 4.2.4). The ref's name is what the job fetches.
 pub fn bundle_out(home: &Home, mirror: &Path, name: &str, commit: &str, out: &Path) -> Result<String, GitError> {
     let r = format!("refs/mork/{name}");
@@ -146,21 +146,6 @@ pub fn bundle_out(home: &Home, mirror: &Path, name: &str, commit: &str, out: &Pa
     let out_s = out.display().to_string();
     git(home, mirror, &["bundle", "create", "-q", &out_s, &r], FETCH)?;
     Ok(r)
-}
-
-/// Verifies a clone's bundle and fetches its one ref into `dest`; the commit it brought.
-pub fn bundle_in(home: &Home, mirror: &Path, bundle: &Path, dest: &str) -> Result<String, GitError> {
-    let b = bundle.display().to_string();
-    git(home, mirror, &["bundle", "verify", "-q", &b], FETCH)?;
-    let heads = git(home, mirror, &["bundle", "list-heads", &b], FETCH)?;
-    let src = heads
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .ok_or_else(|| GitError::Refused("the bundle holds no ref".into()))?;
-    let spec = format!("+{src}:{dest}");
-    git(home, mirror, &["fetch", "-q", "--no-tags", &b, &spec], FETCH)?;
-    rev(home, mirror, dest).ok_or_else(|| GitError::Refused(format!("{dest} isn't in the mirror after the fetch")))
 }
 
 /// Sets a ref (a card's head, kept after its clone goes).
@@ -175,7 +160,7 @@ pub fn tree(home: &Home, mirror: &Path, commit: &str) -> Option<String> {
 
 // Runs `git merge-tree --write-tree` in the mirror, its raw exit status kept for conflict detection.
 fn merge_tree(home: &Home, mirror: &Path, flags: &[&str], head: &str, base: &str) -> Option<std::process::Output> {
-    // The mirror must not run merge drivers from the machine's Git config outside the candidate wall.
+    // The mirror must not run merge drivers from the machine's Git config outside the candidate's container.
     let env = [("GIT_CONFIG_NOSYSTEM".into(), "1".into()), ("GIT_CONFIG_GLOBAL".into(), "/dev/null".into())];
     let mut args = vec!["merge-tree", "--write-tree"];
     args.extend_from_slice(flags);

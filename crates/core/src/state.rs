@@ -93,8 +93,6 @@ pub struct World {
     /// The open PRs of each Bitbucket project, as the poller last read them; a project the poller
     /// hasn't looked at yet has none (4.16.1).
     pub open_prs: BTreeMap<mork_types::ProjectId, Vec<mork_types::work::OpenPr>>,
-    /// Each project's checks folder, at the commit the engine last read (4.7.7).
-    pub checks_folders: BTreeMap<mork_types::ProjectId, String>,
     /// Each board's id prefix, from its `config.yml`: a board with no card yet has one (M5.27).
     pub board_prefixes: BTreeMap<mork_types::ProjectId, String>,
 }
@@ -198,23 +196,12 @@ pub enum Change {
         project: mork_types::ProjectId,
         prs: Vec<mork_types::work::OpenPr>,
     },
-    /// A project's checks folder's commit, or `None` when unreadable or gone: in memory only, read again at start.
-    SetChecksFolder {
-        project: mork_types::ProjectId,
-        commit: Option<String>,
-    },
 }
 
 impl Change {
     /// Whether the store keeps it: the in-memory parts of the state aren't stored.
     pub fn is_stored(&self) -> bool {
-        !matches!(
-            self,
-            Self::SetBoard { .. }
-                | Self::SetOpenPrs { .. }
-                | Self::SetChecksFolder { .. }
-                | Self::SetDeepSweepPulses { .. }
-        )
+        !matches!(self, Self::SetBoard { .. } | Self::SetOpenPrs { .. } | Self::SetDeepSweepPulses { .. })
     }
 }
 
@@ -274,10 +261,7 @@ impl State {
             Change::PutMemoryFile(_) | Change::RemoveMemoryFile { .. } | Change::PutMemoryTally(_) => {
                 self.apply_memory(c);
             }
-            Change::SetBoard { .. }
-            | Change::SetTokenRefused { .. }
-            | Change::SetOpenPrs { .. }
-            | Change::SetChecksFolder { .. } => self.apply_world(c),
+            Change::SetBoard { .. } | Change::SetTokenRefused { .. } | Change::SetOpenPrs { .. } => self.apply_world(c),
         }
     }
 
@@ -372,12 +356,6 @@ impl State {
             }
         } else if let Change::SetOpenPrs { project, prs } = c {
             self.world.open_prs.insert(project.clone(), prs.clone());
-        } else if let Change::SetChecksFolder { project, commit } = c {
-            if let Some(commit) = commit {
-                self.world.checks_folders.insert(project.clone(), commit.clone());
-            } else {
-                self.world.checks_folders.remove(project);
-            }
         }
     }
 

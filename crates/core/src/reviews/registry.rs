@@ -1,4 +1,4 @@
-//! A container card's review keeps each finding as the folder its author wrote in its own clone (fac-1028). It is
+//! A review keeps each finding as the folder its author wrote in its own clone (fac-1028). It is
 //! numbered with the author's verdict, given to the foreman, and once accepted to the builder that fixes it.
 
 mod brought;
@@ -14,8 +14,8 @@ use serde_json::Value;
 
 pub use brought::{Folder, Found, Place};
 pub(crate) use brought::{checked, together};
+pub(crate) use text::section;
 pub use text::{ACCEPT, TO_FIX, WRITE, finding, host_finding};
-pub(crate) use text::{copied_to_host, section};
 
 use crate::container::{clones, rounds};
 use crate::messages::places::card_of;
@@ -201,11 +201,7 @@ pub(crate) fn import_host(rc: &mut Card, imported: &[(u32, String)]) -> bool {
     changed
 }
 
-/// The open accepted findings of a container review, by number and content hash.
-pub fn open_accepted(card: &Card) -> Vec<Given> {
-    card.review.as_deref().map(open_accepted_of).unwrap_or_default()
-}
-
+// The open accepted findings of the review, by number and content hash.
 fn open_accepted_of(r: &Review) -> Vec<Given> {
     let open = r.registry.entries.iter().filter(|e| !settled(r, e.n));
     open.filter_map(|e| e.accepted.clone().map(|hash| Given { n: e.n, hash })).collect()

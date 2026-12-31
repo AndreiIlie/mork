@@ -12,15 +12,11 @@ fn text(key: &str, value: impl ToString, default: impl ToString) -> ConfigField 
     field(key, ConfigValue::Text(value.to_string()), ConfigValue::Text(default.to_string()))
 }
 
-fn entries(key: &str, values: &[String], default: &[String]) -> ConfigField {
-    field(key, ConfigValue::Entries(values.to_vec()), ConfigValue::Entries(default.to_vec()))
-}
-
 fn section(name: &str, fields: Vec<ConfigField>) -> ConfigSection {
     ConfigSection { section: name.into(), fields, project: None }
 }
 
-fn system(c: &Config) -> [ConfigSection; 3] {
+fn system(c: &Config) -> [ConfigSection; 2] {
     let m = &c.mork;
     let s = &c.slice;
     let defaults = SliceConfig::default();
@@ -41,23 +37,12 @@ fn system(c: &Config) -> [ConfigSection; 3] {
                 text("memory_high", &s.memory_high, defaults.memory_high),
             ],
         ),
-        section(
-            "reach",
-            vec![
-                entries("domains", &m.domains, &[]),
-                entries(
-                    "ports",
-                    &m.ports.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                    &config::default_ports().iter().map(ToString::to_string).collect::<Vec<_>>(),
-                ),
-            ],
-        ),
     ]
 }
 
 fn ports(key: &str, ports: &[mork_types::config::Ports]) -> ConfigField {
-    let values = ports.iter().map(ToString::to_string).collect::<Vec<_>>();
-    entries(key, &values, &[])
+    let values = ports.iter().map(ToString::to_string).collect();
+    field(key, ConfigValue::Entries(values), ConfigValue::Entries(Vec::new()))
 }
 
 fn project(name: &str, p: &ProjectConfig) -> ConfigSection {
@@ -90,7 +75,7 @@ fn project(name: &str, p: &ProjectConfig) -> ConfigSection {
             fields.push(text(&key(name), v.map(|n| n.to_string()).unwrap_or_default(), ""));
         }
     }
-    fields.extend([entries("domains", &p.domains, &[]), ports("ports", &p.ports), ports("host_ports", &p.host_ports)]);
+    fields.push(ports("host_ports", &p.host_ports));
     ConfigSection { section: "project".into(), project: Some(name.into()), fields }
 }
 

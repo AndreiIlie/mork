@@ -25,7 +25,7 @@ fn stamp<'a>(ctx: Ctx<'a>, account: &str) -> Option<&'a str> {
 pub(super) fn blocks_next_turn(p: &Poster<'_>, a: &Agent) -> bool {
     p.other.iter().any(|change| {
         let Change::PutCreditClosure { account, model, .. } = change else { return false };
-        super::models::turn_pair(p.state, a, p.ctx)
+        super::models::turn_pair(p.ctx.config, a)
             .is_some_and(|c| c.cli == Cli::Claude && c.account.as_ref() == Some(account) && c.model == *model)
     })
 }

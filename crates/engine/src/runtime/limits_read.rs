@@ -185,7 +185,7 @@ impl Engine {
         }
     }
 
-    // Whether the shared login is still the one a read was made with. A host turn's renewal keeps Codex's account.
+    // Whether the shared login is still the one a read was made with. A renewal keeps Codex's account.
     fn still(&self, cli: Cli, of: &Of) -> bool {
         let logins = self.opts.home.logins();
         let file = if cli == Cli::Agy { login_files::AGY } else { login_files::CODEX };

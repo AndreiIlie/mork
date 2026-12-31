@@ -1,13 +1,11 @@
-//! Vibe's app-server (`vibe-app-server` stdio JSON-RPC): argv, wall guard, seat config, tool restrictions, and live
+//! Vibe's app-server (`vibe-app-server` stdio JSON-RPC): argv, seat config, tool restrictions, and live
 //! stdin driver (`Live::Vibe`).
 
 use std::collections::VecDeque;
 use std::io;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
-use mork_types::config::{Cli, Effort, MISTRAL_5_FLASH, Seat};
-use mork_types::job::WallMode;
+use mork_types::config::{Effort, MISTRAL_5_FLASH};
 use serde_json::{Value, json};
 
 use super::live::Delivery;
@@ -17,8 +15,7 @@ use crate::clock;
 pub(crate) const INIT_ID: u64 = 1;
 pub(crate) const OPEN_ID: u64 = 2;
 pub(crate) const TURN_ID: u64 = 3;
-const INTERRUPT_ID: u64 = 4;
-// Steers are numbered apart from the handshake and interrupt requests.
+// Steers are numbered apart from the handshake.
 const FIRST_STEER: u64 = 100;
 // How long an open session may take to say which model and effort it has.
 const CONFIRMS: Duration = Duration::from_secs(30);
@@ -38,27 +35,15 @@ pub struct StartParams<'a> {
     pub session: Option<&'a str>,
     pub new_session: Option<&'a str>,
     pub cwd: &'a str,
-    pub images: &'a [String],
     pub model: &'a str,
     pub effort: Effort,
     pub web: bool,
     pub style: Option<&'a str>,
 }
 
-/// Command line for an isolated walled Vibe app-server turn.
+/// Command line for an isolated Vibe app-server turn.
 pub fn argv() -> Vec<String> {
     vec!["vibe-app-server".into(), "--disable-external-monitoring".into()]
-}
-
-/// Refuses a Vibe turn outside a wall regardless of how the seat was selected.
-pub fn walled(seat: &Seat, wall: WallMode) -> Result<(), String> {
-    if seat.cli == Cli::Vibe && wall == WallMode::None {
-        return Err(format!(
-            "the `{}` seat would run Vibe unwalled: a Vibe seat runs walled alone, its tools approved unasked",
-            seat.name
-        ));
-    }
-    Ok(())
 }
 
 /// Minimal per-seat `.vibe/config.toml` disabling MCP and connectors and setting `auto_compact_threshold` when positive.
@@ -88,7 +73,6 @@ pub struct Vibe {
     web: bool,
     style: Option<String>,
     prompt: String,
-    images: Vec<String>,
     schema: Option<Value>,
     session: Option<String>,
     turn: Option<String>,
@@ -96,7 +80,6 @@ pub struct Vibe {
     next_id: u64,
     done: bool,
     retrying: bool,
-    interrupted: bool,
     // The handshake's reply that is still to come.
     awaited: Option<u64>,
     // Its session is open since then, and hasn't said yet which model and effort it has.
@@ -116,7 +99,6 @@ impl Vibe {
             web: p.web,
             style: p.style.map(str::to_owned),
             prompt: prompt.to_owned(),
-            images: p.images.to_vec(),
             schema,
             session: None,
             turn: None,
@@ -124,7 +106,6 @@ impl Vibe {
             next_id: FIRST_STEER,
             done: false,
             retrying: false,
-            interrupted: false,
             awaited: Some(INIT_ID),
             confirming: None,
             refused: None,
@@ -277,7 +258,7 @@ impl Vibe {
             text.push_str(&schema.to_string());
             text.push('\n');
         }
-        let message = content_blocks(&text, &self.images);
+        let message = content_blocks(&text);
         json!({
             "jsonrpc": "2.0",
             "id": TURN_ID,
@@ -327,7 +308,7 @@ impl Vibe {
 
     /// Whether a queued steer can be sent now.
     pub fn can_steer(&self) -> bool {
-        self.session.is_some() && self.turn.is_some() && !self.done && !self.retrying && !self.interrupted
+        self.session.is_some() && self.turn.is_some() && !self.done && !self.retrying
     }
 
     /// Pops and formats the next `turn/steer` request.
@@ -336,7 +317,7 @@ impl Vibe {
         let delivery = self.waiting.pop_front()?;
         let id = self.next_id;
         self.next_id += 1;
-        let message = content_blocks(&delivery.text, &delivery.images);
+        let message = content_blocks(&delivery.text);
         Some(
             json!({
                 "jsonrpc": "2.0",
@@ -349,24 +330,6 @@ impl Vibe {
                     "clientUserMessageId": delivery.uuid,
                     "deliveryId": delivery.uuid,
                 }
-            })
-            .to_string(),
-        )
-    }
-
-    /// Emits `turn/interrupt` once for an active turn when the supervisor is asked to stop.
-    pub fn interrupt(&mut self) -> Option<String> {
-        if self.done || self.interrupted {
-            return None;
-        }
-        let (sid, tid) = (self.session.as_deref()?, self.turn.as_deref()?);
-        self.interrupted = true;
-        Some(
-            json!({
-                "jsonrpc": "2.0",
-                "id": INTERRUPT_ID,
-                "method": "turn/interrupt",
-                "params": {"sessionId": sid, "expectedTurnId": tid}
             })
             .to_string(),
         )
@@ -390,31 +353,8 @@ fn progress_entry(method: &str, params: &Value) -> bool {
     }
 }
 
-fn content_blocks(text: &str, images: &[String]) -> Vec<Value> {
-    let mut blocks = vec![json!({"type": "text", "text": text})];
-    for path in images {
-        let Some(mime) = image_mime(path) else { continue };
-        let alias = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("image");
-        blocks.push(json!({
-            "type": "image",
-            "attachment": {
-                "source": {"kind": "file", "path": path},
-                "alias": alias,
-                "mimeType": mime,
-            }
-        }));
-    }
-    blocks
-}
-
-fn image_mime(path: &str) -> Option<&'static str> {
-    match Path::new(path).extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "webp" => Some("image/webp"),
-        "gif" => Some("image/gif"),
-        _ => None,
-    }
+fn content_blocks(text: &str) -> Value {
+    json!([{"type": "text", "text": text}])
 }
 
 fn init_request(title: &str) -> Value {

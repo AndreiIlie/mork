@@ -31,10 +31,6 @@ impl JobDir {
     pub fn io(&self) -> PathBuf {
         self.dir.join("io")
     }
-    /// The folder its `spec`'s `MORK_IO` names: a seat's own for its turns (fac-654), else its `io/`.
-    pub fn mork_io(&self, spec: &JobSpec) -> PathBuf {
-        spec.env.get("MORK_IO").map_or_else(|| self.io(), PathBuf::from)
-    }
     pub fn lock(&self) -> PathBuf {
         self.dir.join("lock")
     }
@@ -83,10 +79,6 @@ impl JobDir {
     /// The messages delivered into a live turn, `<seq>.json` each, for its supervisor to feed it (fac-389).
     pub fn input(&self) -> PathBuf {
         self.dir.join("input")
-    }
-    /// An empty file, which the wall binds over a file its job must not read (fac-389).
-    pub fn empty(&self) -> PathBuf {
-        self.dir.join("empty")
     }
 
     pub fn exists(&self) -> bool {
@@ -153,7 +145,6 @@ pub(crate) fn write_with_bundles(
     fs::create_dir_all(tmp.join("input"))?;
     files::write_json(&tmp.join("job.json"), new.spec)?;
     files::write_whole(&tmp.join("stdin"), new.stdin)?;
-    files::write_whole(&tmp.join("empty"), b"")?;
     for (name, bytes) in new.io_files {
         let p = tmp.join("io").join(name);
         if let Some(parent) = p.parent() {
@@ -170,25 +161,4 @@ pub(crate) fn write_with_bundles(
     }
     fs::rename(&tmp, &dest)?;
     Ok(JobDir::new(dest))
-}
-
-/// Makes a seat's `io/` folder (fac-654) when missing, beneath the home's own `io/`.
-pub fn make_seat_io(io_dir: &Path) -> io::Result<()> {
-    let (Some(parent), Some(name)) = (io_dir.parent(), io_dir.file_name()) else {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no seat io/ folder"));
-    };
-    fs::create_dir_all(parent)?;
-    mork_sys::mkdir_beneath(parent, Path::new(name))
-}
-
-/// Writes a file at `rel` in a seat's `io/` folder: the seat writes that folder between its turns, so each folder
-/// and the file are made through no link it planted there (R9).
-pub fn write_seat_file(io_dir: &Path, rel: &str, bytes: &[u8]) -> io::Result<()> {
-    let rel = Path::new(rel);
-    let mut at = PathBuf::new();
-    for part in rel.parent().into_iter().flat_map(Path::components) {
-        at.push(part);
-        mork_sys::mkdir_beneath(io_dir, &at)?;
-    }
-    mork_sys::write_beneath(io_dir, rel, bytes)
 }

@@ -171,16 +171,9 @@ fn open_in_io(io_dir: &Path, name: &str) -> Result<std::fs::File, BuildError> {
     Ok(f)
 }
 
-/// How a build was made: with web pages, which it must then bring, and in a container of its own.
-#[derive(Debug, Clone, Copy)]
-pub struct Made {
-    pub with_web: bool,
-    pub contained: bool,
-}
-
-/// Puts a finished build from its job's `io/` in place (its `web-dist` as `web/dist` when made with one), refusing one
-/// of another commit: via `builds/.tmp-<c>`, renamed to `builds/<c>`, the source folder removed (1.8.3, step 5).
-pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(), BuildError> {
+/// Puts a finished build from its job's `io/` in place (its `web-dist` as `web/dist` when made `with_web`), refusing one
+/// of another commit: via `builds/.tmp-<c>`, renamed to `builds/<c>` (1.8.3, step 5).
+pub fn install(home: &Home, commit: &str, io_dir: &Path, with_web: bool) -> Result<(), BuildError> {
     use std::io::Read;
     let builds = home.builds();
     std::fs::create_dir_all(&builds).map_err(io(builds.display().to_string()))?;
@@ -189,7 +182,6 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(
     prune::clear_staging(&builds);
     // Already in place (a crash after the rename, before the state knew): done, once.
     if manifest(home, commit).is_some_and(|m| m.commit == commit) {
-        let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
         return Ok(());
     }
     let mut text = String::new();
@@ -215,7 +207,7 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(
         built_ms: clock::now_ms(),
     };
     let tmp = builds.join(format!(".tmp-{commit}"));
-    if let Err(e) = stage(&tmp, io_dir, &m, made) {
+    if let Err(e) = stage(&tmp, io_dir, &m, with_web) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
@@ -223,12 +215,11 @@ pub fn install(home: &Home, commit: &str, io_dir: &Path, made: Made) -> Result<(
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(io(tmp.display().to_string())(e));
     }
-    let _ = std::fs::remove_dir_all(builds.join("src").join(commit));
     Ok(())
 }
 
 // The whole build is written in `tmp` before its one rename, so a refused part installs none of it.
-fn stage(tmp: &Path, io_dir: &Path, m: &Manifest, made: Made) -> Result<(), BuildError> {
+fn stage(tmp: &Path, io_dir: &Path, m: &Manifest, with_web: bool) -> Result<(), BuildError> {
     let mut bin = open_in_io(io_dir, "mork")?;
     let at = tmp.display().to_string();
     std::fs::create_dir_all(tmp).map_err(io(&at))?;
@@ -236,12 +227,10 @@ fn stage(tmp: &Path, io_dir: &Path, m: &Manifest, made: Made) -> Result<(), Buil
     std::io::copy(&mut bin, &mut out).map_err(io("the binary can't be copied"))?;
     out.sync_all().map_err(io(&at))?;
     mork_sys::chmod(&tmp.join("mork"), 0o755).map_err(io(&at))?;
-    if made.contained {
-        // This very copy is installed. It ran in its container alone, whose libraries may be newer than the host's.
-        glibc::check(&tmp.join("mork")).map_err(BuildError::Bad)?;
-    }
+    // This very copy is installed. It ran in its container alone, whose libraries may be newer than the host's.
+    glibc::check(&tmp.join("mork")).map_err(BuildError::Bad)?;
     files::write_json(&tmp.join("manifest.json"), m).map_err(io(&at))?;
-    if made.with_web {
+    if with_web {
         web_dist::copy(io_dir, &tmp.join("web").join("dist"))?;
     }
     Ok(())
@@ -267,7 +256,7 @@ pub fn prepare(
     let home = &ctx.home;
     let id_project = ctx.config.mork.project.as_ref().ok_or(BuildError::NoSelfBuild)?;
     let (checkout, _) = mork_repo(&ctx.config)?;
-    let section = ctx.config.projects.get(id_project).and_then(|p| p.container.as_ref());
+    let project = ctx.config.projects.get(id_project).ok_or_else(|| BuildError::NoProject(id_project.to_string()))?;
     // Mork's mirror when it exists and holds the commit (a merge only Bitbucket made is
     // there, never in the checkout, M5.14); else the operator's checkout (1.8.3, step 2).
     let mirror = home.mirrors().join(id_project.as_str());
@@ -279,105 +268,24 @@ pub fn prepare(
             (checkout, full)
         }
     };
-    if let Some(section) = section {
-        return contained::prepare(ctx, section, &repo, &full, now);
-    }
-    let owner = mork_types::AgentKey::new("mork/build");
-    let id = crate::random::job_id(now, &owner, &home.jobs()).map_err(io("build job id"))?;
-    let src = home.builds().join("src").join(&full);
-    let target = home.builds().join("target");
-    let build_home = home.build_home();
-    extract_source(home, &repo, &full, &src)?;
-    std::fs::create_dir_all(&target).map_err(io(target.display().to_string()))?;
-    std::fs::create_dir_all(&build_home).map_err(io(build_home.display().to_string()))?;
-    let io = home.job(id.as_str()).join("io");
-    // Mork's repo is a project like any other: its toolchains and ports (1.8.1).
-    let project = Some(id_project.as_str());
-    let toolchains = ctx.project_toolchains(project);
-    let build_home_s = build_home.display().to_string();
-    let mut env = ctx.env(&id, &owner, None, &toolchains, &io);
-    env.insert("HOME".into(), build_home_s.clone());
-    env.insert("MORK_BUILD_COMMIT".into(), full.clone());
-    // A commit with web pages must bring them: install refuses its build without them.
-    let with_web = src.join("web/package.json").is_file();
-    if with_web {
-        env.insert(WEB_ENV.into(), "1".into());
-    }
-    let argv = vec!["/bin/sh".into(), "-c".into(), script(&target, &io, with_web)];
-    let mut places = ctx
-        .places(&io, Vec::new(), vec![src.display().to_string(), target.display().to_string()], None, &toolchains)
-        .map_err(BuildError::Bad)?;
-    // Keep self-builds off the shared agent-home so card jobs cannot poison cargo or npm config.
-    places.agent_home = build_home_s;
-    let src_s = src.display().to_string();
-    Ok(ctx.spec(
-        &id,
-        mork_types::job::JobKind::Build,
-        &owner,
-        argv,
-        &src_s,
-        &places,
-        env,
-        Some(ctx.ports(project)),
-        now,
-    ))
-}
-
-fn extract_source(home: &Home, repo: &Path, full: &str, src: &Path) -> Result<(), BuildError> {
-    let _ = std::fs::remove_dir_all(src);
-    std::fs::create_dir_all(src).map_err(io(src.display().to_string()))?;
-    let tar = home.builds().join("src").join(format!(".{full}.tar"));
-    let tar_s = tar.display().to_string();
-    git::archive(home, repo, &[], full, &tar)?;
-    // `-m`: files dated now, not at their commit. Cargo names a crate's artifacts the same in every folder, so in
-    // the shared target an older commit time would keep the last build's crates.
-    let out = launch::short(home.root(), &["tar", "-xmf", &tar_s], src, Duration::from_secs(120)).map_err(io("tar"))?;
-    let _ = std::fs::remove_file(&tar);
-    if !out.status.success() {
-        return Err(BuildError::Bad(format!("tar: {}", String::from_utf8_lossy(&out.stderr).trim())));
-    }
-    Ok(())
+    contained::prepare(ctx, &project.container, &repo, &full, now)
 }
 
 const WEB_ENV: &str = "MORK_BUILD_WEB";
-
-fn script(target: &Path, io: &Path, with_web: bool) -> String {
-    let (t, i) = (quote(&target.display().to_string()), quote(&io.display().to_string()));
-    // `sh` exports its own `PWD`; the build's processes get only the wall's (1.4.11.4). The binary is copied to
-    // `io/` inside the wall and that copy prints the manifest: the shared target is never read outside (M1.1, M1.2).
-    let mut s = format!(
-        "env -u PWD cargo build --release --locked --target-dir {t} && cp {t}/release/mork {i}/mork && env -u PWD {i}/mork version --json > {i}/manifest.json"
-    );
-    if with_web {
-        s.push_str(&format!(
-            " && env -u PWD npm --prefix web ci --prefer-offline --no-audit --no-fund && env -u PWD npm --prefix web run build && rm -rf {i}/web-dist && cp -R web/dist {i}/web-dist"
-        ));
-    }
-    s
-}
-
-fn quote(path: &str) -> String {
-    format!("'{}'", path.replace('\'', "'\\''"))
-}
 
 pub fn commit_of(spec: &mork_types::job::JobSpec) -> String {
     spec.env.get("MORK_BUILD_COMMIT").cloned().unwrap_or_default()
 }
 
-/// After a build job ended: put the build in place, or clean up and say why not.
+/// After a build job ended: puts the build in place, or says why not.
 pub fn finish(home: &Home, spec: &mork_types::job::JobSpec, exit_ok: bool, err: &str) -> Result<(), BuildError> {
     let commit = commit_of(spec);
     let io = home.job(spec.id.as_str()).join("io");
-    let made = Made { with_web: spec.env.contains_key(WEB_ENV), contained: contained::is(spec) };
-    let result = if exit_ok {
-        install(home, &commit, &io, made)
+    if exit_ok {
+        install(home, &commit, &io, spec.env.contains_key(WEB_ENV))
     } else {
         Err(BuildError::Bad(format!("build failed: {}", err.trim().lines().last().unwrap_or("no output"))))
-    };
-    if result.is_err() && !made.contained {
-        let _ = std::fs::remove_dir_all(home.builds().join("src").join(&commit));
     }
-    result
 }
 
 /// What the unsettled jobs need a target to read: their formats, and their reply schemas'

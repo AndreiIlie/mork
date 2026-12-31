@@ -1,4 +1,4 @@
-//! Jobs: supervisors, walls and short commands. The only place a process starts (1.12.2).
+//! Jobs: supervisors, containers and short commands. The only place a process starts (1.12.2).
 
 pub mod bounded;
 pub mod container_build;
@@ -18,27 +18,22 @@ pub mod door_transport;
 pub mod feed;
 pub mod findings;
 pub mod folder;
-pub mod identity;
 pub mod launch;
 pub mod maintenance;
 pub mod mini;
-pub mod outputs;
+mod pipe;
 pub mod preview;
 pub mod proclog;
 pub mod procs;
 pub mod published;
 pub mod renewal;
-pub mod restore;
 pub mod runner;
+pub(crate) mod service_ports;
 pub mod sign_in;
 pub mod slice;
 pub mod stamps;
 pub mod suite_lines;
 pub mod suite_progress;
 pub mod supervisor;
-pub mod wall;
-pub mod wall_exec;
-pub(crate) mod wall_ports;
-pub mod wall_proxy;
 pub mod web_tunnels;
 pub mod work;

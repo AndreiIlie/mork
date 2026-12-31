@@ -475,7 +475,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         }
         // The token's verdict outlives a restart (3.7.2, M3.2).
         Change::SetTokenRefused { project, refused } => write_token(tx, project, refused.as_deref())?,
-        Change::SetBoard { .. } | Change::SetOpenPrs { .. } | Change::SetChecksFolder { .. } => {}
+        Change::SetBoard { .. } | Change::SetOpenPrs { .. } => {}
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
         Change::PutRelayOutcome(_) | Change::PutContainer(_) | Change::RemoveContainer { .. } => {

@@ -1,4 +1,3 @@
-use mork_types::CardId;
 use mork_types::card::Card;
 use mork_types::choice::{Difficulty, Rating};
 use mork_types::state::{Agent, AgentStatus};
@@ -21,11 +20,10 @@ pub(crate) fn assign(p: &mut Poster<'_>, review: &Card, rating: Option<Rating>, 
     let Some(rating) = rating else { return };
     let new = foremen::foreman(&review.id, true);
     let mut a = p.remaining_agent(&new.key).unwrap_or(new);
-    let at = models::standing_on(p.state, Some(review));
-    if a.pending.as_ref().is_some_and(|c| !models::offered(ctx.config, &a, at, c)) {
+    if a.pending.as_ref().is_some_and(|c| !models::offered(ctx.config, c)) {
         a.pending = None;
     }
-    if a.session_started && models::next(ctx.config, &a, at).is_some() {
+    if a.session_started && models::next(ctx.config, &a).is_some() {
         a.difficulty = Some(Difficulty::Bare(rating));
     } else {
         let _ = rate(p, &mut a, Difficulty::Bare(rating), ctx);
@@ -36,8 +34,7 @@ pub(crate) fn assign(p: &mut Poster<'_>, review: &Card, rating: Option<Rating>, 
 /// Rates a seat and chooses its pair again, keeping a manual pick; with no open pool its launched pair waits.
 pub(crate) fn rate(p: &mut Poster<'_>, a: &mut Agent, difficulty: Difficulty, ctx: Ctx<'_>) -> Result<(), String> {
     a.difficulty = Some(difficulty);
-    let at = models::standing_on(p.state, p.card(&CardId::new(a.place.as_str())).as_ref());
-    if models::next(ctx.config, a, at).is_some_and(|c| c.by != choice::ENGINE) {
+    if models::next(ctx.config, a).is_some_and(|c| c.by != choice::ENGINE) {
         return Ok(());
     }
     let chosen = choice::assign(p, a, Why::Start, None, ctx);
@@ -45,7 +42,7 @@ pub(crate) fn rate(p: &mut Poster<'_>, a: &mut Agent, difficulty: Difficulty, ct
         crate::agents::seats::end_wait(a);
     } else if chosen.is_err() {
         // Keep the launched pair for session continuity while the tick waits for an eligible pair.
-        a.pending = a.choice.clone().filter(|c| models::offered(ctx.config, a, at, c)).map(|mut c| {
+        a.pending = a.choice.clone().filter(|c| models::offered(ctx.config, c)).map(|mut c| {
             c.by = choice::ENGINE.into();
             c
         });

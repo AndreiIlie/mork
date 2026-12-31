@@ -140,18 +140,10 @@ pub fn fetched(p: &mut Poster<'_>, project: &str, v: &Value, ctx: Ctx<'_>) {
     maintain(p, project, ctx);
 }
 
-/// The base moved under the queue's front: its new tip merged into its verified candidate, which runs its checks and
-/// its suite again, never landed on a pass for other code (fac-10); no round runs in the queue.
+/// The base moved under the queue's front: its builder merges the new tip, never landed on a pass for other code
+/// (fac-10).
 pub fn again(p: &mut Poster<'_>, c: Card, tip: &Sha, why: &str, ctx: Ctx<'_>) {
-    if crate::container::clones::owns(&c) {
-        let project = c.project.clone();
-        super::candidates::rejoin(p, c, why, tip.clone(), ctx);
-        return maintain(p, project.as_str(), ctx);
-    }
-    let text =
-        format!("{why}: the merge queue merges {} in and runs its checks and any configured suite again.", tip.short());
-    super::members::say(p, &c.id, "the base moved: run again", &text);
     let project = c.project.clone();
-    start_on(p, c, tip.clone(), true);
+    super::candidates::rejoin(p, c, why, tip.clone(), ctx);
     maintain(p, project.as_str(), ctx);
 }

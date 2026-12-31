@@ -1,17 +1,16 @@
 use std::path::PathBuf;
 
 use mork_core::reviews::rounds;
+use mork_types::Sha;
 use mork_types::card::{Card, Mode};
 use mork_types::config::ProjectConfig;
-use mork_types::job::JobKind;
 use mork_types::review::Round;
 use mork_types::work::Purpose;
-use mork_types::{CardId, Sha};
 
 use super::Engine;
-use super::work::{Plan, fresh_dir, json_of, plan};
+use super::work::Plan;
 use crate::git::mirror;
-use crate::jobs::work::{BundleIn, Order, REBASED, RebasePrevious};
+use crate::jobs::work::{BundleIn, Order, RebasePrevious};
 use crate::paths::Home;
 use crate::random;
 
@@ -34,9 +33,10 @@ pub(super) struct Worktree {
     pub home: Home,
     pub card: Card,
     pub project: ProjectConfig,
-    pub argv: Vec<String>,
+    /// Mork's own program.
+    pub bin: String,
     pub author: (String, String),
-    /// The container that a full card's work is done in.
+    /// The container that the work is done in; none for a candidate, which makes one of its own.
     pub contained: Option<super::container_work::Contained>,
 }
 
@@ -48,7 +48,7 @@ impl Engine {
         let (name, email) = crate::seat_homes::git_user(self.ctx.config.git_author(Some(c.project.as_str())));
         let author = (name.to_owned(), email.to_owned());
         let contained = self.contained(purpose);
-        Ok(Worktree { home, card: c, project, argv: self.work_argv(), author, contained })
+        Ok(Worktree { home, card: c, project, bin: self.ctx.bin.display().to_string(), author, contained })
     }
 }
 
@@ -57,17 +57,7 @@ impl Worktree {
         if let Some(within) = &self.contained {
             return self.plan_contained(within, purpose, exports);
         }
-        if mork_core::container::clones::owns(&self.card) {
-            return self.plan_apart(purpose, exports);
-        }
-        match purpose {
-            Purpose::Clone { card, at, branch } => self.plan_clone(card, at.as_str(), branch, exports),
-            Purpose::Bundle { card, base_in, recover, refresh, .. } => {
-                self.plan_bundle(purpose, card, base_in.as_ref().or(refresh.as_ref()), recover.as_ref(), exports)
-            }
-            Purpose::Candidate { .. } => self.plan_candidate(purpose, exports),
-            _ => Err("the work needs no mirror preparation".into()),
-        }
+        self.plan_apart(purpose, exports)
     }
 
     // On the jobs filesystem so launch can link the export without reading it.
@@ -86,55 +76,6 @@ impl Worktree {
         exports.push(out.clone());
         let r = mirror::bundle_out(&self.home, &m, name, commit, &out)?;
         Ok((out.display().to_string(), r))
-    }
-
-    fn plan_clone(&self, card: &CardId, at: &str, branch: &str, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
-        let c = &self.card;
-        let p = &self.project;
-        let dir = self.home.clones().join(card.as_str());
-        // Reviewers reuse their original proofs to verify a later round's fixes (fac-276).
-        if c.mode == Mode::Review {
-            super::review_proofs::fresh_review_dir(&self.home, card, &dir)?;
-        } else {
-            fresh_dir(&dir)?;
-        }
-        let (bundle, r) = self.bundle_of(&c.project, &format!("{card}-start"), at, exports)?;
-        let (into, tip) = self.start_of(at, branch);
-        let d = dir.display().to_string();
-        let mut pl = plan(
-            &Purpose::Clone { card: card.clone(), at: mork_types::Sha::new(at), branch: branch.to_owned() },
-            JobKind::Bundle,
-            self.argv.clone(),
-            &d,
-            &c.project,
-        )
-        .rw(d);
-        let base = match tip {
-            Some(t) => Some(self.bundle_in(&mut pl, exports, "base", t, format!("refs/remotes/origin/{}", p.base))?),
-            None => None,
-        };
-        let round = c.review.as_deref().and_then(|r| r.open());
-        let prev = round.map(|r| self.previous_round(r)).transpose()?.unwrap_or_default();
-        let mut bundled = |what: &str, at: &Sha, into: &str| self.bundle_in(&mut pl, exports, what, at, into.into());
-        let previous = prev.at.map(|(at, into)| bundled("previous", &at, &into)).transpose()?;
-        let extra = prev.extra.iter().map(|(what, at, into)| bundled(what, at, into)).collect::<Result<_, _>>()?;
-        if prev.unmerged {
-            pl.files.insert(REBASED.into(), UNMERGED.into());
-        }
-        let order = Order::Clone {
-            from: BundleIn { bundle: "{io}/start.bundle".into(), r#ref: r, into: into.clone() },
-            branch: branch.to_owned(),
-            start: into,
-            exclude: p.copy.clone(),
-            base,
-            local_base: local_base(c, branch, &p.base),
-            previous,
-            extra,
-            rebase_previous: prev.rebase,
-        };
-        pl.files.insert("work.json".into(), json_of(&order)?);
-        pl.copies.insert("start.bundle".into(), bundle);
-        Ok(pl)
     }
 
     /// The ref that a new clone at `at` starts at, and the base's tip that it has beside it: a later run's starts on its
@@ -192,36 +133,6 @@ impl Worktree {
         }
     }
 
-    // Its commits past the fork point, which the clone holds; never past the mirror's tip, which
-    // it may not (fac-12). A recovery's fork goes beside the base, so a join's import stays.
-    fn plan_bundle(
-        &self,
-        purpose: &Purpose,
-        card: &CardId,
-        base_in: Option<&Sha>,
-        recover: Option<&Sha>,
-        exports: &mut Vec<PathBuf>,
-    ) -> Result<Plan, String> {
-        let c = &self.card;
-        let p = &self.project;
-        let dir = self.home.clones().join(card.as_str()).display().to_string();
-        let past = self.past(recover)?;
-        let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), &dir, &c.project).rw(dir);
-        let base_in = match base_in {
-            Some(tip) => Some(self.bundle_in(&mut pl, exports, "base", tip, self.import_ref(purpose))?),
-            None => None,
-        };
-        let fork_in = match recover {
-            Some(fork) => Some(self.bundle_in(&mut pl, exports, "fork", fork, "refs/mork/fork".into())?),
-            None => None,
-        };
-        let local_base = base_in.as_ref().and_then(|_| local_base(c, c.branch.as_deref().unwrap_or_default(), &p.base));
-        let base_only = matches!(purpose, Purpose::Bundle { refresh: Some(_), .. });
-        let order = Order::Bundle { base_tip: past.0.clone(), base_in, diff: false, fork_in, local_base, base_only };
-        pl.files.insert("work.json".into(), json_of(&order)?);
-        Ok(pl)
-    }
-
     // A job fetches the pinned commit from its `<what>.bundle` even if the mirror's refs move meanwhile.
     pub(super) fn bundle_in(
         &self,
@@ -234,29 +145,13 @@ impl Worktree {
         let c = &self.card;
         let (bundle, r) = self.bundle_of(&c.project, &format!("{}-{what}", c.id), commit.as_str(), exports)?;
         pl.copies.insert(format!("{what}.bundle"), bundle);
-        Ok(BundleIn { bundle: format!("{{io}}/{what}.bundle"), r#ref: r, into })
-    }
-
-    // An empty folder of its own for the candidate.
-    pub(super) fn plan_candidate(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
-        let Purpose::Candidate { card, clone, .. } = purpose else {
-            return Err("not a candidate".into());
-        };
-        let dir = self.home.trains().join(format!("{card}-{clone}"));
-        fresh_dir(&dir)?;
-        let d = dir.display().to_string();
-        let mut pl = plan(purpose, JobKind::Bundle, self.argv.clone(), &d, &self.card.project).rw(d);
-        let bundled = |what: &str, at: &Sha, into: String| self.bundle_in(&mut pl, exports, what, at, into);
-        let order = self.candidate_order(purpose, self.project.copy.clone(), bundled)?;
-        pl.files.insert("work.json".into(), json_of(&order)?);
-        Ok(pl)
+        Ok(BundleIn { bundle: format!("{what}.bundle"), r#ref: r, into })
     }
 
     /// The order for a candidate, with the head, the commit pushed last and `on` each `bundled` from the mirror.
     pub(super) fn candidate_order(
         &self,
         purpose: &Purpose,
-        exclude: Vec<String>,
         mut bundled: impl FnMut(&str, &Sha, String) -> Result<BundleIn, String>,
     ) -> Result<Order, String> {
         let Purpose::Candidate { card, head, on, pushed, .. } = purpose else {
@@ -277,7 +172,6 @@ impl Worktree {
             pushed,
             branch,
             base: p.base.clone(),
-            exclude,
         })
     }
 }

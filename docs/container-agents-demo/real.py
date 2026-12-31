@@ -9,7 +9,6 @@ provider.py.
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import threading
@@ -18,8 +17,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, FOREMAN, IMAGE, LOGINS, PLACES, RESEARCHER, ROOT, SEATS, SOLO_PROJECT, agent, asks, check, container,
-    ctl, docker, ending, entities, environment, folder, held_with, host_project, idle, inside, install, kill_mini, lay_out, line,
+    BIN, CARD, FOREMAN, IMAGE, LOGINS, PLACES, RESEARCHER, ROOT, agent, asks, check, container,
+    ctl, docker, ending, entities, environment, folder, held_with, idle, inside, install, kill_mini, lay_out, line,
     messages, no_login, offers, pick, play, processes, quiet, ready, reload, replace, resume, rows, scene, start, tell,
     traces, turns, view, wait, within,
 )
@@ -34,9 +33,6 @@ carl, dora = Account("codex", "carl", 0.1), Account("codex", "dora", 0.3)
 begun = []  # The steps that go on until they are let go.
 again = set()  # The steps whose turn was refused: their message may be given again.
 printed = []  # The access that a turn had its command print.
-# The seats of another project's card, whose CLIs run on the host itself.
-SOLO = "solo-1"
-SOLO_FOREMAN, SOLO_RESEARCHER = f"{SOLO}/foreman", f"{SOLO}/researcher-1"
 BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 CODEX_LOGIN = f"{LOGINS}/codex/auth.json"
 
@@ -179,14 +175,10 @@ def prepare():
     proxy = f"http://127.0.0.1:{provider.ports['outside']}"
     look = "Look around.\n" + line(RESEARCHER, "arrive", run=[ran("arrive")])
     spawn = f"mork ctl spawn {CARD} researcher '{look}' --difficulty code=2.0"
-    look = "Look around.\n" + line(SOLO_RESEARCHER, "solo-arrive", run=[ran("solo-arrive")])
-    alone = f"mork ctl spawn {SOLO} researcher '{look}' --difficulty code=2.0"
-    lay_out(f"""ports = [443, 80, 53, {provider.ports["outside"]}]
-env = {{ HTTPS_PROXY = "{proxy}", NODE_EXTRA_CA_CERTS = "{trust}/ca.pem", SSL_CERT_FILE = "{trust}/ca.pem" }}
-toolchains = [{{ path = "{clis}", bin = "." }}, {{ path = "{trust}" }}]""",
-            f"host_ports = [{provider.ports['inside']}]", f"[pools.codex]\nmonthly = 200\n{SEATS}{SOLO_PROJECT}",
+    lay_out(f"""env = {{ HTTPS_PROXY = "{proxy}", NODE_EXTRA_CA_CERTS = "{trust}/ca.pem", SSL_CERT_FILE = "{trust}/ca.pem" }}
+toolchains = [{{ path = "{clis}", bin = "." }}]""",
+            f"host_ports = [{provider.ports['inside']}]", "[pools.codex]\nmonthly = 200\n",
             [line(FOREMAN, "open", run=[spawn, ran("open")])])
-    host_project([line(SOLO_FOREMAN, "solo-open", run=[alone, ran("solo-open")])])
     sign_in(anna)
     return install("The other build")
 
@@ -681,37 +673,6 @@ def whole():
     traces("the whole run", MADE_UP, printed)
 
 
-def alone():
-    scene("13. Two seats on the host, and the models that the picker offers")
-    calm()
-    sign_in(anna)
-    sign_in(carl)
-    pick(FOREMAN, CLAUDE, "low")
-    said = []
-
-    def started():
-        said[:] = ctl("start", SOLO, "--mode", "report", "--difficulty", "2.0")
-        return said[0]
-
-    # Refused until Mork has seen the new sign-in: Claude's pool closed when its access was refused.
-    if not within("the start", started):
-        raise RuntimeError(f"start: {said[1]}")
-    wait("the foreman on the host", lambda: turns(SOLO_FOREMAN))
-    did(SOLO_FOREMAN, "solo-open")
-    did(SOLO_RESEARCHER, "solo-arrive")
-    pick(SOLO_RESEARCHER, MODEL, "low")
-    mine = [j for s in (SOLO_FOREMAN, SOLO_RESEARCHER) for j in turns(s)]
-    check("the seats of a project without containers run on the host", mine
-          and not any(j["spec"].get("container") for j in mine) and not any(
-              c["agent"].startswith(f"{SOLO}/") for c in entities("container")), len(mine))
-    for seat in PLACES:
-        some, refused = offers(seat)
-        check(f"{seat} is offered the models of all four CLIs, its wall on the host being `none`",
-              some == {"claude", "codex", "agy", "vibe"}, refused)
-    for seat in (SOLO_FOREMAN, SOLO_RESEARCHER):
-        offers(seat)
-
-
 def prints(seat, step):
     """Begins a Claude turn whose one command holds the turn's access and goes on until `go`."""
     idle(seat)
@@ -723,144 +684,46 @@ def prints(seat, step):
     time.sleep(1)
 
 
-def silent(step):
-    """Begins a Codex turn on the host that waits for its model, and has its access refused meanwhile."""
-    sign_in(carl)
-    since = time.time()
-    begin(SOLO_RESEARCHER, step, run=[ran(step)])
-    provider.hushed[step] = threading.Event()
-    wait("the silence", lambda: provider.seen("hushed", since, step=step))
-    refuse("codex")
-    wait("a usage read to be refused", lambda: read_since(since), 80)
-    time.sleep(1)
-    return since
-
-
-def read_since(at):
-    """The usage reads since then that were answered with a refusal."""
-    return [r for r in provider.seen("usage", at) if not r["ok"] and "until" in r]
-
-
-def goes_on(step):
-    provider.hushed[step].set()
-    go(SOLO_RESEARCHER, step)
-
-
-def waits_for(step):
-    """Gives the container's seat a task, and says how many turns it had."""
-    count = len(turns(RESEARCHER))
-    tell(RESEARCHER, step, run=[ran(step)])
-    time.sleep(5)
-    return count
-
-
-def cut_read(how, what, since, count):
-    """Ends Mork by `how` while it reads the usage, and checks what is left when it runs again."""
-    before, at = open(CODEX_LOGIN, "rb").read(), time.time()
-    provider.held["usage"].clear()
-    read = wait("a usage read", lambda: provider.seen("usage", at), 80)[0]
-    how()
-    took, cut = time.time() - read["at"], "until" not in read
-    provider.held["usage"].set()
-    wait("the next usage read", lambda: [r for r in read_since(at) if r is not read], 80)
-    time.sleep(5)
-    check(f"{what} cuts a usage read on refused access: the login is as it was, and nothing was renewed",
-          cut and took < 19 and open(CODEX_LOGIN, "rb").read() == before and not provider.seen("renewal", since),
-          f"{took:.0f} s after the read began")
-    check("and the container's seat still waits behind the turn on the host",
-          len(turns(RESEARCHER)) == count and not settled(SOLO_RESEARCHER), len(turns(RESEARCHER)) - count)
-
-
-def once(since, seat, what):
-    """Whether one renewal did for everyone."""
-    asked, given = provider.seen("renewal", since), [r["gave"] for r in renewed("codex", since)]
-    used = calls(seat, since)[-1]["token"]
-    check(what, len(asked) == 1 and not asked[0]["spent"] and given == [used] == [on_host("codex")],
-          (len(asked), given, used))
-
-
 def stopped():
     common.main.terminate()
     common.main.wait(15)
     start()
 
 
-def overlapping(good):
-    scene("14. A silent turn of Codex on the host, a container that waits, and usage reads cut short")
-    prints(FOREMAN, "shown")
-    prints(SOLO_FOREMAN, "solo-shown")
-    where = {FOREMAN: ("shown", "a container"), SOLO_FOREMAN: ("solo-shown", "the host")}
-    for seat, (step, at) in where.items():
-        shown(seat, step, f"a command with its access is masked while it runs in {at}")
+def offered():
+    scene("13. The models that the picker offers")
+    calm()
+    sign_in(anna)
+    sign_in(carl)
+    pick(FOREMAN, CLAUDE, "low")
+    for seat in PLACES:
+        some, refused = offers(seat)
+        check(f"{seat} is offered the models of all four CLIs", some == {"claude", "codex", "agy", "vibe"}, refused)
 
-    since = silent("solo-next")
-    count = waits_for("behind-next")
-    # Neither turn's own command is read again before Mork is.
+
+def still_masked(good):
+    scene("14. A command that shows its access, over new access, another account, a reload and a stop")
+    prints(FOREMAN, "shown")
+    shown(FOREMAN, "shown", "it is masked while it runs")
+    # The turn's own command isn't read again before Mork is.
     sign_in(anna)
     time.sleep(2)
     sign_in(beth)
     time.sleep(2)
-    cut_read(lambda: reload(good), "a reload", since, count)
-    for seat, (step, at) in where.items():
-        shown(seat, step, f"in {at} it is masked after new access, another account and a reload")
-    goes_on("solo-next")
-    did(SOLO_RESEARCHER, "solo-next")
-    did(RESEARCHER, "behind-next")
-    once(since, RESEARCHER, "the host's turn renews at its next request, a single time, and the container goes on")
-    for seat, (step, _) in where.items():
-        go(seat, step)
-        did(seat, step)
-
-    since = silent("solo-end")
-    count = waits_for("behind-end")
-    cut_read(stopped, "a stop", since, count)
-    go(SOLO_RESEARCHER, "solo-end")
-    ok, said = ctl("stop", "--agent", SOLO_RESEARCHER)
-    if not ok:
-        raise RuntimeError(f"stop: {said}")
-    did(RESEARCHER, "behind-end")
-    provider.hushed["solo-end"].set()
-    once(since, RESEARCHER, "once the host's turn has ended, Mork renews a single time, and the container goes on")
-    resume(SOLO_RESEARCHER)
-    tell(SOLO_RESEARCHER, "solo-after", run=[ran("solo-after")])
-    did(SOLO_RESEARCHER, "solo-after")
-
-
-def ended():
-    scene("15. The commands of turns that ended")
-    for seat, step in ((FOREMAN, "kept"), (SOLO_FOREMAN, "solo-kept")):
-        prints(seat, step)
-        go(seat, step)
-        did(seat, step)
+    reload(good)
+    shown(FOREMAN, "shown", "it is masked after new access, another account and a reload")
+    go(FOREMAN, "shown")
+    did(FOREMAN, "shown")
     sign_in(anna)
     stopped()
-    for seat, step, at in ((FOREMAN, "kept", "a container"), (SOLO_FOREMAN, "solo-kept", "the host")):
-        shown(seat, step, f"in {at} an ended turn's command is masked after another account and a new start of Mork")
+    shown(FOREMAN, "shown", "once its turn has ended, it is masked after another account and a new start of Mork")
 
 
-def holding(good):
-    scene("16. A wait of 10 minutes behind a silent turn, begun again by a reload, and Claudes killed meanwhile")
-    since = silent("solo-hold")
-    count = waits_for("behind-hold")
-    began = []
-
-    def again():
-        began.append(time.time())
-        reload(good)
-
-    cut_read(again, "a reload", since, count)
-    for seat, step in ((FOREMAN, "killed"), (SOLO_FOREMAN, "solo-killed")):
-        dies(seat, step)
-    text = wait("the ask", lambda: asks(RESEARCHER), 660, losing=True)[0]
-    took = time.time() - began[0]
-    check("the container's seat is held no sooner than 10 minutes after the reload, its ask names the seat on the "
-          "host, and nothing was renewed", took >= 600 and SOLO_RESEARCHER in text and "10 minutes" in text
-          and len(turns(RESEARCHER)) == count and not provider.seen("renewal", since), (f"{took:.0f} s", text))
-    goes_on("solo-hold")
-    wait("the host's turn", lambda: (short(SOLO_RESEARCHER), "solo-hold") in provider.brain.done, losing=True)
-    resume(RESEARCHER)
-    did(RESEARCHER, "behind-hold")
-    once(since, RESEARCHER, "the host's turn then renews, a single time, and `resume` has the container go on")
+def killed():
+    scene("15. A Claude that is killed after a renewal")
+    dies(FOREMAN, "killed")
+    renewals = provider.seen("renewal")
+    check(f"none of all {len(renewals)} renewals spent a token twice", not any(r["spent"] for r in renewals))
 
 
 def dies(seat, step):
@@ -868,11 +731,8 @@ def dies(seat, step):
     prints(seat, step)
     sign_in(anna)
     time.sleep(2)
-    if seat in PLACES:
-        inside(seat, "sh", "-c", "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline | grep -q '^claude ' "
-               "&& kill -9 ${p#/proc/}; done", user="0")
-    else:
-        os.kill(json.load(open(f"{folder(turns(seat)[-1])}/run.json"))["init_pid"], signal.SIGKILL)
+    inside(seat, "sh", "-c", "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline | grep -q '^claude ' "
+           "&& kill -9 ${p#/proc/}; done", user="0")
     wait("the ask", lambda: asks(seat), losing=True)
     said = json.dumps([agent(seat)["status"], asks(seat)], ensure_ascii=False)
     last = open(f"{folder(turns(seat)[-1])}/out.jsonl", "rb").read().splitlines()[-3:]
@@ -884,19 +744,9 @@ def dies(seat, step):
     did(seat, step)
 
 
-def left():
-    scene("17. What the seats on the host left")
-    # Their own homes hold their sessions, with what the commands were.
-    traces("the seats on the host", MADE_UP, printed, ("homes",))
-    renewals = provider.seen("renewal")
-    check(f"none of all {len(renewals)} renewals spent a token twice", not any(r["spent"] for r in renewals))
-    ok, said = ctl("done", SOLO)
-    check("their card is done", ok, said if not ok else "")
-
-
 def recover():
     """Gives the next scene a sound start after one that broke off."""
-    for event in (*provider.held.values(), *provider.hushed.values()):
+    for event in provider.held.values():
         event.set()
     provider.renewals.update(claude="ok", codex="ok")
     provider.shown.clear()
@@ -909,7 +759,7 @@ def recover():
             go(seat, step)
     if common.main.poll() is not None:
         start()
-    for seat in (*PLACES, *(s for s in (SOLO_FOREMAN, SOLO_RESEARCHER) if turns(s))):
+    for seat in PLACES:
         if asks(seat):
             resume(seat)
         idle(seat)
@@ -924,13 +774,13 @@ def run():
     global CLAUDE
     CLAUDE = agent(FOREMAN)["choice"]["model"]
     for act in (trusting, talking, claude_logins, claude_accounts, failing, codex, lambda: reloaded(good), chosen,
-                codex_logins, apart, whole, alone, lambda: overlapping(good), ended, lambda: holding(good), left):
+                codex_logins, apart, whole, offered, lambda: still_masked(good), killed):
         try:
             act()
         except Exception as e:
             check("the scene goes to its end", False, f"{type(e).__name__}: {e}")
             recover()
-    ending(18, "done", CARD)
+    ending(16, "done", CARD)
 
 
 def noted():

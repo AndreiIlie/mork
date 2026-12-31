@@ -37,8 +37,6 @@ pub const TOKEN: &str = ".vibe/oidc_tokens.json";
 pub const AUTH_MECHANISM: &str = ".vibe/auth_mechanism.json";
 /// Vibe's dotenv file inside a home, removed on seed and trusted drop so API keys never hijack OIDC.
 pub const DOTENV: &str = ".vibe/.env";
-/// Minimal per-seat Vibe config disabling MCP/connectors and applying `context_cap`.
-pub const CONFIG: &str = ".vibe/config.toml";
 
 /// Persisted organization and workspace recorded inside Vibe's OIDC token bundle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,11 +83,6 @@ pub fn shared_stamp(logins: &Path) -> Option<String> {
 /// A login file's stamp as [`shared_stamp`] writes it.
 pub fn fingerprint((ino, len, mtime, nsec): login_files::Stamp) -> String {
     format!("{ino}:{len}:{mtime}:{nsec}")
-}
-
-/// The identity of a home's Vibe OIDC token copy: changes when Vibe rewrites or replaces it.
-pub fn stamp(dir: &Path) -> Option<login_files::Stamp> {
-    login_files::stamp(dir, Path::new(TOKEN))
 }
 
 fn non_empty_str<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
@@ -241,24 +234,6 @@ fn write_home_copy(dir: &Path, bytes: Option<&[u8]>) -> io::Result<()> {
 pub fn seed(home: &Home, dir: &Path) -> io::Result<Option<Vec<u8>>> {
     let bytes = shared(&home.logins())?;
     write_home_copy(dir, bytes.as_deref())?;
-    Ok(bytes)
-}
-
-/// Writes a minimal `.vibe/config.toml` inside `dir` disabling MCP/connectors and setting `auto_compact_threshold`.
-pub fn write_seat_config(dir: &Path, context_cap: Option<u64>) -> io::Result<()> {
-    seat_homes::mkdir(dir, Path::new(STATE))?;
-    let toml = crate::cli::vibe::seat_config_toml(context_cap);
-    login_files::Destination::new(dir, Path::new(CONFIG))?.stage(toml.as_bytes(), None)?.commit()?;
-    Ok(())
-}
-
-/// Seeds `dir` only if the shared Vibe login exists and matches `expected`; fails closed without writing otherwise.
-pub fn seed_for_identity(home: &Home, dir: &Path, expected: &VibeIdentity) -> io::Result<Vec<u8>> {
-    let bytes = shared(&home.logins())?.ok_or_else(|| io::Error::other("no shared Vibe OIDC login"))?;
-    if !matches_identity(&bytes, expected) {
-        return Err(io::Error::other("shared Vibe login identity changed before launch"));
-    }
-    write_home_copy(dir, Some(&bytes))?;
     Ok(bytes)
 }
 

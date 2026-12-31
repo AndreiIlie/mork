@@ -128,16 +128,3 @@ pub enum DetailKind {
     Text,
     Thinking,
 }
-
-/// A file a card's agent turn produced in its seat's `io/` folder (fac-105, fac-654): neither an input the engine
-/// supplied it nor a file its CLI's protocol writes there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OutputFile {
-    /// The folder's id under the home's `io/`, its seat's first turn's job id.
-    pub job: JobId,
-    pub agent: crate::AgentKey,
-    /// Its path inside `io/`, with `/` between its folders.
-    pub name: String,
-    pub size: u64,
-    pub modified_ms: i64,
-}

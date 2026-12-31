@@ -4,9 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CardId, ProjectId, Sha};
 
-/// The engine's fixed inputs in a look-back clone on the host.
-pub const INPUT_FILE: &str = ".git/mork/lookback.json";
-
 /// The scope of one look-back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

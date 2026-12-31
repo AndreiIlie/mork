@@ -16,7 +16,7 @@ use super::work::{
     BundleIn, Order as RunOrder, WorkError, dirty_paths, fetch_forward, fetch_in, git, git_no_hooks, io_err, local_base,
 };
 use crate::files;
-use crate::snapshots::tree;
+use crate::tree;
 
 /// The file of a handed folder that holds its order.
 pub const ORDER: &str = "order.json";
@@ -59,9 +59,9 @@ pub enum Work {
     },
     /// The project's install, whose words and exit are this program's own.
     Install(Install),
-    /// The checks or the suite on one commit, as the merge queue runs them on the host.
+    /// The checks or the suite on one commit, as the merge queue runs them.
     Run(RunOrder),
-    /// The same in a clone made for them alone, by the rules of the host's own: what they leave beside its files is theirs.
+    /// The same in a clone made for them alone, for the merge queue: what they leave beside its files is theirs.
     Verify(RunOrder),
     /// A candidate, made in a container of its own: no clone is there, and it begins once a byte comes in.
     Candidate(RunOrder),

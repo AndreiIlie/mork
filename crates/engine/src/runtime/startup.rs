@@ -15,7 +15,7 @@ use super::{Engine, Input, Options, Phase, StartError, upkeep};
 use crate::access::{self, Access};
 use crate::jobs::context::Context;
 use crate::paths::Home;
-use crate::sockets::{self, Origin, Shared};
+use crate::sockets::{self, Shared};
 use crate::store::{Store, StoreError};
 use crate::{builds, clock, config, jobs, settings};
 
@@ -27,7 +27,6 @@ const FALLBACK: &str = "launch.fallback";
 pub struct Kept {
     pub lock: File,
     pub mork: RawFd,
-    pub agent: RawFd,
 }
 
 /// The environment variable that hands the kept descriptors to the target of a reload.
@@ -56,26 +55,15 @@ fn lock(home: &Home) -> Result<File, StartError> {
     Ok(f)
 }
 
-// The lock and the two sockets.
-fn inherited(opts: &Options) -> Option<(File, RawFd, RawFd)> {
+// The lock and the operator's socket. A build before this one hands on more, which nothing uses: they are closed.
+fn inherited(opts: &Options) -> Option<(File, RawFd)> {
     opts.reloaded.as_ref()?;
     let spec = std::env::var(INHERIT).ok()?;
     let mut fds = spec.split(',').filter_map(|p| p.parse::<RawFd>().ok());
-    let (l, f, a) = (fds.next()?, fds.next()?, fds.next()?);
+    let (l, f) = (fds.next()?, fds.next()?);
     let lock = mork_sys::file_from_fd(l).ok()?;
-    Some((lock, f, a))
-}
-
-// Both job homes supply the Git identity when a project has no override.
-fn git_identity(home: &Home, config: &mork_types::config::Config) -> Result<(), String> {
-    let text = crate::seat_homes::git_identity(&config.git.author);
-    for dir in [home.agent_home(), home.own_home()] {
-        let path = dir.join(".gitconfig");
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-            crate::files::write_whole(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-    }
-    Ok(())
+    fds.for_each(|fd| drop(mork_sys::file_from_fd(fd)));
+    Some((lock, f))
 }
 
 fn make_dirs(home: &Home) -> Result<(), String> {
@@ -84,12 +72,7 @@ fn make_dirs(home: &Home) -> Result<(), String> {
         home.run_dir(),
         home.logs(),
         home.jobs(),
-        home.agent_home(),
-        home.own_home(),
-        home.build_home(),
         home.work(),
-        home.homes(),
-        home.caches(),
         home.login_home(),
         home.builds(),
     ] {
@@ -100,10 +83,9 @@ fn make_dirs(home: &Home) -> Result<(), String> {
 
 // The folders and files the engine needs before it answers. The running build is published first: clients already
 // queued on a kept listener hand over to it from their first hello.
-fn prepare(opts: &Options, config: &mork_types::config::Config) -> Result<Option<Access>, String> {
+fn prepare(opts: &Options) -> Result<Option<Access>, String> {
     let access = Access::from_env(&opts.home, &opts.bin)?;
     make_dirs(&opts.home)?;
-    git_identity(&opts.home, config)?;
     if let Some(access) = &access {
         let at = access.home().root().display();
         access.publish(&opts.commit, &opts.bin).map_err(|e| format!("publishing this build in {at}: {e}"))?;
@@ -127,27 +109,20 @@ fn operator_socket(home: &Home, access: Option<&Access>, kept: Option<UnixListen
     Ok(listener)
 }
 
-fn open_sockets(
+fn open_socket(
     opts: &Options,
     access: Option<&Access>,
     shared: &Arc<Shared>,
     tx: &std::sync::mpsc::Sender<Input>,
-    inh: Option<(RawFd, RawFd)>,
-) -> Result<(RawFd, RawFd), String> {
-    let kept = |fd| mork_sys::listener_from_fd(fd).map_err(|e| e.to_string());
-    let (kept_operator, al) = match inh {
-        Some((f, a)) => (Some(kept(f)?), kept(a)?),
-        None => (None, sockets::bind(&opts.home.agent_sock(), None).map_err(|e| format!("agent.sock: {e}"))?),
-    };
-    let fl = operator_socket(&opts.home, access, kept_operator)?;
-    let fds = (fl.as_raw_fd(), al.as_raw_fd());
-    let (ftx, atx) = (tx.clone(), tx.clone());
-    let (fsx, asx) = (std::sync::mpsc::channel(), std::sync::mpsc::channel());
-    forward(fsx.1, ftx);
-    forward(asx.1, atx);
-    sockets::serve(fl, Origin::Operator, Arc::clone(shared), fsx.0);
-    sockets::serve(al, Origin::Agent, Arc::clone(shared), asx.0);
-    Ok(fds)
+    inh: Option<RawFd>,
+) -> Result<RawFd, String> {
+    let kept = inh.map(|fd| mork_sys::listener_from_fd(fd).map_err(|e| e.to_string())).transpose()?;
+    let listener = operator_socket(&opts.home, access, kept)?;
+    let fd = listener.as_raw_fd();
+    let (stx, srx) = channel();
+    forward(srx, tx.clone());
+    sockets::serve(listener, Arc::clone(shared), stx);
+    Ok(fd)
 }
 
 pub(super) fn forward(rx: Receiver<sockets::Incoming>, tx: std::sync::mpsc::Sender<Input>) {
@@ -260,15 +235,15 @@ fn watch_resources(tx: Sender<Input>) {
 type Opened = (Engine, Receiver<Input>, Option<builds::ReloadNote>, Option<String>);
 
 // Split from `start` only to keep each within the 60-line limit (fac-145).
-fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, RawFd)>) -> Result<Opened, String> {
+fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fd: Option<RawFd>) -> Result<Opened, String> {
     let (loaded_config, mut config) = config::read_text(&opts.config_path)?;
     t.step("config");
-    let access = prepare(&opts, &config)?;
+    let access = prepare(&opts)?;
     let shared = Shared::new(opts.commit.clone(), opts.dirty, opts.home.root().display().to_string(), access.clone());
     let (tx, rx) = channel();
-    let (mork, agent) = open_sockets(&opts, access.as_ref(), &shared, &tx, sock_fds)?;
+    let mork = open_socket(&opts, access.as_ref(), &shared, &tx, sock_fd)?;
     let (reserved_ports, bound_web_port, web_assets) =
-        jobs::wall_ports::start(&opts.home, &config, &opts.bin).map_err(|e| format!("wall service ports: {e}"))?;
+        jobs::service_ports::start(&opts.home, &config, &opts.bin).map_err(|e| format!("service ports: {e}"))?;
     // Core allocates preview ports from this config, including when the OS chose the web port.
     config.mork.web_port = bound_web_port.or(config.mork.web_port);
     watch_resources(tx.clone());
@@ -303,13 +278,12 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
         hooks: Default::default(),
         tx,
         last_upkeep: None,
-        keep: Kept { lock: lock_file, mork, agent },
+        keep: Kept { lock: lock_file, mork },
         seen: Default::default(),
         limits_read: Default::default(),
         pipe: Default::default(),
         views_cache: Default::default(),
         door: Default::default(),
-        closing_dirs: Default::default(),
         previews: Default::default(),
         suites: Default::default(),
         tunnels: Default::default(),
@@ -326,12 +300,12 @@ fn open(opts: Options, t: &mut Timer, lock_file: File, sock_fds: Option<(RawFd, 
 
 /// Starts the engine from its configured home and the running build's resources.
 pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
-    let (lock_file, sock_fds) = match inherited(&opts) {
-        Some((l, f, a)) => (l, Some((f, a))),
+    let (lock_file, sock_fd) = match inherited(&opts) {
+        Some((l, f)) => (l, Some(f)),
         None => (lock(&opts.home)?, None),
     };
     let mut t = Timer::new(&opts);
-    let (mut engine, rx, reload_note, fallback) = open(opts, &mut t, lock_file, sock_fds)?;
+    let (mut engine, rx, reload_note, fallback) = open(opts, &mut t, lock_file, sock_fd)?;
     engine.views_cache.claude_accounts =
         crate::claude_accounts::Accounts::of(&engine.opts.home.logins(), &engine.ctx.config);
     let shared = Arc::clone(&engine.shared);
@@ -344,9 +318,6 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
     t.step("recover_jobs");
     engine.apply(&Event::Started);
     t.step("Started");
-    engine.sweep_trains();
-    t.step("sweep_trains");
-    engine.sweep_snapshots();
     engine.sweep_bundles();
     engine.sweep_builds();
     engine.sweep_candidates();
@@ -384,18 +355,6 @@ pub fn start(opts: Options) -> Result<(Engine, Receiver<Input>), StartError> {
 }
 
 impl Engine {
-    // A train clone no card's candidate and no job holds is a stop's leftover: it goes (fac-68).
-    fn sweep_trains(&mut self) {
-        let kept = mork_core::queue::candidates::clones(&self.state);
-        let Ok(rd) = std::fs::read_dir(self.opts.home.trains()) else { return };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if !kept.contains(&name) && std::fs::remove_dir_all(e.path()).is_err() {
-                self.log(&format!("the train clone {name} couldn't be removed"));
-            }
-        }
-    }
-
     // The reload's note, and the fallback's when the jobs can't run in the slice (fac-143).
     fn say_at_start(&mut self, reload: Option<builds::ReloadNote>, fallback: Option<String>) {
         if let Some(note) = reload {

@@ -98,7 +98,7 @@ fn answer(out: &mut Far, request: &Request, by: Relayed, way: &Way) -> io::Resul
         Ok(cmd) => cmd,
         Err(line) => return out.say(wrong(line)),
     };
-    // What the agents' socket takes at most.
+    // What the operator's socket takes at most.
     if cmd.to_string().len() > protocol::MAX_LINE {
         return out.say(refusal(&ErrorBody::new(ErrorCode::TooLarge, "the command is over 1 MiB")));
     }

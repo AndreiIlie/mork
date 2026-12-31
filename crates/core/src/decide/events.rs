@@ -33,7 +33,6 @@ pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
     let mut p = Poster::for_ctx(state, ctx);
     crate::queue::recovery::recover(&mut p);
     crate::lifecycle::branches::recover(&mut p, ctx);
-    crate::reviews::verdict::recover(&mut p);
     crate::container::started(&mut p);
     // A feed turned off in mork.toml leaves no announced reset behind it.
     if ctx.config.mork.codex_resets_url.is_empty() {
@@ -113,10 +112,4 @@ fn retry_fetches(p: &mut Poster<'_>, ctx: Ctx<'_>) {
         p.put_action(a);
         p.intent(Intent::RunAction { id });
     }
-}
-
-/// A project's checks folder was read at this commit, or couldn't be.
-pub(super) fn checks_folder(project: &mork_types::ProjectId, commit: Option<&String>) -> Decision {
-    let change = Change::SetChecksFolder { project: project.clone(), commit: commit.cloned() };
-    Decision { changes: vec![change], ..Decision::default() }
 }

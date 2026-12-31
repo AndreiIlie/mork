@@ -4,13 +4,13 @@
 use mork_types::action::{Action, ActionStatus};
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, FixImport, Landing, Stage};
-use mork_types::state::{Job, MessageKind, Sender};
+use mork_types::state::{MessageKind, Sender};
 use mork_types::suites::Told;
 use mork_types::work::{Purpose, TrainRetry};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
-use super::candidates::{current, drop_candidate, release, stale};
+use super::candidates::{current, drop_candidate};
 use super::order::{ahead, is_train};
 use super::train::maintain;
 use crate::decide::{Ctx, Decision, Intent};
@@ -221,9 +221,9 @@ pub fn hold(p: &mut Poster<'_>, mut c: Card, purpose: Purpose, kind: AskKind, wh
 }
 
 /// A train's job ended without its result: failed, or cut (stopped is `resume`'s as ever); one for
-/// a candidate given up only removes its clone, and an older build's run counts for nothing.
+/// a candidate given up, or an older build's run, counts for nothing.
 pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &str, cut: bool) {
-    if !is_train(Some(purpose)) || stale(p, &c, purpose) {
+    if !is_train(Some(purpose)) || !current(&c, purpose) {
         return;
     }
     let what = if matches!(purpose, Purpose::Candidate { .. }) { "the making of its candidate" } else { "its run" };
@@ -233,26 +233,21 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
         format!("{what} failed: {}", words.lines().next().unwrap_or(""))
     };
     // Checks that no container can run any more, or that ended with no result, are checks that can't be trusted.
-    let untrusted = matches!(purpose, Purpose::TrainRun { checks: true, .. }) && crate::container::clones::owns(&c);
+    let untrusted = matches!(purpose, Purpose::TrainRun { checks: true, .. });
     let kind = match cut {
         true => AskKind::Cut,
         false if untrusted => AskKind::Checks,
         false => AskKind::Error,
     };
-    // A plain command that never told its end may have left its clone unclean, where no run starts again.
-    let ran_plain = |j: &Job| j.purpose.as_ref() == Some(purpose) && j.checks_by.as_ref().is_some_and(|by| by.plain);
-    let plain = !crate::container::clones::owns(&c) && p.state.jobs.values().any(ran_plain);
-    let retry =
-        if cut || plain || crate::container::verify::serves(&c) { fresh_train_retry(p, &mut c, purpose) } else { None };
+    let retry = if cut || crate::container::verify::serves(&c) { fresh_train_retry(p, &mut c, purpose) } else { None };
     hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
 }
 
-/// The same run in a clone made anew, the old one released: what a held run left there can't stop the next. A verification
-/// container's is in a new one, whose clone needs no candidate made again.
+/// The same run of a candidate made anew: what a held run left can't stop the next. A verification container's is in a new
+/// one, whose clone needs no candidate made again.
 pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
     let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
     let Some(Landing::Test(k)) = &mut c.landing else { return None };
-    release(p, card, *clone);
     k.clone = p.now.max(clone.saturating_add(1));
     let (clone, apart) = (k.clone, k.apart);
     if crate::container::verify::serves(c) {

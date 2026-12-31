@@ -7,8 +7,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use mork_core::memory::HANDOFF;
+use mork_types::ProjectId;
 use mork_types::note::HandoffFile;
-use mork_types::{CardId, ProjectId};
 use serde::{Deserialize, Serialize};
 
 use super::Engine;
@@ -20,13 +20,6 @@ impl Engine {
             self.log(&format!("{} wasn't removed: {e}", dir.display()));
         }
     }
-}
-
-/// A review clone's handoff set aside before its clone is made again. A copy already aside is whole and
-/// stays until its clone has its `.git/mork/` back or it is filed: only a file the clone has that it hasn't is added.
-pub(super) fn set_aside_handoff(home: &crate::paths::Home, card: &CardId, clone: &Path) -> Result<(), String> {
-    let aside = home.handoffs().join(card.as_str());
-    set_aside(&aside, clone).map(|_| ()).map_err(|e| format!("{card}'s handoff wasn't set aside: {e}"))
 }
 
 // The clone's handoff set aside, as its copy there. One already recorded stays, and the clone's

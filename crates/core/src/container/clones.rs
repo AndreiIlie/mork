@@ -1,4 +1,4 @@
-//! The clones of a report, full card or review whose seats run in containers: one in each seat's container, made from a
+//! The clones of a report, full card or review: one in each seat's container, made from a
 //! known commit. The builder's alone is ever read back. Mork's own work there and the seat's turns take turns.
 
 use mork_types::ask::AskKind;
@@ -20,8 +20,7 @@ use crate::messages::requests;
 use crate::post::Poster;
 use crate::state::{Change, State};
 
-/// Whether the card's seats have clones of their own in their containers, and the host none: a report card's, a full
-/// card's, its review's, or a standalone branch or PR review's.
+/// Whether the card's seats have clones of their own in their containers: all but a card of the time they ran on the host.
 pub fn owns(card: &Card) -> bool {
     card.contained && matches!(card.mode, Mode::Report | Mode::Full | Mode::Review)
 }
@@ -32,31 +31,16 @@ pub(crate) fn by_builder(card: &Card) -> bool {
     owns(card) && card.mode == Mode::Full && !verify::serves(card)
 }
 
-const COPY_REFUSED: &str = "it lists `copy` files, which come from your own checkout and would have to leave it";
-
-/// Whether the project runs its cards in containers and lists `copy` files, so that no report of it starts.
-pub(crate) fn copies(project: &str, ctx: Ctx<'_>) -> bool {
-    super::selected(project, ctx) && ctx.config.projects.get(project).is_some_and(|p| !p.copy.is_empty())
+/// Why nothing of a card whose seats ran on the host is run any more.
+pub fn uncontained(card: &CardId) -> String {
+    format!("{card} ran on the host, and Mork runs cards only in containers")
 }
 
-/// Why a report or full card can't start in a container project: what it needs would come from, or run on, the host.
+/// Why a full card can't start in the project: its commands or its checkout don't fit a container.
 pub(crate) fn startable(c: &Card, ctx: Ctx<'_>) -> Result<(), String> {
-    let Some(p) = ctx.config.projects.get(&c.project).filter(|_| owns(c)) else { return Ok(()) };
-    let (kind, why) = match c.mode {
-        Mode::Report if p.copy.is_empty() => return Ok(()),
-        Mode::Report => ("report card", COPY_REFUSED.to_owned()),
-        Mode::Full | Mode::Light | Mode::Review if !p.copy.is_empty() => ("full card", COPY_REFUSED.to_owned()),
-        Mode::Full | Mode::Light | Mode::Review => {
-            match runs::unfit(p).or_else(|| ctx.checkout_refused.map(str::to_owned)) {
-                Some(why) => ("full card", why),
-                None => return Ok(()),
-            }
-        }
-    };
-    let project = &c.project;
-    Err(format!(
-        "{project} runs its seats in containers ([projects.{project}.container]), so no {kind} starts there: {why}"
-    ))
+    let Some(p) = ctx.config.projects.get(&c.project).filter(|_| c.mode == Mode::Full) else { return Ok(()) };
+    let why = runs::unfit(p).or_else(|| ctx.checkout_refused.map(str::to_owned));
+    why.map_or(Ok(()), |why| Err(format!("no full card of {} can start: {why}", c.project)))
 }
 
 /// The one seat whose commits are taken: the card's builder in its room.
@@ -151,22 +135,24 @@ pub(crate) fn owe(p: &mut Poster<'_>, ctx: Ctx<'_>) {
 /// Where a piece of Mork's own work is done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Work {
-    /// On the host, as for a card whose clone is there.
-    Host,
     /// In a container of its own, made for it alone and gone with it.
     Apart,
     /// In the container of this name, now.
     In(String),
     /// Its container isn't ready, or something else runs in it.
     Waits,
-    /// Nowhere, with why: never on the host instead.
+    /// Nowhere, with why.
     Refused(String),
 }
 
 /// Where the work is done now.
 pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
-    let card = w.card().and_then(|c| state.cards.get(c)).filter(|c| owns(c));
-    let Some(card) = card else { return Work::Host };
+    let Some(card) = w.card().and_then(|c| state.cards.get(c)) else {
+        return Work::Refused("its card is gone".into());
+    };
+    if !owns(card) {
+        return Work::Refused(uncontained(&card.id));
+    }
     if matches!(w, Purpose::Candidate { .. }) {
         return Work::Apart;
     }
@@ -175,7 +161,7 @@ pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     }
     let clone = matches!(w, Purpose::SeatClone { .. });
     let Some(key) = w.contained_seat().filter(|_| clone || card.mode == Mode::Full) else {
-        return Work::Refused(format!("{} runs in containers, and nothing of it runs on the host", card.id));
+        return Work::Refused(format!("no container of {} does this work", card.id));
     };
     let live = card.stage.is_live();
     let Some(c) = state.agents.get(&key).and_then(|a| of_seat(state, a)) else {
@@ -360,7 +346,7 @@ pub(crate) fn lost(p: &mut Poster<'_>, card: &mut Card, w: &Purpose) -> bool {
     } else if let Purpose::Check { head, .. } = w {
         (card.gates.checking, card.gates.checks_waiting) = (None, Some(head.clone()));
     } else if matches!(w, Purpose::TrainRun { .. }) {
-        if !crate::queue::candidates::stale(p, card, w) {
+        if crate::queue::candidates::current(card, w) {
             card.failed_job = Some(w.clone());
         }
     } else if matches!(w, Purpose::Clone { .. } | Purpose::Install { .. }) {

@@ -7,9 +7,9 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
+use mork_types::Command;
 use mork_types::protocol::{ErrorBody, ErrorCode, MAX_PIECE};
 use mork_types::state::Sender;
-use mork_types::{Command, JobId};
 use serde_json::{Value, json};
 
 use super::Engine;
@@ -31,13 +31,7 @@ fn refused(words: impl Into<String>) -> ErrorBody {
 
 impl Engine {
     /// As [`Engine::decided`], with the files a caller of another user sends or asks for beside its commands.
-    pub(super) fn carried(
-        &mut self,
-        conn: &Arc<Conn>,
-        cmd: Command,
-        from: Sender,
-        job: Option<&JobId>,
-    ) -> Result<Value, ErrorBody> {
+    pub(super) fn carried(&mut self, conn: &Arc<Conn>, cmd: Command, from: Sender) -> Result<Value, ErrorBody> {
         match cmd {
             Command::SayImage { .. } | Command::DoorFile { .. } if !conn.is_anothers() => {
                 let words = "is only for a caller of another user than Mork's own: this one names and reads the paths";
@@ -49,12 +43,12 @@ impl Engine {
                 let piece = copy.and_then(|f| piece_of(f, offset).map_err(|e| format!("its copy can't be read: {e}")));
                 piece.map_err(|why| refused(format!("{action}: {why}")))
             }
-            Command::Say { images: Some(_), .. } if conn.is_anothers() => self.say_held(conn.id, cmd, from, job),
+            Command::Say { images: Some(_), .. } if conn.is_anothers() => self.say_held(conn.id, cmd, from),
             cmd @ (Command::CardAttach { .. }
             | Command::CardAttachFile { .. }
             | Command::CardDetach { .. }
             | Command::CardFiles { .. }) => self.attachment_command(conn.id, cmd, &from),
-            other => self.decided(other, from, job),
+            other => self.decided(other, from),
         }
     }
 
@@ -71,12 +65,12 @@ impl Engine {
     }
 
     // Its images are written before it is decided: a delivery hours later reads them from the home.
-    fn say_held(&mut self, conn: u64, mut cmd: Command, from: Sender, job: Option<&JobId>) -> Result<Value, ErrorBody> {
+    fn say_held(&mut self, conn: u64, mut cmd: Command, from: Sender) -> Result<Value, ErrorBody> {
         let held = self.uploads.remove(&conn).unwrap_or_default();
-        let Command::Say { images: Some(images), .. } = &mut cmd else { return self.decided(cmd, from, job) };
+        let Command::Say { images: Some(images), .. } = &mut cmd else { return self.decided(cmd, from) };
         let mut kept = HashMap::new();
         let stored = images.iter_mut().try_for_each(|image| store(&self.opts.home, &held, &mut kept, image));
-        let answer = stored.map_err(refused).and_then(|()| self.decided(cmd, from, job));
+        let answer = stored.map_err(refused).and_then(|()| self.decided(cmd, from));
         if answer.is_err() {
             published::remove_copies(kept.into_values());
         }

@@ -1,5 +1,5 @@
-"""The look-backs' scenario of docs/container-agents-demo.sh: Pulse, Deep Sweep and Dream of a project with containers,
-one on the host, and the spare quota by which an auto pass starts.
+"""The look-backs' scenario of docs/container-agents-demo.sh: Pulse, Deep Sweep and Dream, and the spare
+quota by which an auto pass starts.
 
 usage: lookback.py <scratch folder> <image> <the other build's commit>, as common.py says.
 """
@@ -18,9 +18,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from builder import CLONE, begun, there, work
 from common import (
-    BIN, HOME, IMAGE, PLACES, ROOT, SEATS, SOLO_PROJECT, agent, background, board, check, cleaned, container, ctl, did,
-    docker, entities, environment, git, held_with, host_project, idle, inside, kill_main, lay_out, line, log, messages,
-    play, prompts, resume, rows, scene, sign_in, start, tell, turns, wait, within, write,
+    BIN, HOME, PLACES, ROOT, SOLO_PROJECT, agent, background, check, cleaned, container, ctl, did,
+    docker, entities, environment, git, held_with, idle, inside, kill_main, lay_out, line, log, messages,
+    other_project, play, prompts, resume, rows, scene, sign_in, start, tell, turns, wait, within, write,
 )
 from review import a_day_passes
 
@@ -185,25 +185,9 @@ def advance(name):
 def prepare():
     """Returns the base's first commit and the one it is at."""
     global laid
-    copied = f"""[projects.copied]
-repo = "{ROOT}/repo"
-test = "true"
-copy = ["README.md"]
-board = {{ kind = "markdown", path = "{ROOT}/copied-board" }}
-container = {{ image = "{IMAGE}" }}
-"""
-    lay_out("", "", f"{SOLO_PROJECT}{copied}{SEATS}", ["Done.", "Done before.", "Still open."], own="")
+    lay_out("", "", SOLO_PROJECT, ["Done.", "Done before.", "Still open."], own="")
     laid = open(f"{ROOT}/mork.toml").read()
-    host_project(["Not started."])
-    for d in ("tasks", "completed", "archive/tasks"):
-        os.makedirs(f"{ROOT}/copied-board/backlog/{d}", mode=0o700)
-    board(f"{ROOT}/copied-board", "copied", ["Not started."])
-    # The host's look-back runs the stand-in too, by the Node of the containers' image.
-    here = os.path.dirname(os.path.realpath(__file__))
-    os.makedirs(f"{ROOT}/lib")
-    shutil.copy(f"{here}/steps.js", f"{ROOT}/lib/")
-    write(f"{ROOT}/bin/claude", open(f"{here}/claude").read().replace("/usr/bin/env node", f"{ROOT}/node", 1))
-    os.chmod(f"{ROOT}/bin/claude", 0o755)
+    other_project(["Not started."])
     first = git("rev-parse", "HEAD")
     for name in BIG:
         write(f"{ROOT}/repo/{name}", "The same line.\n" * (800 * 1024 // 15))
@@ -213,16 +197,9 @@ container = {{ image = "{IMAGE}" }}
     return first, git("rev-parse", "HEAD")
 
 
-def refusal():
-    scene("1. A project that copies the host's files into a clone can't have a look-back in containers")
-    made = lambda: rows("select kind, id from entities where kind in ('card', 'agent', 'container')")
-    ok, said = ctl("lookback", "copied")
-    check("it is refused, and nothing is made", not ok and "`copy`" in said and not made(), said)
-
-
 def history(first, tip):
     """Gives the project a past: two ended cards whose landings, and whose failed tools, are written into the store."""
-    scene("2. A made-up past: two cards that ended, one of which landed more than a week ago")
+    scene("1. A made-up past: two cards that ended, one of which landed more than a week ago")
     for name in ("demo-1", "demo-2"):
         did_ctl("start", name, "--mode", "report", "--difficulty", "2.0")
         begun(foreman(name))
@@ -249,7 +226,7 @@ def history(first, tip):
 
 
 def sweeping(tip):
-    scene("3. Deep Sweep: every seat has a private clone at the fixed commit, and the same inputs")
+    scene("2. Deep Sweep: every seat has a private clone at the fixed commit, and the same inputs")
     f, r = foreman(SWEEP), f"{SWEEP}/researcher-1"
     did_ctl("lookback", "demo", "--read", "deep-sweep")
     begun(f)
@@ -277,7 +254,7 @@ def sweeping(tip):
 
 
 def relaying():
-    scene("4. A proposal that cites large files, and text that is sent from files")
+    scene("3. A proposal that cites large files, and text that is sent from files")
     f = foreman(SWEEP)
     size = sum(os.path.getsize(f"{ROOT}/repo/{name}") for name in BIG)
     cited = " ".join(f"--file {name}" for name in BIG)
@@ -301,7 +278,7 @@ def relaying():
 
 
 def pinned(tip, seen, placed):
-    scene("5. A newer base, a late seat, a killed Mork and a lost container change nothing it reads")
+    scene("4. A newer base, a late seat, a killed Mork and a lost container change nothing it reads")
     f, r, late, dm = foreman(SWEEP), *(f"{SWEEP}/{s}" for s in ("researcher-1", "researcher-3", "foreman/dm"))
     newer = advance("later")
     did_ctl("start", "demo-3", "--mode", "report", "--difficulty", "2.0")
@@ -359,7 +336,7 @@ def holds(seat, step, *words):
 
 
 def required(seen):
-    scene("6. Optional files are left out when there are too many; a look-back's own input never is")
+    scene("5. Optional files are left out when there are too many; a look-back's own input never is")
     f, folder = foreman(SWEEP), f"{HOME}/work/{SWEEP}"
     os.makedirs(f"{folder}/a-many")
     for n in range(5001):
@@ -404,7 +381,7 @@ def swept(tip):
 
 
 def pulsing(first, tip):
-    scene("7. A scheduled Pulse starts by its threshold, waits for its question and ends by itself")
+    scene("6. A scheduled Pulse starts by its threshold, waits for its question and ends by itself")
     base, f = git("rev-parse", "HEAD"), foreman(PULSE)
     configured(laid, "pulse", 'mode = "scheduled"\nnotes = 3', ["demo"])
     filed = [lesson(f"Pulse lesson {n}.") for n in range(3)]
@@ -441,7 +418,7 @@ def pulsing(first, tip):
 
 
 def dreaming():
-    scene("8. Dream reads the corrections, and its foreman alone edits memory and lessons while the report is open")
+    scene("7. Dream reads the corrections, and its foreman alone edits memory and lessons while the report is open")
     did_ctl("memory.write", "demo", "naming", "How this project names things", "Names are long.")
     kept = [lesson(f"Dream lesson {n}.") for n in range(3)]
     f, r, dm = foreman(DREAM), f"{DREAM}/researcher-1", f"{DREAM}/foreman/dm"
@@ -488,21 +465,6 @@ def dreaming():
     )
 
 
-def hosted():
-    scene("9. A look-back of a project without containers runs on the host as it did")
-    name = "lookback-solo-1"
-    did_ctl("lookback", "solo", "--read", "deep-sweep")
-    begun(foreman(name))
-    c, path = card(name), f"{HOME}/clones/{name}/.git/mork/{FILE}"
-    said = json.load(open(path))
-    check("it has a clone and a port there, with the inputs in the clone",
-          said["through"] == git("rev-parse", "HEAD", at="solo") and c["port"]
-          and ".git/mork/lookback.json" in c["description"] and name not in {x["card"] for x in entities("container")}
-          and not [j["id"] for j in turns(foreman(name)) if j["spec"].get("container")], c["description"][:300])
-    did_ctl("done", name)
-    check("its clone goes with it", within("the clone to go", lambda: not os.path.exists(f"{HOME}/clones/{name}")))
-
-
 def screen():
     """Each project's auto Dream as the operator's screen shows it."""
     r = subprocess.Popen([BIN, "ctl", "watch", "screen"], env=environment(), stdout=subprocess.PIPE, text=True)
@@ -526,33 +488,29 @@ def bars():
 
 
 def sparing():
-    scene("10. An auto pass starts by the spare quota of the pools its foreman can run on")
-    # Without a wall the host's foreman wouldn't take agy, which is no matter in a container.
-    configured(laid.replace(SEATS, AGY), "dream", 'mode = "auto"', ["copied", "demo", "solo"])
+    scene("8. An auto pass starts by the spare quota of the pools its foreman can run on")
+    configured(f"{laid}{AGY}", "dream", 'mode = "auto"', ["demo", "solo"])
     did_ctl("stance", "agy gemini", "burn")
     did_ctl("stance", "claude main", "save")
-    for n in range(8):
-        lesson(f"Copied lesson {n}.", "copied")
     shown, bar = screen(), bars()
-    check("agy's spare lowers the bar of the host's project, and that of the one in containers",
+    check("agy's spare lowers the bar of both projects",
           (shown["solo"]["target"], bar["solo"]) == (5, 5) and (shown["demo"]["target"], bar["demo"]) == (5, 5)
           and shown["demo"]["waiting"] == "below target", (shown, bar))
-    check("the project with copied files says why its pass waits", "copy" in shown["copied"]["waiting"],
-          shown["copied"])
     started = lambda: [c["id"] for c in entities("card") if c.get("lookback") and c["stage"] not in ("done", "closed")]
     check("so nothing started", not within("a look-back", started, patience=5), started())
     lesson("Solo lesson.", "solo")
-    host = wait("the host's Dream", started, losing=True)
-    began = journal("card.start", host[0])[0]
-    check("one lesson starts the host's, on agy", (host, began["pool"]) == (["lookback-solo-2"], "agy gemini"), began)
-    did_ctl("close", host[0], "only its start was wanted")
+    other = wait("the other project's Dream", started, losing=True)
+    began = journal("card.start", other[0])[0]
+    check("one lesson starts the other project's, on agy", (other, began["pool"]) == (["lookback-solo-1"], "agy gemini"),
+          began)
+    did_ctl("close", other[0], "only its start was wanted")
     did_ctl("stance", "agy gemini", "save")
     for n in range(6):
         lesson(f"Demo lesson {n}.")
     did_ctl("stance", "claude main", "burn")
-    ours = wait("the Dream in containers", started, losing=True)
+    ours = wait("the first project's Dream", started, losing=True)
     began = journal("card.start", ours[0])[0]
-    check("with Claude's spare the one in containers starts on it, past the copied project's higher score",
+    check("with Claude's spare the first project's starts on it",
           (ours, began["pool"]) == ([NEXT], "claude main"), began)
     begun(foreman(NEXT))
     check("it runs Claude in a container", agent(foreman(NEXT))["choice"]["cli"] == "claude"
@@ -562,7 +520,7 @@ def sparing():
           cursor("demo", "dream"))
     trigger = lesson("One more lesson for auto Dream.")
     auto = wait("a second auto Dream", started, losing=True)
-    check("another lesson starts an auto Dream in containers",
+    check("another lesson starts another auto Dream",
           (auto, journal("card.start", auto[0])[0]["pool"]) == ([AUTO], "claude main"), auto)
     fa = foreman(AUTO)
     begun(fa)
@@ -586,7 +544,7 @@ def sparing():
 
 
 def ending():
-    scene("11. Nothing is left")
+    scene("9. Nothing is left")
     a_day_passes()
     left = lambda: [f"{d}/{n}" for d in ("clones", "work", "containers") if os.path.isdir(f"{HOME}/{d}")
                     for n in os.listdir(f"{HOME}/{d}") if n.startswith("lookback-") or d == "containers"]
@@ -597,7 +555,6 @@ def run():
     first, tip = prepare()
     PLACES.clear()
     start()
-    refusal()
     history(first, tip)
     seen, placed = sweeping(tip)
     relaying()
@@ -606,7 +563,6 @@ def run():
     swept(tip)
     pulsing(first, tip)
     dreaming()
-    hosted()
     sparing()
     ending()
 

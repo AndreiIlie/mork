@@ -18,8 +18,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, DOCKER, FAR, FOREMAN, HOME, IMAGE, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, SEATS, access, agent,
-    asks, background, board, check, cleaned, container, ctl, did, docker, entities, environment, folder, git,
+    BIN, CARD, DOCKER, FAR, FOREMAN, HOME, LOGINS, PATIENCE, PLACES, RESEARCHER, ROOT, access, agent,
+    asks, background, check, cleaned, container, ctl, did, docker, entities, environment, folder, git,
     held_with, idle, inside, inspect, install, kill_main, kill_mini, lay_out, line, log, messages, no_login, offers,
     pick, play, processes, prompts, quiet, ready, reload, replace, resume, rows, run_inside, scene, sign_in, skip,
     start, tell, traces, turns, wait, within, write,
@@ -236,24 +236,12 @@ def prepare():
         f"mork ctl spawn {CARD} researcher more --difficulty code=2.0", "echo of-researcher > $HOME/mine"])
     spawn = f"mork ctl spawn {CARD} researcher '{look}' --difficulty code=2.0"
     card2 = line(FOREMAN2, "card2", run=["git rev-parse HEAD", "cat version.txt", "cat later.txt"])
-    copied = f"""[projects.copied]
-repo = "{ROOT}/repo"
-test = "true"
-copy = ["README.md"]
-board = {{ kind = "markdown", path = "{ROOT}/copied-board" }}
-[projects.copied.container]
-image = "{IMAGE}"
-"""
     lay_out("", f'host_ports = {opened}\ninstall = "sh tools/install.sh"', f"""[tunnels.demo]
 alias = "demo.invalid"
 port = {listeners["protected"]}
 remote_port = 80
 url = "http://demo.invalid"
-{copied}
-{SEATS}""", [line(FOREMAN, "open", run=[spawn, "echo of-foreman > $HOME/mine"]), card2])
-    for d in ("copied-board/backlog/tasks", "copied-board/backlog/completed", "copied-board/backlog/archive/tasks"):
-        os.makedirs(f"{ROOT}/{d}", mode=0o700)
-    board(f"{ROOT}/copied-board", "copied", ["Refused copy project."])
+""", [line(FOREMAN, "open", run=[spawn, "echo of-foreman > $HOME/mine"]), card2])
     sign_in("demo-access-1")
     renewers = [f"{ROOT}/bin/{cli}" for cli in ("claude", "codex")]
     for path, program in zip(renewers, (RENEWER, CODEX_RENEWER)):
@@ -316,18 +304,6 @@ for line in sys.stdin:
 """
 
 
-def refusals():
-    scene("1. A project with containers refuses what it can't run in them")
-    made = lambda: (rows("select kind, id from entities where kind in ('card', 'agent', 'container')"), turns())
-    before = made()
-    ok, said = ctl("lookback", "copied")
-    check("a look-back of a project listing copy files is refused, nothing made",
-          not ok and "`copy`" in said and made() == before, said)
-    ok, said = ctl("start", "copied-1", "--mode", "report", "--difficulty", "2.0")
-    check("a report on a project listing copy files is refused, nothing made",
-          not ok and "copy" in said and made() == before and not os.path.exists(f"{HOME}/clones/copied-1"), said)
-
-
 def card(card_id=CARD):
     return next(c for c in entities("card") if c["id"] == card_id)
 
@@ -342,7 +318,7 @@ def clone_state(seat):
 
 
 def opening(start_commit):
-    scene("2. Two seats of one card, each in a container of its own with a detached clone")
+    scene("1. Two seats of one card, each in a container of its own with a detached clone")
     ok, said = ctl("start", CARD, "--mode", "report", "--difficulty", "2.0")
     if not ok:
         raise RuntimeError(f"start: {said}")
@@ -394,7 +370,7 @@ def opening(start_commit):
 
 
 def placement():
-    scene("3. The shared memory limit, the mounts and the isolation")
+    scene("2. The shared memory limit, the mounts and the isolation")
     parents = []
     for seat in PLACES:
         id = container(seat)["id"]
@@ -440,7 +416,7 @@ def placement():
 
 
 def requests():
-    scene("4. Requests: whose they are, and each effect once")
+    scene("3. Requests: whose they are, and each effect once")
     for seat, to in ((FOREMAN, "researcher-1"), (RESEARCHER, "foreman")):
         for user in ("0", "node"):
             text = f"from-{seat.split('/')[1]}-as-{user}."
@@ -464,7 +440,7 @@ def requests():
 
 
 def networks():
-    scene("5. Each container's own network, and what it reaches")
+    scene("4. Each container's own network, and what it reaches")
     for seat in PLACES:
         for name, text in SCRIPTS.items():
             inside(seat, "sh", "-c", f'cat > "$HOME/{name}"', stdin=text)
@@ -520,7 +496,7 @@ def networks():
 
 
 def host_ports():
-    scene("6. The project's host_ports on the container's own loopback")
+    scene("5. The project's host_ports on the container's own loopback")
     for seat in PLACES:
         for name in ("kept", "removed"):
             ok, said = carried(seat, name)
@@ -584,7 +560,7 @@ def release(seat, step):
 
 
 def logins():
-    scene("7. The login a turn is handed")
+    scene("6. The login a turn is handed")
     for seat in PLACES:
         idle(seat)
         check(f"{seat}'s container holds no login between turns", no_login(seat))
@@ -689,7 +665,7 @@ def killed():
 
 
 def example(good, bad):
-    scene("8. The example: a long check outlives its turn and a reload, and wakes its own seat once")
+    scene("7. The example: a long check outlives its turn and a reload, and wakes its own seat once")
     look = "CHECK-DONE\n" + line(FOREMAN, "look", run=['cat "$HOME/found"'])
     script = ('while [ ! -e "$HOME/go" ]; do sleep 0.2; done; echo made-by-the-check > "$HOME/found"; '
               f'mork ctl say {CARD} --text-file "$HOME/words" --to foreman --kind update')
@@ -732,7 +708,7 @@ def example(good, bad):
 
 
 def streams():
-    scene("9. Two seats at work at the same time")
+    scene("8. Two seats at work at the same time")
     for seat in PLACES:
         tell(seat, "stream", records=500, gap=10)
     for seat in PLACES:
@@ -751,7 +727,7 @@ def second_start(job):
 
 
 def losses():
-    scene("10. Main, then a Mini-Mork, is killed during both seats' turns")
+    scene("9. Main, then a Mini-Mork, is killed during both seats' turns")
     for seat in PLACES:
         tell(seat, "endure", records=600, gap=20)
     for seat in PLACES:
@@ -817,7 +793,7 @@ def lost(seat, what, breaking):
 
 
 def losing():
-    scene("11. Turns that can't be finished")
+    scene("10. Turns that can't be finished")
     kill = lambda box, launch: docker("exec", "-u", "0", box["id"], "sh", "-c", f"kill -9 {launch['parent']}")
     lost(FOREMAN, "holder-killed", kill)
     stop = lambda box, launch: docker("stop", box["id"])
@@ -845,7 +821,7 @@ MODEL = "gpt-6-luna"
 
 
 def dying(good):
-    scene("12. A CLI that ends without a result, and whose last words hold its access")
+    scene("11. A CLI that ends without a result, and whose last words hold its access")
     quiet()
     count = len(turns(FOREMAN))
     access("demo-access-dying")
@@ -912,7 +888,7 @@ OPENING = ["initialize", "initialized", "account/read"]
 
 
 def codex():
-    scene("13. Codex in the containers")
+    scene("12. Codex in the containers")
     quiet()
     for seat in PLACES:
         shown, refused = offers(seat)
@@ -1072,7 +1048,7 @@ def codex_refused():
 
 
 def report_clones(start_commit):
-    scene("14. Scratch isolation, base advance pinning, late seats, recovery, and report-ready")
+    scene("13. Scratch isolation, base advance pinning, late seats, recovery, and report-ready")
     quiet()
     # Make scratch edits, a local commit, and a handoff file in the foreman's clone, and an uncommitted file in r1.
     code, scratch_head = inside(
@@ -1210,7 +1186,7 @@ def report_clones(start_commit):
 
 
 def finishing():
-    scene("15. The end: done cleanup and no handoff capture")
+    scene("14. The end: done cleanup and no handoff capture")
     cleaned("`done`", lambda: ctl("done", CARD))
     check("no host clone and no handoff files from report containers were saved",
           not os.path.exists(f"{HOME}/clones/{CARD}") and not os.path.exists(f"{HOME}/records/demo/handoffs"))
@@ -1221,7 +1197,6 @@ def run():
     version = json.loads(subprocess.check_output([BIN, "version", "--json"], env=environment()))
     print(f"Mork {version['commit']}{', built by hand' if version['dirty'] else ''}")
     start()
-    refusals()
     opening(start_commit)
     placement()
     requests()

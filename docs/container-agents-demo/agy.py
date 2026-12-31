@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, FOREMAN, LOGINS, PLACES, RESEARCHER, ROOT, SEATS, agent, asks, check, cleaned, container, ctl,
+    BIN, CARD, FOREMAN, LOGINS, PLACES, RESEARCHER, ROOT, agent, asks, check, cleaned, container, ctl,
     entities, environment, folder, held_with, idle, inside, lay_out, line, no_login, offers, pick, play,
     replace, resume, rows, scene, start, tell, traces, turns, wait, within,
 )
@@ -197,10 +197,9 @@ def prepare():
     proxy = f"http://127.0.0.1:{google.ports['outside']}"
     spawn = [f"mork ctl spawn {CARD} researcher 'Look around.\n{line(s, 'arrive', run=[ran('arrive')])}' "
              "--difficulty code=2.0" for s in (RESEARCHER, SECOND)]
-    lay_out(f"""ports = [443, 80, 53, {google.ports["outside"]}]
-env = {{ HTTPS_PROXY = "{proxy}", SSL_CERT_FILE = "{trust}/ca.pem" }}
-toolchains = [{{ path = "{clis}", bin = "." }}, {{ path = "{trust}" }}]""",
-            f"host_ports = [{google.ports['inside']}]", SEATS,
+    lay_out(f"""env = {{ HTTPS_PROXY = "{proxy}", SSL_CERT_FILE = "{trust}/ca.pem" }}
+toolchains = [{{ path = "{clis}", bin = "." }}]""",
+            f"host_ports = [{google.ports['inside']}]", "",
             [line(FOREMAN, "open", run=[*spawn, ran("open")]), line(f"{OTHER_CARD}/foreman", "last", run=[ran("last")],
                                                                     until=True)],
             pools='[pools."agy gemini"]\nmonthly = 20\n')

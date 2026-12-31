@@ -17,17 +17,6 @@ pub(super) fn claude(st: &mut StreamState, ev: &Value) {
     }
 }
 
-pub(super) fn codex_exec(st: &mut StreamState, ev: &Value) {
-    let Some(thread) = st.thread.clone() else { return };
-    let Some(tokens) = ev.get("usage").and_then(codex_record) else { return };
-    st.token_totals.insert(thread, tokens);
-}
-
-// Codex counts the cached part in its input total.
-pub(super) fn codex_record(usage: &Value) -> Option<Tokens> {
-    counts(usage, ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens"]).map(disjoint)
-}
-
 pub(super) fn codex_app_server(st: &mut StreamState, params: &Value) {
     let Some(thread) = params.get("threadId").and_then(Value::as_str) else { return };
     if st.thread.as_deref() == Some(thread) {
@@ -57,6 +46,7 @@ fn counts(v: &Value, fields: [&str; 4]) -> Option<Tokens> {
     })
 }
 
+// Codex counts the cached part in its input total.
 fn disjoint(tokens: Tokens) -> Tokens {
     Tokens { input: tokens.input.saturating_sub(tokens.cache_read).saturating_sub(tokens.cache_write), ..tokens }
 }

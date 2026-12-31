@@ -59,11 +59,6 @@ pub fn usable(bytes: &[u8]) -> bool {
 /// A token copy's inode, size and modification time.
 pub type Stamp = login_files::Stamp;
 
-/// The identity of a home's token copy: it changes when agy rewrites the copy or renames a new one over it.
-pub fn stamp(dir: &Path) -> Option<Stamp> {
-    login_files::stamp(dir, Path::new(cli::agy::TOKEN))
-}
-
 /// A sign-in or usage read in the login home, holding the agy lock from its seed to the removal of its copy.
 pub struct Trusted(login_files::Trusted);
 

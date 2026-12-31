@@ -72,26 +72,6 @@ pub fn served(private: &Home) -> Option<PathBuf> {
     std::fs::read_link(private.mork_sock()).ok()?.parent().map(Path::to_path_buf)
 }
 
-/// Access folders every wall of `private` must hide: the one it serves.
-pub fn hidden(private: &Home) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    if let Some(path) = served(private) {
-        push_hidden(&mut paths, private, path);
-    }
-    paths
-}
-
-fn push_hidden(paths: &mut Vec<PathBuf>, private: &Home, path: PathBuf) {
-    if !path.is_absolute() {
-        return;
-    }
-    let home = std::fs::canonicalize(private.root()).unwrap_or_else(|_| private.root().to_path_buf());
-    let Ok(canon) = std::fs::canonicalize(&path) else { return };
-    if canon.is_dir() && !home.starts_with(&canon) && !paths.contains(&canon) {
-        paths.push(canon);
-    }
-}
-
 fn check(named: &Path, private: &Home, bin: &Path) -> Result<Access, String> {
     if !named.is_absolute() {
         return Err("must be an absolute path".into());
@@ -105,7 +85,7 @@ fn check(named: &Path, private: &Home, bin: &Path) -> Result<Access, String> {
     if root.starts_with(&home) || home.starts_with(&root) {
         return Err(format!("must be apart from Mork's private home {}", home.display()));
     }
-    // Every wall hides the folder, so a wall could not run a binary in it.
+    // Only the last few copies are kept, while a running job names the engine's binary by its path.
     if real(bin).starts_with(&root) {
         return Err(format!("the engine must be started from its own build, not from the copy at {}", bin.display()));
     }

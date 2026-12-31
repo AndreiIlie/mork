@@ -15,7 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 from common import (
-    BIN, CARD, FOREMAN, HOME, LOGINS, PLACES, RESEARCHER, ROOT, SEATS, agent, asks, check, cleaned, container, ctl,
+    BIN, CARD, FOREMAN, HOME, LOGINS, PLACES, RESEARCHER, ROOT, agent, asks, check, cleaned, container, ctl,
     docker, entities, environment, folder, idle, inside, lay_out, line, no_login, offers, pick, play, replace, resume,
     rows, scene, skip, start, tell, traces, turns, wait, within,
 )
@@ -232,8 +232,8 @@ def prepare():
     spawn = f"mork ctl spawn {CARD} researcher 'Look around.\n{look}' --difficulty code=2.0"
     # Claude has no price, so that the engine never chooses it: one pick shows a turn of another CLI.
     lay_out(f"""env = {{ HTTPS_PROXY = "{proxy}", SSL_CERT_FILE = "{trust}/ca.pem" }}
-toolchains = [{{ path = "{clis}", bin = "." }}, {{ path = "{trust}" }}]""",
-            f"host_ports = [{mistral.ports['inside']}]", SEATS,
+toolchains = [{{ path = "{clis}", bin = "." }}]""",
+            f"host_ports = [{mistral.ports['inside']}]", "",
             [line(FOREMAN, "open", run=[spawn, ran("open")]), line(f"{OTHER_CARD}/foreman", "last", run=[ran("last")],
                                                                    until=True)],
             pools='[pools.vibe]\nmonthly = 15\n[pools.main]\ncli = "claude"\n')

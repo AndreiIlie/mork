@@ -1,4 +1,4 @@
-//! A sign-in to a Claude pool works in a folder that no wall shows. Claude takes settings from its configuration folder,
+//! A sign-in to a Claude pool works in a folder that no container mounts. Claude takes settings from its configuration folder,
 //! programs to run among them, and a seat can write in its pool's.
 
 use std::fs::File;

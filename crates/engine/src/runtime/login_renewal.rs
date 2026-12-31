@@ -29,16 +29,14 @@ use crate::vibe_login;
 // Claude renews a login only once less than this is left of its access, and a running Codex reads its file again only
 // then. No turn starts on less.
 const DUE_MS: i64 = 5 * 60_000;
-// Codex has no lock against two renewals at once, so Mork's runs only while no host turn of Codex does: this long
-// before the end, there is time to find such a moment.
+// Codex has no lock against two renewals at once, so Mork's waits for its usage read to end: this long before the end,
+// there is time to find such a moment.
 const CODEX_LEAD_MS: i64 = 30 * 60_000;
 const AGAIN: Duration = Duration::from_secs(30);
 // While its access still lasts.
 pub(super) const AGAIN_EARLY: Duration = Duration::from_secs(5 * 60);
 // Failed tries before a seat that waits for the login is held.
 pub(super) const TRIES: u32 = 4;
-// How long a seat waits for a host turn of Codex to renew the login or end.
-const BEHIND: Duration = Duration::from_secs(10 * 60);
 // How long a refused turn waits for the renewal that is due.
 const REFUSED: Duration = Duration::from_secs(90);
 // Past its cut, a renewal has its processes to end and its login to publish.
@@ -59,14 +57,6 @@ struct Copy {
     ends_ms: Option<i64>,
 }
 
-// A seat's wait behind a host turn of Codex.
-#[derive(Debug)]
-struct Behind {
-    since: Instant,
-    // Whether it waited still when the last turns were started.
-    seen: bool,
-}
-
 #[derive(Debug, Default)]
 pub struct Renewals {
     running: Option<(Pool, Receiver<Result<(), String>>)>,
@@ -76,7 +66,6 @@ pub struct Renewals {
     refused: BTreeMap<JobId, Instant>,
     // Codex's login file as it was when its access was refused: nothing else says that it needs renewing.
     codex_refused: Option<Stamp>,
-    behind: BTreeMap<AgentKey, Behind>,
 }
 
 impl Renewals {
@@ -129,7 +118,6 @@ impl Engine {
         for t in self.links.logins.tries.values_mut().filter(|t| t.failed >= TRIES) {
             t.failed = 0;
         }
-        self.links.logins.behind.retain(|_, wait| std::mem::take(&mut wait.seen));
         self.take_renewal();
         let turns = self.container_turns();
         self.keep_copies(&turns);
@@ -257,9 +245,6 @@ impl Engine {
             // What Mork knew of a refusal went with its last run, and its first read tells it again.
             return pool != Pool::Codex || !self.limits_read.codex_first_due();
         }
-        if pool == Pool::Codex && self.behind_host_turn(key, refused) {
-            return false;
-        }
         if self.links.logins.tries.get(&pool).is_some_and(|t| t.failed >= TRIES) {
             let (why, cli) = (if refused { "was refused" } else { "is ending" }, pool.cli());
             let reason = format!(
@@ -272,34 +257,6 @@ impl Engine {
         }
         self.renew(&pool);
         false
-    }
-
-    // The seat whose turn runs Codex on the host, and so renews the shared login by itself.
-    fn host_codex(&self) -> Option<AgentKey> {
-        let of = |j: &&mork_types::state::Job| {
-            let there = j.spec.container.is_none();
-            j.settled.is_none() && there && super::watch::cli_of_argv(&j.spec.argv) == Some(Cli::Codex)
-        };
-        self.state.jobs.values().find(of).map(|j| j.owner.clone())
-    }
-
-    // Whether the seat waits for a host turn of Codex to renew the login or end; held once that takes too long.
-    fn behind_host_turn(&mut self, key: &AgentKey, refused: bool) -> bool {
-        let Some(owner) = self.host_codex() else { return false };
-        let new = || Behind { since: clock::instant(), seen: true };
-        let wait = self.links.logins.behind.entry(key.clone()).or_insert_with(new);
-        wait.seen = true;
-        if clock::elapsed(wait.since) >= BEHIND {
-            self.links.logins.behind.remove(key);
-            let why = if refused { "was refused" } else { "is ending" };
-            let reason = format!(
-                "the login of Codex {why}, and {owner}'s turn on this host, which renews it at its next request, \
-                 hasn't in {} minutes. Mork renews it once no turn of Codex runs on the host",
-                BEHIND.as_secs() / 60
-            );
-            self.apply(&Event::LoginHeld { agent: key.clone(), reason });
-        }
-        true
     }
 
     /// A usage read of Codex's ended: the login is renewed if it is due. `refused` is its file as the refused read had it.
@@ -374,7 +331,7 @@ impl Engine {
         }
     }
 
-    // Starts the pool's renewal, unless one runs, its last try is too recent, or a host turn of Codex renews by itself.
+    // Starts the pool's renewal, unless one runs or its last try is too recent.
     pub(super) fn renew(&mut self, pool: &Pool) {
         let least = if *pool == Pool::Agy { agy_renewal::DUE_MS } else { DUE_MS };
         let login = Login::of(&self.opts.home.logins(), pool);
@@ -385,7 +342,7 @@ impl Engine {
             return;
         }
         // A usage read whose Codex ignored the closed address would spend the same refresh token.
-        if *pool == Pool::Codex && (self.limits_read.codex_running() || self.host_codex().is_some()) {
+        if *pool == Pool::Codex && self.limits_read.codex_running() {
             return;
         }
         let home = self.opts.home.clone();
@@ -471,7 +428,7 @@ impl Engine {
     }
 }
 
-// Claude renews in the pool's own folder: its lock against a host turn's renewal is there.
+// Claude renews in the pool's own folder: its lock against another Claude's renewal is there.
 fn renew_claude(home: &Home, run: &Run, name: &str) -> io::Result<()> {
     let (logins, pool) = (home.logins(), Pool::Claude(name.to_owned()));
     login_files::claude_unlinked(&logins, name)?;

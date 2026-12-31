@@ -8,20 +8,16 @@ use mork_types::config::Config;
 use mork_types::work::CheckRun;
 
 use super::gates::has_checks;
-use crate::container::{clones, runs};
+use crate::container::runs;
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::State;
 
-// What the checks would run with now; none while the folder's commit or the container's image isn't known.
+// What the checks would run with now; none while the container's image isn't known.
 fn now(state: &State, card: &Card, config: &Config) -> Option<ChecksBy> {
     let checks = config.projects.get(&card.project)?.active_checks()?;
     let mut by = checks.by();
-    if clones::owns(card) {
-        by.image = Some(runs::image(state, card)?.to_owned());
-    } else if !checks.is_plain() {
-        by.folder_commit = Some(state.world.checks_folders.get(&card.project)?.clone());
-    }
+    by.image = Some(runs::image(state, card)?.to_owned());
     Some(by)
 }
 

@@ -1,4 +1,4 @@
-//! Mork's own reads and renewals of Codex's login run on a private copy of it, in a Codex home that no wall shows. Only
+//! Mork's own reads and renewals of Codex's login run on a private copy of it, in a Codex home that no container mounts. Only
 //! a renewal publishes its copy, and only while the shared login is still the one it started from.
 
 use std::fs::File;

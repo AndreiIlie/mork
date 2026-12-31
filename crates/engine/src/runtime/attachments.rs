@@ -1,12 +1,11 @@
 // The commands on a card's attachments, and what a seat's turn is given of them.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mork_core::attachments as rules;
 use mork_core::decide::Event;
 use mork_types::attachments::Attachments;
-use mork_types::job::{Mount, WallMode};
 use mork_types::protocol::{ErrorBody, ErrorCode};
 use mork_types::state::{Agent, Sender};
 use mork_types::{CardId, Command, ProjectId};
@@ -17,14 +16,8 @@ use crate::attachments::{self, Incoming};
 use crate::encoding::unbase64;
 use crate::{clock, random};
 
-// Each kept version's folder, and where a wall shows it.
-type Binds = Vec<(String, String)>;
-
 // A board card and its project, by which its files are kept.
 type Key = (ProjectId, CardId);
-
-// An unwalled seat's copy in its home, under a name no seat's own files have: Mork removes it before each turn.
-const COPY: &str = ".mork-attachments";
 
 fn refused(words: impl Into<String>) -> ErrorBody {
     ErrorBody::new(ErrorCode::Refused, words)
@@ -136,14 +129,9 @@ impl Engine {
         Ok(rules::page(set, after))
     }
 
-    /// Versions no longer current go once no unsettled turn has them mounted.
+    /// Versions no longer current go: a turn has a copy of its own.
     pub(super) fn sweep_attachments(&self) {
-        let unsettled = self.state.jobs.values().filter(|j| j.settled.is_none());
-        let used: BTreeSet<PathBuf> = unsettled
-            .flat_map(|j| &j.spec.mounts)
-            .filter_map(|m| if let Mount::RoAt { src, .. } = m { Some(PathBuf::from(src)) } else { None })
-            .collect();
-        attachments::sweep(&self.opts.home, self.state.attachments.values(), &used);
+        attachments::sweep(&self.opts.home, self.state.attachments.values());
     }
 
     /// Takes in our ended card whose PR the seat reviews, if the state doesn't hold it: its attachments stay the review's.
@@ -162,26 +150,5 @@ impl Engine {
         let sets = rules::of_seat(&self.state, a);
         sets.iter().try_for_each(|set| attachments::check(&self.opts.home, set))?;
         Ok(sets)
-    }
-
-    /// Hands a host turn its attachments: a walled one Mork's copy, bound read-only, and an unwalled one a copy of its
-    /// own in its home, never told where Mork's is. Returns the binds and the folder's path in the turn.
-    pub(super) fn host_attachments(
-        &self,
-        a: &Agent,
-        wall: WallMode,
-        seat_home: &Path,
-    ) -> Result<(Binds, Option<String>), String> {
-        let sets = self.checked_attachments(a)?;
-        if wall == WallMode::None {
-            let root = seat_home.join(COPY);
-            attachments::copy_to(&self.opts.home, &sets, &root, true)?;
-            return Ok((Vec::new(), (!sets.is_empty()).then(|| root.display().to_string())));
-        }
-        let bind = |set: &&Attachments| {
-            let src = attachments::at(&self.opts.home, set).display().to_string();
-            (src, format!("{}/{}", rules::AT, set.card))
-        };
-        Ok((sets.iter().map(bind).collect(), (!sets.is_empty()).then(|| rules::AT.to_owned())))
     }
 }

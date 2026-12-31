@@ -1,5 +1,5 @@
-//! A finding's line is counted through a regular file opened beneath its clone (4.8.2), so a link cannot
-//! redirect the read. An empty file has line 1, and `./a/../b.ts` is read as `b.ts`.
+//! Whether a checks' finding names a line of the commit that was checked (4.8.2). An empty file has line 1, and
+//! `./a/../b.ts` is read as `b.ts`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -28,29 +28,6 @@ fn normal(file: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-/// Locates one finding: its path as read, or why not.
-pub fn locate(clone: &Path, file: &str, line: i64) -> Result<String, String> {
-    let rel = normal(file)?;
-    let file = mork_sys::open_beneath(clone, &rel).map_err(|e| {
-        let why = if mork_sys::not_followed(&e) {
-            "is reached through a link or a non-directory component"
-        } else if e.kind() == std::io::ErrorKind::NotFound {
-            "isn't in the clone"
-        } else {
-            "isn't a file"
-        };
-        format!("{} {why}", rel.display())
-    })?;
-    let meta = file.metadata().map_err(|e| format!("{}: {e}", rel.display()))?;
-    if meta.is_dir() {
-        return Err(format!("{} is a folder", rel.display()));
-    }
-    if !meta.is_file() {
-        return Err(format!("{} isn't a file", rel.display()));
-    }
-    within(&rel.display().to_string(), file, line)
-}
-
 fn within(rel: &str, file: impl Read, line: i64) -> Result<String, String> {
     let lines = lines(file, line).map_err(|e| format!("{rel}: {e}"))?;
     if line < 1 || line > lines {
@@ -59,8 +36,8 @@ fn within(rel: &str, file: impl Read, line: i64) -> Result<String, String> {
     Ok(rel.to_owned())
 }
 
-/// As [`locate`], for each finding of checks that ran in a container: in the files of `commit` as Mork's own repository
-/// holds them, since the clone they ran in is its builder's.
+/// Locates each finding, its path as read or why not: in the files of `commit` as Mork's own repository holds them, since
+/// the clone they ran in is its builder's.
 pub fn in_commit(home: &Home, mirror: &Path, commit: &str, places: &[(&str, i64)]) -> Vec<Result<String, String>> {
     let named: Vec<_> = places.iter().map(|(file, _)| normal(file).map(|p| p.display().to_string())).collect();
     let paths: BTreeSet<&str> = named.iter().flatten().map(String::as_str).collect();

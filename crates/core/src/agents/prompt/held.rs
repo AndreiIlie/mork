@@ -50,27 +50,13 @@ impl<'a> Sections<'a> {
     }
 }
 
-// `codex exec`'s stream shows no compaction, so its seat holds nothing and reads everything every turn.
-fn tracks(job: &Job) -> bool {
-    job.spec.live.is_some() || job.spec.argv.first().is_some_and(|w| w == mork_types::config::Cli::Agy.as_str())
-}
-
-/// A turn launched: one through `codex exec` leaves its session holding nothing a later turn may rely on.
-pub(crate) fn launched(a: &mut Agent, job: &Job) {
-    if !tracks(job) {
-        a.held.clear();
-    }
-}
-
 /// At settlement: a compacted session holds nothing it was sent before; a prompt its model answered is held.
 pub(crate) fn seen(a: &mut Agent, job: &Job, s: &SessionSeen) {
     if s.compacted {
         compacted(a);
     } else if s.answered {
         a.needs_specification = false;
-        if tracks(job) {
-            a.held.extend(job.staged.clone());
-        }
+        a.held.extend(job.staged.clone());
     }
 }
 
@@ -85,31 +71,14 @@ pub(crate) fn cut(a: &mut Agent) {
     a.held.clear();
 }
 
-/// What a reply of `job` wrote itself, a recap, is held by its session.
-pub(crate) fn wrote(a: &mut Agent, job: &Job, name: &str, text: &str) {
-    if tracks(job) {
-        a.held.insert(name.to_owned(), text.to_owned());
-    }
+/// What a seat's reply wrote itself, a recap, is held by its session.
+pub(crate) fn wrote(a: &mut Agent, name: &str, text: &str) {
+    a.held.insert(name.to_owned(), text.to_owned());
 }
 
-/// Whether a rerun needs the fixed sections again. A retry of an exec prompt can replay its full sections,
-/// while a correction starts with only the refusal.
-pub(super) fn lost(a: &Agent, asked: Option<&Job>, codex_exec: bool, correction: bool) -> bool {
-    matches!(a.role, Role::Builder | Role::Foreman)
-        && a.session_started
-        && (a.held.is_empty() || codex_exec)
-        && asked.is_some_and(|job| correction || tracks(job))
-}
-
-/// The sections a session surely holds as `first`, its opening prompt, sent them (fac-626): one any later prompt, saved
-/// or not, or the session's record gives other text may have been replaced, so it is left out.
-pub(crate) fn certain(state: &State, a: &Agent, first: &Job) -> BTreeMap<String, String> {
-    let since = |j: &&Job| j.owner == a.key && j.id != first.id && j.spec.created_ms >= first.spec.created_ms;
-    let others: Vec<&BTreeMap<String, String>> =
-        state.jobs.values().filter(since).map(|j| &j.staged).chain([&a.held]).collect();
-    let mut held = first.staged.clone();
-    held.retain(|name, text| others.iter().all(|o| o.get(name).is_none_or(|t| t == text)));
-    held
+/// Whether a rerun needs the fixed sections again.
+pub(super) fn lost(a: &Agent, asked: Option<&Job>) -> bool {
+    matches!(a.role, Role::Builder | Role::Foreman) && a.session_started && a.held.is_empty() && asked.is_some()
 }
 
 /// The sections a retried turn's prompt sent, as its earlier job staged them.

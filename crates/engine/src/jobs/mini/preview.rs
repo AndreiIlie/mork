@@ -22,8 +22,8 @@ use crate::clock;
 use crate::jobs::docker_attach::DockerClient;
 use crate::jobs::docker_attach::exec::Started;
 use crate::jobs::docker_attach::owned::BINARY;
-use crate::jobs::wall_ports::{self, Guarded};
-use crate::jobs::wall_proxy::{self, Duplex};
+use crate::jobs::pipe::{self, Duplex};
+use crate::jobs::service_ports::{self, Guarded};
 use crate::lock::Lock;
 
 // How many connections it carries at once: each holds two of the 1024 files that this process may have open.
@@ -167,7 +167,7 @@ impl Previews {
         if runs.is_stopped() {
             return Ok("it was stopped before it began".into());
         }
-        let guarded = wall_ports::listen(&self.reserved, ask.port)
+        let guarded = service_ports::listen(&self.reserved, ask.port)
             .map_err(|e| io::Error::other(format!("127.0.0.1:{} can't be opened on the host: {e}", ask.port)))?;
         let peers = serve::bound(&self.socket)?;
         let mut holder = self.begin(ask, &docker)?;
@@ -281,8 +281,7 @@ impl Previews {
         let ends: [Arc<dyn Duplex + Send>; 2] = [Arc::clone(&client) as _, Arc::clone(&far) as _];
         runs.carried.lock().insert(id, ends);
         // A stop that missed it in the list came before it was there.
-        let carried =
-            if runs.is_stopped() { Ok(()) } else { wall_proxy::relay_between::<S, UnixStream>(&client, &far) };
+        let carried = if runs.is_stopped() { Ok(()) } else { pipe::relay_between::<S, UnixStream>(&client, &far) };
         runs.carried.lock().remove(&id);
         carried
     }

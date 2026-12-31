@@ -10,14 +10,14 @@ use mork_core::container::clones::{self, Work as Place};
 use mork_core::container::verify;
 use mork_core::decide::{Event, JobEnd};
 use mork_types::checks::Checks;
-use mork_types::job::{InContainer, JobKind, WallMode};
+use mork_types::job::{InContainer, JobKind};
 use mork_types::state::Job;
 use mork_types::work::Purpose;
 use mork_types::{AgentKey, JobId, Sha};
 use serde_json::{Value, json};
 
 use super::queue_work::Judge;
-use super::work::{Plan, done, failed, finished, plan};
+use super::work::{At, Plan, done, failed, finished, plan};
 use super::work_plan::{UNMERGED, Worktree, local_base};
 use super::{Engine, Input};
 use crate::git::{import, mirror};
@@ -46,15 +46,13 @@ pub(super) struct Contained {
 }
 
 impl Engine {
-    /// Where the work is done: true when the host has no part in it, or not yet.
-    pub(super) fn contained_work(&mut self, purpose: &Purpose) -> bool {
+    /// Prepares work whose container is ready, keeps what must wait for one, and refuses what can have none.
+    pub(super) fn contained_work(&mut self, purpose: &Purpose) {
         match clones::work(&self.state, &self.ctx.config, purpose) {
-            Place::Host => return false,
             Place::Waits => self.pipe.work.wait(purpose),
             Place::Refused(why) => self.work_refused(purpose, &why, crate::clock::now_ms()),
             Place::In(_) | Place::Apart => self.prepare_work(purpose),
         }
-        true
     }
 
     pub(super) fn contained(&self, purpose: &Purpose) -> Option<Contained> {
@@ -123,9 +121,6 @@ impl Engine {
 /// Makes the planned job one of its container's.
 pub(super) fn in_container(job: &mut Job, name: String) {
     let spec = &mut job.spec;
-    spec.mounts.clear();
-    spec.env.clear();
-    spec.wall = WallMode::None;
     spec.argv.push(job.id.to_string());
     spec.container = Some(InContainer { name, env: Default::default(), cwd: None });
 }
@@ -133,14 +128,12 @@ pub(super) fn in_container(job: &mut Job, name: String) {
 /// Makes the planned job the host's part of a container that it makes from `image` and removes itself.
 pub(super) fn apart(job: &mut Job, home: &Home, image: String) {
     let spec = &mut job.spec;
-    spec.mounts.clear();
     spec.env = BTreeMap::from([("MORK_JOB".to_owned(), job.id.to_string()), (IMAGE_ENV.to_owned(), image)]);
-    spec.wall = WallMode::None;
     spec.argv.extend([home.root().display().to_string(), job.id.to_string()]);
 }
 
 // The most a file that leaves a container may hold; none for a name nothing brings out.
-// A verification container goes with its run, so its install or suite log leaves whole as on the host.
+// A verification container goes with its run, so its install or suite log leaves whole.
 fn most(name: &str, verify: bool) -> Option<u64> {
     match name {
         OUT => Some(import::MOST),
@@ -213,23 +206,15 @@ impl Worktree {
     /// The plan of what a container card has done in no container of its seats: its candidate.
     pub(super) fn plan_apart(&self, purpose: &Purpose, exports: &mut Vec<PathBuf>) -> Result<Plan, String> {
         if !matches!(purpose, Purpose::Candidate { .. }) {
-            return Err("nothing of a container card runs on the host".into());
+            return Err("the work has no container".into());
         }
-        let id = &self.card.project;
-        let section = self.project.container.as_ref().ok_or_else(|| {
-            format!(
-                "{} runs in containers, so its candidate is made only in one, and [projects.{id}.container] is gone. \
-                 Put that section back before a retry",
-                self.card.id
-            )
-        })?;
-        let bin = self.argv.first().cloned().ok_or("Mork's own program has no path")?;
-        let mut pl = plan(purpose, JobKind::Bundle, vec![bin, "container-candidate".to_owned()], "/", id);
-        pl.apart = Some(section.image.clone());
+        let image = self.project.container.image.clone();
+        let argv = vec![self.bin.clone(), "container-candidate".to_owned()];
+        let mut pl = plan(purpose, JobKind::Bundle, argv, At::Apart(image.clone()));
         let mut from = Bundles { of: self, pl: &mut pl, exports };
-        let made = self.candidate_order(purpose, Vec::new(), |what, at, into| from.add(what, at, into))?;
-        let order = Order { dir: clones::place(id), work: Work::Candidate(made) };
-        let (image, docker, author) = (section.image.clone(), rootless::socket()?, self.author.clone());
+        let made = self.candidate_order(purpose, |what, at, into| from.add(what, at, into))?;
+        let order = Order { dir: clones::place(&self.card.project), work: Work::Candidate(made) };
+        let (docker, author) = (rootless::socket()?, self.author.clone());
         let host = container_candidate::Order { image, docker, author };
         let json = |e: serde_json::Error| e.to_string();
         pl.files.insert(ORDER.into(), serde_json::to_string(&order).map_err(json)?);
@@ -249,8 +234,7 @@ impl Worktree {
             Purpose::Check { .. } | Purpose::TrainRun { .. } => JobKind::Check,
             _ => JobKind::Bundle,
         };
-        let mut pl = plan(purpose, kind, argv, "", &self.card.project);
-        pl.container = Some(within.name.clone());
+        let mut pl = plan(purpose, kind, argv, At::In(within.name.clone()));
         let mut from = Bundles { of: self, pl: &mut pl, exports };
         let work = match purpose {
             Purpose::Clone { at, branch, .. } => Work::Clone(self.fresh(&mut from, at, Some(branch))?),
@@ -288,15 +272,13 @@ impl Worktree {
                 let order = self.run_order((commit, own), base, self.project.install.clone(), test.clone())?;
                 if own { Work::Verify(order) } else { Work::Run(order) }
             }
-            _ => return Err("nothing of a container card runs on the host".into()),
+            _ => return Err("the work has no container".into()),
         };
         let order = Order { dir: clones::place(&self.card.project), work };
-        let checks = self.project.active_checks();
         if matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { checks: true, .. }) {
-            pl.checks_by = checks.map(Checks::by);
+            pl.checks_by = self.project.active_checks().map(Checks::by);
         }
-        let order = serde_json::to_string(&order).map_err(|e| e.to_string())?;
-        pl.files.insert(ORDER.into(), super::queue_work::exact(order, checks)?);
+        pl.files.insert(ORDER.into(), serde_json::to_string(&order).map_err(|e| e.to_string())?);
         Ok(pl)
     }
 
@@ -313,7 +295,7 @@ impl Worktree {
             Ok::<_, String>(FinalChecks::of(k, base.as_str(), own))
         });
         let (expect, checks) = (expect.to_string(), checks.transpose()?);
-        Ok(RunOrder::Final { expect, install, checks, test, cargo: None, restore: None })
+        Ok(RunOrder::Final { expect, install, checks, test })
     }
 
     fn seat_clone(
@@ -332,7 +314,7 @@ impl Worktree {
         self.fresh(from, at, own).map(Work::Clone)
     }
 
-    // A candidate's clone in its verification container, on the branch and with the refs that its clone on the host has.
+    // A candidate's clone in its verification container, on the branch and with the base's ref beside it.
     fn candidate_clone(&self, from: &mut Bundles<'_>, at: &Sha) -> Result<Fresh, String> {
         let k = mork_core::queue::order::candidate(&self.card).ok_or("its candidate was given up")?;
         let branch = self.card.branch.clone().ok_or("the card has no branch")?;
@@ -398,8 +380,7 @@ struct Bundles<'a> {
 
 impl Bundles<'_> {
     fn add(&mut self, what: &str, commit: &Sha, into: String) -> Result<BundleIn, String> {
-        let b = self.of.bundle_in(self.pl, self.exports, what, commit, into)?;
-        Ok(BundleIn { bundle: format!("{what}.bundle"), ..b })
+        self.of.bundle_in(self.pl, self.exports, what, commit, into)
     }
 
     // A commit beside `at`: a ref alone where `at` holds it, else a bundle too.
