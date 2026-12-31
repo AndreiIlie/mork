@@ -78,7 +78,7 @@ impl Choosing {
     }
 }
 
-// A scope must keep the job's pid, its descriptor 3 (bwrap's status pipe) and each `$` of its
+// A scope must keep the job's pid, what it inherits (descriptor 3 here) and each `$` of its
 // command as written: systemd 259 expands `$$` itself unless told not to.
 fn probe(home_root: &Path) -> Result<(), String> {
     let (mut reader, writer) = io::pipe().map_err(|e| e.to_string())?;

@@ -2,7 +2,6 @@
 
 use mork_types::ask::{Ask, AskKind, Color};
 use mork_types::card::{Card, Mode, Stage};
-use mork_types::sandbox::Step;
 use mork_types::state::{Job, Settlement};
 use mork_types::work::{CheckRun, CloneStatus, Cloned, FinalRun, Made, Purpose};
 use serde_json::{Value, json};
@@ -30,22 +29,13 @@ fn what(purpose: &Purpose) -> String {
         Purpose::Install { card, .. } => format!("the install in {card}'s clone"),
         Purpose::Bundle { card, .. } => format!("the bundle of {card}'s clone"),
         Purpose::Check { card, head, .. } => format!("the checks of {card} on {}", head.short()),
-        Purpose::Suite { card, .. }
-        | Purpose::JoinTest { card, .. }
-        | Purpose::Incorporate { card, .. }
-        | Purpose::Final { card, .. } => {
-            format!("an older build's run of {card}")
-        }
         Purpose::Candidate { card, on, .. } => format!("the merge train's candidate of {card} on {}", on.short()),
         Purpose::TrainRun { card, commit, .. } => {
             format!("the merge train's run of {card}'s candidate {}", commit.short())
         }
         Purpose::Build { commit, .. } => format!("the build of {}", commit.short()),
-        Purpose::Snapshot { project, .. } => format!("the npm ci snapshot of {project}"),
         Purpose::SeatClone { agent, .. } => format!("{agent}'s clone"),
         Purpose::Opening { card } => format!("reading {card}'s checkout"),
-        Purpose::Sandbox { card, step: Step::Create } => format!("making {card}'s sandbox"),
-        Purpose::Sandbox { card, step: Step::Start } => format!("starting {card}'s sandbox"),
     }
 }
 
@@ -206,8 +196,6 @@ fn finished(
             Ok(run) => crate::lifecycle::gates::check_ended(p, card, run, fork, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
-        // An older build's suite, join or run of the queue in the card's clone: the train runs them now.
-        Purpose::Suite { .. } | Purpose::JoinTest { .. } | Purpose::Incorporate { .. } | Purpose::Final { .. } => {}
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {
             Ok(m) => crate::queue::candidates::made(p, card, purpose, m, ctx),
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
@@ -217,7 +205,7 @@ fn finished(
             Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         // A build settles as `BuildEnded` (1.8), never here.
-        Purpose::Sandbox { .. } | Purpose::Build { .. } | Purpose::Snapshot { .. } => {}
+        Purpose::Build { .. } => {}
     }
     Settlement::Applied
 }
@@ -355,7 +343,7 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
     if !keeps_held_run(&c, purpose) {
         c.failed_job = Some(purpose.clone());
     }
-    if matches!(purpose, Purpose::Install { cloned: None, .. }) {
+    if matches!(purpose, Purpose::Install { .. }) {
         clones::uninstalled(p, &mut c);
     }
     p.put_card(c);

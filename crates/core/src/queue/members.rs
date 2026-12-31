@@ -103,7 +103,7 @@ pub fn enter(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
 }
 
 /// `resume`'s run of a card's failed job; the train's held run of a candidate still its card's
-/// runs again, an older build's run of the queue none (decision 14).
+/// runs again (decision 14).
 pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>) {
     let Some(c) = p.card(card) else { return };
     match purpose {
@@ -114,14 +114,7 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
             super::runs::start_owed(p, purpose.clone(), ctx);
         }
         // A run no longer its card's is no one's: the train runs only its current candidates.
-        Purpose::Suite { .. }
-        | Purpose::JoinTest { .. }
-        | Purpose::Incorporate { .. }
-        | Purpose::Final { .. }
-        | Purpose::Candidate { .. }
-        | Purpose::TrainRun { .. }
-        | Purpose::Sandbox { .. }
-        | Purpose::Snapshot { .. } => {}
+        Purpose::Candidate { .. } | Purpose::TrainRun { .. } => {}
         Purpose::Clone { .. }
         | Purpose::Install { .. }
         | Purpose::Bundle { .. }
@@ -253,7 +246,7 @@ pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purp
     if crate::container::verify::serves(c) {
         crate::container::verify::given_up(p, c);
         let (card, commit, on, test) = (card.clone(), commit.clone(), on.clone(), test.clone());
-        return Some(Purpose::TrainRun { card, commit, on, clone, checks: *checks, test, cargo_target: None, apart });
+        return Some(Purpose::TrainRun { card, commit, on, clone, checks: *checks, test, apart });
     }
     // The run's base is pinned even if the queue has since moved to an equivalent tree.
     Some(Purpose::Candidate {

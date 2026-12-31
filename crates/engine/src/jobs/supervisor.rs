@@ -128,16 +128,7 @@ fn start(job: &JobDir, spec: &JobSpec) -> io::Result<(Child, i32)> {
     mork_sys::prepare_child_spawn(&mut cmd, None);
     let child = cmd.spawn()?;
     let pid = child.id().cast_signed();
-    let start = procs::start_time(pid).unwrap_or(0);
-    let run = RunInfo {
-        bwrap_pid: pid,
-        bwrap_start: start,
-        init_pid: pid,
-        init_start: start,
-        pidns: String::new(),
-        pgid: Some(pid),
-    };
-    files::write_json(&job.run_path(), &run)?;
+    files::write_json(&job.run_path(), &RunInfo { pgid: Some(pid) })?;
     Ok((child, pid))
 }
 

@@ -10,8 +10,6 @@ use crate::ids::{AgentKey, CardId};
 pub enum LeaseKind {
     Suite,
     Checks,
-    Run,
-    File,
 }
 
 /// A granted lease.
@@ -20,11 +18,9 @@ pub struct Lease {
     pub id: crate::LeaseId,
     pub project: crate::ProjectId,
     pub card: Option<CardId>,
-    /// The agent holding it, or `engine` for the engine's own runs.
+    /// `engine`: its own runs alone take slots.
     pub holder: AgentKey,
     pub kind: LeaseKind,
-    /// After a restart or a reload: freed unless reclaimed by then (4.9.4).
-    pub reclaim_by: Option<i64>,
 }
 
 /// A suite run remembered as passed (4.9.6).

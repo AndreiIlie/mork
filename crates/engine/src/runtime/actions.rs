@@ -61,9 +61,7 @@ pub(super) fn project_of(e: &Engine, what: &ActionWhat) -> mork_types::ProjectId
         | ActionWhat::ReplyComment { card, .. }
         | ActionWhat::ResolveComment { card, .. }
         | ActionWhat::Merge { card, .. }
-        | ActionWhat::RemoveClone { card, .. }
-        | ActionWhat::RemoveTrain { card, .. }
-        | ActionWhat::RemoveSandbox { card, .. } => {
+        | ActionWhat::RemoveClone { card, .. } => {
             e.state.cards.get(card).map(|c| c.project.clone()).unwrap_or_default()
         }
         ActionWhat::RemoveContainer { name, .. } => mork_types::ProjectId::new(format!("container:{name}")),

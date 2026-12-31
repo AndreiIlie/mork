@@ -92,7 +92,7 @@ fn waits_for_run(state: &State, card: &Card, config: &Config, container: &str) -
             && matches!(&j.purpose, Some(Purpose::SeatClone { at, .. }) if card.head.as_ref() == Some(at))
     };
     let installed = |j: &Job| {
-        let install = matches!(j.purpose, Some(Purpose::Install { cloned: None, .. }));
+        let install = matches!(j.purpose, Some(Purpose::Install { .. }));
         let ran = j.purpose.as_ref().is_some_and(train) && card.failed_job.as_ref() != j.purpose.as_ref();
         in_this(j) && j.settled == Some(Settlement::Applied) && (install || ran)
     };

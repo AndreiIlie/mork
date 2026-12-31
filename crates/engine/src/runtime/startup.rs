@@ -136,32 +136,21 @@ pub(super) fn forward(rx: Receiver<sockets::Incoming>, tx: std::sync::mpsc::Send
 }
 
 fn open_state(home: &Home, build: &str) -> Result<(Store, mork_core::state::State), String> {
-    if home.state_db().exists()
-        && let Ok(ro) = Store::open_read_only(&home.state_db())
-        && let Ok(state) = ro.load()
-    {
-        builds::check_startup_minis(home, build, &state)?;
-    }
-    let store = match Store::open(&home.state_db(), build) {
-        Ok(s) => s,
+    match Store::open(&home.state_db(), build, |state| builds::check_startup_minis(home, build, state)) {
+        Ok(opened) => Ok(opened),
         Err(StoreError::Version { found, oldest, newest }) => {
             let readers = builds::readers_of(home, found);
             let names = if readers.is_empty() { "none here".to_owned() } else { readers.join(", ") };
-            return Err(format!(
+            Err(format!(
                 "the state is at version {found}; this build reads {oldest} to {newest}. Builds that read it: {names}"
-            ));
+            ))
         }
-        Err(StoreError::Live { found, what }) => return Err(builds::live_reason(home, build, found, &what)),
+        Err(StoreError::Live { found, what }) => Err(builds::live_reason(home, build, found, &what)),
+        Err(StoreError::Unfit(why)) => Err(why),
         Err(e) => {
-            return Err(format!(
-                "{e}; the latest backup: {}",
-                builds::latest_backup(home).unwrap_or_else(|| "none".into())
-            ));
+            Err(format!("{e}; the latest backup: {}", builds::latest_backup(home).unwrap_or_else(|| "none".into())))
         }
-    };
-    let state = store.load().map_err(|e| e.to_string())?;
-    builds::check_startup_minis(home, build, &state)?;
-    Ok((store, state))
+    }
 }
 
 fn telemetry() -> std::collections::BTreeMap<String, String> {

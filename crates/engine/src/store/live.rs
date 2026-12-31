@@ -73,9 +73,6 @@ impl Store {
         for l in s.leases.values() {
             chosen.add(l.card.as_ref());
         }
-        for sb in s.sandboxes.values() {
-            chosen.add(Some(&sb.card));
-        }
         for c in s.containers.values() {
             chosen.add(Some(&c.card));
         }
@@ -255,7 +252,9 @@ impl Store {
         unfinished: Vec<Action>,
         settled: Vec<Settled>,
     ) -> Result<()> {
-        let mut top = 0;
+        // An upgrade may have deleted the newest action's row: its number isn't given again.
+        let newest = self.last_journaled("action")?;
+        let mut top = newest.and_then(|(_, v)| Some(number(v.get("id")?.as_str()?))).unwrap_or(0);
         for a in unfinished {
             s.actions.insert(a.id.clone(), a);
         }

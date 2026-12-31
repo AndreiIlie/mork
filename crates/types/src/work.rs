@@ -11,13 +11,8 @@ use crate::ids::{AgentKey, CardId, JobId, Sha};
 pub enum Purpose {
     /// A card's clone, from a bundle of the base's tip, onto its branch (4.2.2).
     Clone { card: CardId, at: Sha, branch: String },
-    /// The project's `install`, in the new clone. A review card's carries what its clone's end
-    /// read, for its round to be asked once the install ran (fac-153).
-    Install {
-        card: CardId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cloned: Option<Box<Cloned>>,
-    },
+    /// The project's `install`, in the new clone.
+    Install { card: CardId },
     /// With `recover`, the fork point comes in from the mirror first (fac-12); `base_in` brings the
     /// base's tip in (4.2.4), and `refresh` brings it in for no join, bundling no head (fac-333).
     Bundle {
@@ -46,13 +41,6 @@ pub enum Purpose {
     Opening { card: CardId },
     /// The checks gate on a head (4.7).
     Check { card: CardId, head: Sha, fork: Sha },
-    /// An older build's join of the base's tip into a head, tested in a scratch clone (4.11.2.3):
-    /// none is started now, the merge queue incorporating the base in the card's clone (fac-10).
-    JoinTest { card: CardId, head: Sha, tip: Sha },
-    /// An older build's: the base's tip merged into a queued card's head, in its own clone (fac-10).
-    Incorporate { card: CardId, head: Sha, tip: Sha },
-    /// An older build's: the merge queue's final run on a card's head, in its own clone (fac-10).
-    Final { card: CardId, head: Sha, tip: Sha, checks: bool, test: Option<String> },
     /// A merge train's candidate (fac-68): the card's head, on the commit it pushed last when it
     /// has one, with `on` merged in, made in a disposable clone of its own (`clone`, its tag).
     Candidate {
@@ -72,25 +60,12 @@ pub enum Purpose {
         clone: i64,
         checks: bool,
         test: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cargo_target: Option<crate::ids::ProjectId>,
         /// A full container card's run in a verification container, whatever its card is at when it starts.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         apart: bool,
     },
-    /// The project's suite on a review card's head, before its review (4.4.1, 4.16.2).
-    Suite { card: CardId, head: Sha },
-    /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22). `contained`, that card ran in
-    /// containers, and the build runs in one or not at all.
-    Build {
-        commit: Sha,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        contained: bool,
-    },
-    /// A project's `npm ci` snapshot `key` filled in a staging folder of its own, for no card (fac-986).
-    Snapshot { project: crate::ids::ProjectId, key: String },
-    /// A step that makes a pilot card's Docker Sandbox ready, run on the host outside every wall.
-    Sandbox { card: CardId, step: crate::sandbox::Step },
+    /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22), or an update was found.
+    Build { commit: Sha },
 }
 
 impl Purpose {
@@ -107,14 +82,9 @@ impl Purpose {
             | Self::SeatClone { card, .. }
             | Self::Opening { card }
             | Self::Check { card, .. }
-            | Self::JoinTest { card, .. }
-            | Self::Incorporate { card, .. }
-            | Self::Final { card, .. }
             | Self::Candidate { card, .. }
-            | Self::TrainRun { card, .. }
-            | Self::Suite { card, .. }
-            | Self::Sandbox { card, .. } => Some(card),
-            Self::Build { .. } | Self::Snapshot { .. } => None,
+            | Self::TrainRun { card, .. } => Some(card),
+            Self::Build { .. } => None,
         }
     }
 
@@ -123,7 +93,7 @@ impl Purpose {
     pub fn contained_seat(&self) -> Option<AgentKey> {
         match self {
             Self::Clone { card, .. }
-            | Self::Install { card, cloned: None }
+            | Self::Install { card }
             | Self::Bundle { card, .. }
             | Self::Opening { card }
             | Self::Check { card, .. }
@@ -255,8 +225,6 @@ impl CheckRun {
 /// commit made, in the mirror, and its tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Made {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub cargo: bool,
     #[serde(default)]
     pub diff_size: Option<crate::review::DiffSize>,
     pub conflicts: Vec<String>,

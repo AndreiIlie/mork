@@ -36,8 +36,6 @@ pub fn leak_text(what: &ActionWhat) -> Option<String> {
         | ActionWhat::Merge { .. }
         | ActionWhat::MoveBase { .. }
         | ActionWhat::RemoveClone { .. }
-        | ActionWhat::RemoveTrain { .. }
-        | ActionWhat::RemoveSandbox { .. }
         | ActionWhat::RemoveContainer { .. }
         | ActionWhat::Door(_) => None,
     }

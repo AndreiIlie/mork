@@ -75,8 +75,7 @@ impl Engine {
         let Some(card) = purpose.card() else { return false };
         let preparing = workers.preparing.values().any(|p| p.purpose.card() == Some(card));
         let removing = self.state.actions.values().any(|a| {
-            a.status == ActionStatus::Started
-                && matches!(&a.what, ActionWhat::RemoveClone { card: c, .. } | ActionWhat::RemoveTrain { card: c, .. } if c == card)
+            a.status == ActionStatus::Started && matches!(&a.what, ActionWhat::RemoveClone { card: c, .. } if c == card)
         });
         if !preparing && !removing {
             return false;
@@ -154,7 +153,7 @@ impl Engine {
 
     pub(super) fn wait_to_remove(&mut self, id: &str) -> bool {
         let busy = self.state.actions.get(id).is_some_and(|a| match &a.what {
-            ActionWhat::RemoveClone { card, .. } | ActionWhat::RemoveTrain { card, .. } => self.pipe.work.uses(card),
+            ActionWhat::RemoveClone { card, .. } => self.pipe.work.uses(card),
             _ => false,
         });
         if !busy {

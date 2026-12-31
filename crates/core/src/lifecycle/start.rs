@@ -274,7 +274,7 @@ pub fn cloned(p: &mut Poster<'_>, mut card: Card, v: &Value, ctx: Ctx<'_>) {
     p.put_card(card.clone());
     let install = ctx.config.projects.get(&card.project).and_then(|pr| pr.install.clone());
     if install.is_some() {
-        p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone(), cloned: None } });
+        p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone() } });
     } else {
         made(p, card, ctx);
     }

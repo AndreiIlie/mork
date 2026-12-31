@@ -317,7 +317,7 @@ Mork takes the result into its own repository by the rules of a builder's bundle
 The container goes when the job ends, and what a stop, a kill or a restart left goes once the job has settled, at Mork's start or at its regular clean-up.
 Until then its files are in `candidates/<job>/` under Mork home.
 If Docker doesn't answer, isn't rootless or lacks the image, a red ask says so and `resume` tries again: nothing falls back to the host.
-The job of such a candidate has no `container` in its record, which only a seat's or a verification container's has, and `wall` is `none`: its command `container-candidate` and its environment's `MORK_CANDIDATE_IMAGE` tell it.
+The job of such a candidate has no `container` in its record, which only a seat's or a verification container's has: its command `container-candidate` and its environment's `MORK_CANDIDATE_IMAGE` tell it.
 
 **A full card's install, checks and suite.**
 Mork runs them in the builder's container and clone, never on the host, as its other work there, but for the candidates that "A hosted full card's own candidates" below names.
@@ -1339,8 +1339,10 @@ An incompatible unsettled reply schema can refuse reload before the target's con
 When that check runs, a target build of state version 76 or later refuses a state from before version 76 that still holds a live card, an open ask, a held triage or an unsettled job, naming each: that work is finished or closed on the running build first, and nothing in the state is changed.
 Likewise, a target build of state version 89 or later refuses a state from versions 76 through 88 while any container report card is still live or winding down (retiring seats, containers, unsettled jobs, owed work or pending cleanup actions), leaving unrelated cards, host reports and completed history with no pending cleanup unblocked.
 A target build of state version 93 or later also refuses a state from versions 76 through 92 while a live full card's mock is open or approved, naming each card: it lands or is closed on the running build first, since a failed landing still returns it to seats that need that mock.
+A target build of state version 96 or later also refuses a state from before version 96 that still holds work outside containers, naming each: a live card, a Docker Sandbox, an unsettled job, and a finished card's owed work or retiring seat.
+That work ends on the running build first, while live container cards, their candidates and Mork's container builds don't stop the reload.
 A plain start of such a build on that state stops with the same reason and leaves the state untouched, until the previous build is pinned again and started.
-A plain start of a build that doesn't speak a live or active container's Mini-Mork protocol also stops before touching the state or moving the pin, naming the containers and any installed builds that speak that protocol, until one of those builds is pinned again and started.
+A plain start of a build that doesn't speak a live or active container's Mini-Mork protocol also stops, leaving the state and the pin as they were, naming the containers and any installed builds that speak that protocol, until one of those builds is pinned again and started.
 From Mork home, run `./builds/<commit>/mork pin <commit>` with the full commit of the build that wrote the state.
 Its own executable can read live records that the new build no longer recognises.
 

@@ -199,7 +199,7 @@ def by_hand(first):
     end = settled(name)
     spec = job(name)["spec"]
     check("it is built, by a job that ran only Docker's client on the host",
-          end == "applied" and spec["wall"] == "none" and spec["argv"][1] == "container-build", (end, spec["argv"][1:]))
+          end == "applied" and spec["argv"][1] == "container-build", (end, spec["argv"][1:]))
     pages = ["manifest.json", "mork", "web/dist/assets/main.js", "web/dist/index.html"]
     check("the program, its manifest and its web pages are installed", installed(first) == pages, installed(first))
     after = clean()
@@ -220,8 +220,8 @@ def by_itself():
     made = builds(tip)
     spec = made[0]["spec"]
     check("it is built once, in a container, and pinned",
-          end == "applied" and len(made) == 1 and spec["wall"] == "none" and spec["argv"][1:2] == ["container-build"],
-          (end, len(made), spec["wall"], spec["argv"][1:]))
+          end == "applied" and len(made) == 1 and spec["argv"][1:2] == ["container-build"],
+          (end, len(made), spec["argv"][1:]))
     check("no web pages are installed", installed(tip) == ["manifest.json", "mork"], installed(tip))
     check("nothing is left", not any(clean()))
 

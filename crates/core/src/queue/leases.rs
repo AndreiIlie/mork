@@ -56,12 +56,6 @@ pub fn start_job(p: &mut Poster<'_>, purpose: Purpose, ctx: Ctx<'_>) {
             super::joins::start(p, card, true, recover.clone());
             return;
         }
-        Purpose::Suite { .. }
-        | Purpose::JoinTest { .. }
-        | Purpose::Incorporate { .. }
-        | Purpose::Final { .. }
-        | Purpose::Sandbox { .. }
-        | Purpose::Snapshot { .. } => return,
         Purpose::Check { card, .. } => (card.clone(), Some(LeaseKind::Checks)),
         // A PR's train checks take no slot, so its round starts while suites hold them (fac-356).
         Purpose::TrainRun { card, .. } if slotless_checks(p, &purpose) => (card.clone(), None),
@@ -99,17 +93,7 @@ fn lease_job(p: &mut Poster<'_>, c: &mork_types::card::Card, kind: LeaseKind, ct
     if taken as u64 >= slots || all.len() as u64 >= ctx.config.mork.max_test_runs {
         return false;
     }
-    grant(
-        p,
-        Lease {
-            id,
-            project: c.project.clone(),
-            card: Some(c.id.clone()),
-            holder: AgentKey::new(ENGINE),
-            kind,
-            reclaim_by: None,
-        },
-    );
+    grant(p, Lease { id, project: c.project.clone(), card: Some(c.id.clone()), holder: AgentKey::new(ENGINE), kind });
     true
 }
 

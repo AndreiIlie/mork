@@ -224,7 +224,6 @@ fn wanted(
         carried,
         asked: None,
         verdict: None,
-        proofs: None,
         submitted: subject.head.clone().filter(|_| !entry(subject)),
         named: Vec::new(),
         reviewers: std::collections::BTreeMap::new(),

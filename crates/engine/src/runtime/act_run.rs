@@ -106,8 +106,6 @@ pub fn reaches_forge(config: &Config, what: &ActionWhat) -> bool {
         | ActionWhat::CreateBoardCard { .. }
         | ActionWhat::ChangeBoardCard { .. }
         | ActionWhat::RemoveClone { .. }
-        | ActionWhat::RemoveTrain { .. }
-        | ActionWhat::RemoveSandbox { .. }
         | ActionWhat::RemoveContainer { .. }
         | ActionWhat::Door(_) => false,
     }
@@ -170,11 +168,9 @@ fn call(c: &Call) -> Result<Value, ActionFailure> {
             let unmerged = c.card.as_ref().filter(|_| current).map(|k| unmerged(c, k)).unwrap_or_default();
             Ok(json!({"removed": current, "unmerged": unmerged, "handoff": handoff, "mock": mock}))
         }
-        ActionWhat::RemoveSandbox { .. } => Err(failed("retired action")),
         ActionWhat::RemoveContainer { card, name, recorded, keep } => {
             super::containers::remove(c, card, name, recorded, keep.as_ref())
         }
-        ActionWhat::RemoveTrain { card, clone } => remove_train(&c.home.trains().join(format!("{card}-{clone}"))),
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } => super::act_board::run(c),
         ActionWhat::Push { .. }
         | ActionWhat::OpenPr { .. }
@@ -202,13 +198,6 @@ fn preserve(c: &Call, card: &CardId, run: u32, clone: &Path) -> Result<Option<Va
     // Only a copy filed whole lets the one aside go: a failure above keeps it, for the retry.
     super::handoff::drop_aside(&aside).map_err(|e| failed(format!("{card}'s handoff: {e}")))?;
     Ok(copied.map(|h| json!({"dir": to, "files": h.files, "skipped": h.skipped})))
-}
-
-fn remove_train(dir: &Path) -> Result<Value, ActionFailure> {
-    if dir.exists() {
-        std::fs::remove_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
-    }
-    Ok(json!({"removed": true}))
 }
 
 // The train clones that an older build left of the card.

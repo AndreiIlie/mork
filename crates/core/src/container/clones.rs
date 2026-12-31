@@ -238,7 +238,7 @@ pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ct
     stood(p, key, at);
     let run = |w: &Purpose| installs_in_clone(card, ctx.config, w);
     if new && project_installs(card, ctx.config) && *key == builder(&card.id) && !pending(p, run) {
-        p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone(), cloned: None } });
+        p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone() } });
     }
 }
 

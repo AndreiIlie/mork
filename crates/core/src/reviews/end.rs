@@ -3,7 +3,7 @@
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::reply::Role;
-use mork_types::review::{Proofs, Raised, Review, Round, Verdict};
+use mork_types::review::{Raised, Review, Round, Verdict};
 use mork_types::work::{PrSeen, PrState};
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ pub fn moved(p: &mut Poster<'_>, subject: &Card, head: &Sha) {
     }
 }
 
-/// Our card's submission withdrawn (fac-591): its running round and unsent failed report (copying, `held` or in
+/// Our card's submission withdrawn (fac-591): its running round and unsent failed report (`held` or in
 /// triage) count for nothing, its new findings gone, and earlier rounds approve and carry nothing (fac-638).
 pub fn withdrawn(p: &mut Poster<'_>, subject: &Card, held: bool, why: &str) {
     let Some(mut rc) = card_for(p, subject) else { return };
@@ -27,14 +27,13 @@ pub fn withdrawn(p: &mut Poster<'_>, subject: &Card, held: bool, why: &str) {
     if let Some(review) = rc.review.as_deref_mut() {
         let unsent = unsent(review, held || subject.triage.is_some());
         // A finding already given its fixer stays open: earlier rounds' reports were sent.
-        let new =
-            |f: &&mut Raised| !f.resolved && unsent.contains(&f.round) && f.action.is_none() && f.comment.is_none();
+        let new = |f: &&mut Raised| !f.resolved && unsent == Some(f.round) && f.action.is_none() && f.comment.is_none();
         for f in review.raised.iter_mut().filter(new) {
             f.resolved = true;
             f.withdrawn = true;
             gone.push(f.n);
         }
-        if !unsent.is_empty() {
+        if unsent.is_some() {
             rc.findings.clear();
         }
         review.restart();
@@ -47,17 +46,9 @@ pub fn withdrawn(p: &mut Poster<'_>, subject: &Card, held: bool, why: &str) {
     }
 }
 
-// The failed rounds whose report never went out: each waiting for its proofs' copy, its copy dropped, and the last
-// one whose copy ended when its report is held for the suite or waiting in triage.
-fn unsent(review: &mut Review, held: bool) -> Vec<u32> {
-    let pending = |r: &Round| matches!(r.proofs, Some(Proofs::Pending { .. }));
-    let last = review.rounds.iter().rev().find(|r| r.verdict == Some(Verdict::Failed) && !pending(r)).map(|r| r.n);
-    let mut unsent: Vec<u32> = held.then_some(last).flatten().into_iter().collect();
-    for round in review.rounds.iter_mut().filter(|r| pending(r)) {
-        round.proofs = None;
-        unsent.push(round.n);
-    }
-    unsent
+// The failed round whose report never went out: the last, when it is held for the suite or waiting in triage.
+fn unsent(review: &Review, held: bool) -> Option<u32> {
+    review.rounds.iter().rev().find(|r| held && r.verdict == Some(Verdict::Failed)).map(|r| r.n)
 }
 
 /// Whether an open round already reviews `head` as its commit, PR source head, or submitted head (fac-570).

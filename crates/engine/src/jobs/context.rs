@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use mork_types::config::Config;
-use mork_types::job::{JobKind, JobSpec, Launch, WallMode};
+use mork_types::job::{JobKind, JobSpec, Launch};
 use mork_types::{AgentKey, JobId};
 
 use crate::paths::Home;
@@ -91,19 +91,12 @@ impl Context {
             owner: owner.clone(),
             argv,
             cwd: "/".to_owned(),
-            host_cwd: None,
-            mounts: Vec::new(),
             env: BTreeMap::new(),
-            ports: None,
-            net: None,
-            wall: WallMode::None,
             mork_bin: self.bin.display().to_string(),
             created_ms: now,
             launch: self.launch,
             live: None,
-            sandbox: None,
             container: None,
-            retired_bwrap: (),
         }
     }
 }

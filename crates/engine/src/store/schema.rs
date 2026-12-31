@@ -5,9 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 95 can hold Vibe's turns in containers, which an earlier build would run as Claude's: nothing in the database
-/// is rewritten, so it is there to keep such a build from opening this state.
-pub const NEWEST: u32 = 95;
+/// Version 96 holds no work of the host's wall or of a Docker Sandbox: `HOST_GONE`'s upgrade step converts what is stored.
+pub const NEWEST: u32 = 96;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;
@@ -19,6 +18,10 @@ pub const REPORT_CLONES: u32 = 89;
 /// The first version without mocks: an older state with a live card whose mock is open or approved waits for that card
 /// to land or close on its previous build, which alone can show its seats that mock.
 pub const MOCKS_GONE: u32 = 93;
+
+/// The first version whose seats and project commands all ran, or run, in containers: an older state with live work on
+/// the host or in a sandbox waits for that work to end on its previous build.
+pub const HOST_GONE: u32 = 96;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

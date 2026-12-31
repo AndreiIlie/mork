@@ -42,7 +42,6 @@ pub mod reply;
 pub mod review;
 pub mod rooms;
 pub mod routing;
-pub mod sandbox;
 pub mod seen;
 pub mod state;
 pub mod suites;

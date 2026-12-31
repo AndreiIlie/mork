@@ -39,7 +39,6 @@ impl Checks {
             plain: self.is_plain(),
             command: self.command().to_owned(),
             folder: self.folder().map(str::to_owned),
-            folder_commit: None,
             image: None,
         }
     }
@@ -169,11 +168,9 @@ impl<'de> Visitor<'de> for Read {
 pub struct ChecksBy {
     pub plain: bool,
     pub command: String,
-    /// The older form's folder, and the commit it was at for a run on the host.
+    /// The older form's folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder_commit: Option<String>,
     /// The ID of the image its container was made from; none for a run on the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,

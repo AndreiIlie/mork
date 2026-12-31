@@ -170,7 +170,7 @@ def folder(job):
 def apart(what, job):
     """Whether Git made a candidate in a container for that job alone, which Mork records as no seat's."""
     spec = job["spec"]
-    return (what == "candidate" and spec["wall"] == "none" and spec["argv"][1:2] == ["container-candidate"]
+    return (what == "candidate" and spec["argv"][1:2] == ["container-candidate"]
             and spec["env"].get("MORK_CANDIDATE_IMAGE") == IMAGE)
 
 

@@ -17,8 +17,8 @@ mod orchestrators;
 mod quality;
 mod retired;
 mod routing;
-mod sandbox;
 pub mod schema;
+mod upgrade;
 
 use std::path::{Path, PathBuf};
 
@@ -48,6 +48,8 @@ pub enum StoreError {
         found: u32,
         what: Vec<String>,
     },
+    /// The opener's own check refused the state: nothing was written.
+    Unfit(String),
 }
 
 impl std::fmt::Display for StoreError {
@@ -63,6 +65,7 @@ impl std::fmt::Display for StoreError {
             }
             Self::Io(e) => write!(f, "state: {e}"),
             Self::Live { found, what } => write!(f, "state: version {found} still holds {}", what.join(", ")),
+            Self::Unfit(why) => f.write_str(why),
         }
     }
 }
@@ -79,6 +82,9 @@ impl From<serde_json::Error> for StoreError {
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// What an opener's check says: why the state isn't for it.
+pub type Check = std::result::Result<(), String>;
 
 /// One event of the journal: time, card, kind, data.
 pub type JournalRow = (i64, Option<String>, String, serde_json::Value);
@@ -123,57 +129,22 @@ fn set_meta_in(conn: &Connection, key: &str, value: &str) -> Result<()> {
 }
 
 impl Store {
-    /// Opens a supported state for writing or creates one at the newest version (2.1.5).
-    /// `build` is the commit `meta` records as creating it (2.2.5).
-    pub fn open(path: &Path, build: &str) -> Result<Self> {
-        let mut conn = Connection::open(path)?;
+    /// Opens a supported state for writing, or creates one at the newest version (2.1.5) by `build`, and loads it.
+    /// A row that doesn't load, or a refusal of `check`, leaves the state at the version it had.
+    pub fn open(path: &Path, build: &str, check: impl FnOnce(&State) -> Check) -> Result<(Self, State)> {
+        let conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
-        let mut version: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let wrong = StoreError::Version { found: version, oldest: schema::OLDEST, newest: schema::NEWEST };
-        if version == 0 {
-            // A state older than any version: not an empty file to start.
-            let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
-            if tables > 0 {
-                return Err(wrong);
-            }
-        } else if !(schema::OLDEST..=schema::NEWEST).contains(&version) {
-            return Err(wrong);
-        }
-        // Checked before any pragma or row is written, so a refused state stays as its own build left it.
-        if version != 0 {
-            let what = drain::blocking(&conn, version)?;
-            if !what.is_empty() {
-                return Err(StoreError::Live { found: version, what });
-            }
-        }
+        let version = upgrade::admitted(&conn)?;
         configure(&conn)?;
-        let tx = conn.transaction()?;
-        if version < schema::NEWEST {
-            if version == 0 {
-                schema::create(&tx)?;
-                set_meta_in(&tx, "created_by", build)?;
-            } else if version < 56 {
-                inline_asks::migrate(&tx)?;
-            }
-            if version != 0 && version < retired::SEATS_GONE {
-                retired::drop_old_seats(&tx)?;
-            }
-            if version != 0 && version < retired::BASELINE_GONE {
-                retired::drop_baselines(&tx)?;
-            }
-            if version != 0 && version < retired::PLAT_GONE {
-                retired::drop_plat(&tx)?;
-            }
-            if version != 0 && version < retired::WALL_TESTS_GONE {
-                retired::drop_wall_tests(&tx)?;
-            }
-            set_meta_in(&tx, "migrated_by", build)?;
-            tx.pragma_update(None, "user_version", schema::NEWEST)?;
-            version = schema::NEWEST;
-        }
+        let mut store = Self { conn, path: path.to_owned(), version };
+        let tx = store.conn.unchecked_transaction()?;
+        upgrade::run(&tx, version, build)?;
         tx.execute_batch(schema::STARTUP_INDEXES)?;
+        let state = store.load()?;
+        check(&state).map_err(StoreError::Unfit)?;
         tx.commit()?;
-        Ok(Self { conn, path: path.to_owned(), version })
+        store.version = schema::NEWEST;
+        Ok((store, state))
     }
 
     /// Opens a state read-only, as `mork status` and `mork doctor` do with no app. With no
@@ -364,7 +335,6 @@ fn load_entity(s: &mut State, kind: &str, data: &str) -> Result<()> {
             let (account, model, closure) = serde_json::from_str(data)?;
             s.credit_closures.entry(account).or_default().insert(model, closure);
         }
-        "sandbox" => sandbox::load(s, data)?,
         "container" => container::load(s, data)?,
         "memory-file" | "memory-tally" => memory::load(s, kind, data)?,
         "owed-work" => live::load_owed_work(s, data)?,

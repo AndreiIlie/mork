@@ -110,15 +110,9 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::SeatClone { agent, .. } => (agent.as_str().to_owned(), "clone"),
         Purpose::Opening { card } => (card.as_str().to_owned(), "opening"),
         Purpose::Check { card, .. } => (card.as_str().to_owned(), "check"),
-        Purpose::JoinTest { card, .. } => (card.as_str().to_owned(), "join"),
-        Purpose::Incorporate { card, .. } => (card.as_str().to_owned(), "incorporate"),
-        Purpose::Final { card, .. } => (card.as_str().to_owned(), "final"),
         Purpose::Candidate { card, .. } => (card.as_str().to_owned(), "candidate"),
         Purpose::TrainRun { card, .. } => (card.as_str().to_owned(), "train"),
-        Purpose::Suite { card, .. } => (card.as_str().to_owned(), "suite"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),
-        Purpose::Snapshot { project, .. } => (project.as_str().to_owned(), "snapshot"),
-        Purpose::Sandbox { card, .. } => (card.as_str().to_owned(), "sandbox"),
     };
     AgentKey::new(format!("{who}/{what}"))
 }

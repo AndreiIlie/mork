@@ -76,7 +76,7 @@ fn recheck(p: &mut Poster<'_>, mut c: Card, k: Candidate, ctx: Ctx<'_>) {
     }
     let (card, clone, apart) = (c.id.clone(), k.clone, k.apart);
     c.landing = Some(Landing::Test(k));
-    let run = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target: None, apart };
+    let run = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, apart };
     let again = super::members::fresh_train_retry(p, &mut c, &run);
     p.put_card(c);
     if let Some(purpose) = again {
@@ -111,7 +111,7 @@ pub(super) fn start(
         return checked(p, c, k, &on, TestChanges::default(), ctx);
     }
     let (card, clone, apart) = (c.id.clone(), k.clone, k.apart);
-    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, cargo_target: None, apart }, ctx);
+    job(p, c, k, Purpose::TrainRun { card, commit, on, clone, checks, test, apart }, ctx);
 }
 
 fn job(p: &mut Poster<'_>, mut c: Card, k: Candidate, purpose: Purpose, ctx: Ctx<'_>) {
@@ -162,7 +162,7 @@ fn checked(p: &mut Poster<'_>, mut c: Card, mut k: Candidate, on: &Sha, flags: T
 fn held(p: &mut Poster<'_>, mut c: Card, k: Candidate, on: &Sha, rid: &CardId) {
     let Some(commit) = k.commit.clone() else { return };
     let (card, clone, on, apart) = (c.id.clone(), k.clone, on.clone(), k.apart);
-    let purpose = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, cargo_target: None, apart };
+    let purpose = Purpose::TrainRun { card, commit, on, clone, checks: true, test: None, apart };
     c.landing = Some(Landing::Test(Candidate { checked: false, ..k }));
     let why =
         format!("{rid}, the operator's review of its branch, is under way: its review card waits for `done {rid}`");
@@ -293,7 +293,7 @@ pub fn ran(p: &mut Poster<'_>, c: Card, purpose: &Purpose, run: FinalRun, ctx: C
         failures.push(words);
     } else if clones::by_builder(&c) {
         // It installed there first, so an install that failed on its own before is answered.
-        crate::decide::jobs::answered(p, &Purpose::Install { card: c.id.clone(), cloned: None });
+        crate::decide::jobs::answered(p, &Purpose::Install { card: c.id.clone() });
     }
     failures.extend(record_suite_failure(p, &mut c, &mut k, purpose, &run));
     let project = c.project.clone();

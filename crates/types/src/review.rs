@@ -219,10 +219,6 @@ pub struct Round {
     pub asked: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Verdict>,
-    /// What became of a failed round's proofs, copied into its fixer's clone; none for a round recorded
-    /// before the copy was, or one with no fixer (fac-377).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proofs: Option<Proofs>,
     /// Our card's branch head this round reads, as submitted, before its base is merged in (fac-638).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submitted: Option<Sha>,
@@ -249,25 +245,6 @@ pub struct ReportedFinding {
     pub file: String,
     pub line: i64,
     pub summary: String,
-}
-
-/// The result of copying a failed round's own proofs folder to its fixer's clone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Proofs {
-    /// Not yet copied: the failed verdict's report waits for the copy; `said` is the verdict's own words,
-    /// told when it named no findings, and `named` keeps verdict positions when duplicates compacted `Round.named`.
-    Pending {
-        said: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        named: Vec<u32>,
-    },
-    /// Copied: this many files.
-    Copied { files: u32 },
-    /// Its folder was missing or held no file: none were saved.
-    Empty,
-    /// The copy failed, for this reason: whether any were saved is unknown.
-    Failed { why: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

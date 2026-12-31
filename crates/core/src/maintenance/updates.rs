@@ -33,7 +33,7 @@ pub(crate) fn seen(
     }
     let mut p = Poster::for_ctx(state, ctx);
     p.journal("update.seen", None, json!({"tip": tip, "current": current}));
-    p.intent(Intent::StartJob { purpose: Purpose::Build { commit: tip.clone(), contained: true } });
+    p.intent(Intent::StartJob { purpose: Purpose::Build { commit: tip.clone() } });
     p.finish(&mut d);
     d
 }

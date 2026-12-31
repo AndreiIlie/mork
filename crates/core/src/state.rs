@@ -33,7 +33,6 @@ pub struct State {
     pub messages: Vec<Message>,
     pub next_seq: u64,
     pub cards: BTreeMap<CardId, Card>,
-    pub sandboxes: BTreeMap<CardId, mork_types::sandbox::Sandbox>,
     /// The containers of report cards' seats, by name.
     pub containers: BTreeMap<String, mork_types::container::Container>,
     pub notes: BTreeMap<u64, mork_types::note::Note>,

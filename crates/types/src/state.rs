@@ -286,7 +286,7 @@ pub struct Agent {
     /// turn sends a section again only when it changed. Empty for a new or compacted session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub held: BTreeMap<String, String>,
-    /// Set by older builds alone: the id of the `io/` folder that a seat on the host had for its images.
+    /// The id of its first turn's job: none for a seat not launched yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub io: Option<String>,
     /// When its latest turn that reached the model ended, for prompt-cache expiry (fac-670).
@@ -435,8 +435,6 @@ pub struct Job {
     /// The outcomes its turn may end with, read at launch (fac-872): its schema offers its role's all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outcomes: Vec<crate::reply::Outcome>,
-    /// A check run's checks folder, at the commit read when it was launched (4.7.7).
-    pub checks_at: Option<String>,
     /// What a check run was planned with, so that no later settings are credited with its result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks_by: Option<crate::checks::ChecksBy>,

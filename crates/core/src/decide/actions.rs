@@ -35,10 +35,7 @@ pub fn words(w: &ActionWhat) -> String {
         ActionWhat::MoveBase { base, target, .. } => format!("moving {base} to {}", target.short()),
         ActionWhat::CreateBoardCard { title, .. } => format!("creating the board card `{title}`"),
         ActionWhat::ChangeBoardCard { file, .. } => format!("changing the board card {file}"),
-        ActionWhat::RemoveClone { card, .. } | ActionWhat::RemoveTrain { card, .. } => {
-            format!("removing {card}'s clone")
-        }
-        ActionWhat::RemoveSandbox { card, name, .. } => format!("removing {card}'s sandbox {name}"),
+        ActionWhat::RemoveClone { card, .. } => format!("removing {card}'s clone"),
         ActionWhat::RemoveContainer { name, recorded, .. } => {
             format!("removing {}'s container {name}", recorded.agent)
         }
@@ -219,7 +216,7 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
         ActionWhat::Comment { card: c, .. } => crate::reviews::findings::commented(p, c, id, &v, ctx),
         ActionWhat::ReplyComment { card, .. } => crate::reviews::findings::replied(p, card, id, ctx),
         // An older build's take of a join moves nothing now.
-        ActionWhat::ResolveComment { .. } | ActionWhat::RemoveTrain { .. } | ActionWhat::TakeJoin { .. } => {}
+        ActionWhat::ResolveComment { .. } | ActionWhat::TakeJoin { .. } => {}
         // A starting card waits for its status writes, its own card's and each it carries' (M3.23, fac-563).
         ActionWhat::ChangeBoardCard { card: Some(c), .. } => {
             if let Some(cd) = card(p, c) {
@@ -228,7 +225,6 @@ fn follows(p: &mut Poster<'_>, id: &ActionId, what: &ActionWhat, v: &Value, ctx:
         }
         // A door call's outcome reaches its requester by its answer, or by news when asked or held (fac-1, fac-632).
         ActionWhat::CreateBoardCard { .. } | ActionWhat::ChangeBoardCard { .. } | ActionWhat::Door(_) => {}
-        ActionWhat::RemoveSandbox { .. } => {}
         ActionWhat::RemoveContainer { card, name, .. } => crate::container::removed(p, card, name, &v),
         ActionWhat::RemoveClone { card: c, run, .. } => {
             crate::memory::handed_off(p, c, *run, &v);

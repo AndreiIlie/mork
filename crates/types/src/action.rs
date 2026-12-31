@@ -36,16 +36,8 @@ pub enum ActionWhat {
     TakeJoin { card: CardId, head: Sha, tip: Sha, job: crate::ids::JobId },
     /// Push a card's branch, never forced.
     Push { card: CardId, branch: String, commit: Sha },
-    /// Push the local base's current tip to its backup; `landed` identifies the triggering landing, and `quiet` keeps
-    /// the checkout's hooks off, whatever the project's settings say by the time it runs.
-    BackupPush {
-        project: crate::ProjectId,
-        base: String,
-        remote: String,
-        landed: Sha,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        quiet: bool,
-    },
+    /// Push the local base's current tip to its backup; `landed` identifies the triggering landing.
+    BackupPush { project: crate::ProjectId, base: String, remote: String, landed: Sha },
     /// Open the card's PR in the operator's name (fac-98), or, the card having one (`pr`), give that exact
     /// PR this title and description, none for a card with no ticket (fac-111, fac-290).
     OpenPr {
@@ -150,19 +142,6 @@ pub enum ActionWhat {
         run: u32,
         #[serde(default)]
         keep_proofs: bool,
-    },
-    /// Remove one of a card's train clones, `trains/<card>-<clone>`, its jobs ended (fac-68).
-    RemoveTrain { card: CardId, clone: i64 },
-    /// Remove an ended card's Docker Sandbox, once it is proven to be the one Mork made.
-    RemoveSandbox {
-        card: CardId,
-        name: String,
-        source: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        /// A builder may have worked in it: what it left goes into the card's records first.
-        #[serde(default)]
-        save: bool,
     },
     /// Remove a seat's Docker container, once it is proven to be the one Mork made, with its Mini-Mork and its folder.
     RemoveContainer {
@@ -297,8 +276,6 @@ impl ActionWhat {
             }
             Self::RemoveClone { card, run, keep_proofs: false } => format!("remove-clone:{card}:{run}"),
             Self::RemoveClone { card, run, keep_proofs: true } => format!("remove-clone:{card}:{run}:proofs"),
-            Self::RemoveTrain { card, clone } => format!("remove-train:{card}:{clone}"),
-            Self::RemoveSandbox { card, name, .. } => format!("remove-sandbox:{card}:{name}"),
             Self::RemoveContainer { name, .. } => format!("remove-container:{name}"),
             // A lookup key only: the same call is found by comparing its request whole.
             Self::Door(c) => format!("door:{}:{}", c.scope(), crate::hash::short(&c.request())),
@@ -323,8 +300,6 @@ impl ActionWhat {
             | Self::Merge { .. }
             | Self::MoveBase { .. }
             | Self::RemoveClone { .. }
-            | Self::RemoveTrain { .. }
-            | Self::RemoveSandbox { .. }
             | Self::RemoveContainer { .. }
             | Self::Door(_) => true,
         }
@@ -356,8 +331,6 @@ impl ActionWhat {
             | Self::Merge { card, .. }
             | Self::MoveBase { card, .. }
             | Self::RemoveClone { card, .. }
-            | Self::RemoveTrain { card, .. }
-            | Self::RemoveSandbox { card, .. }
             | Self::RemoveContainer { card, .. } => Some(card),
             Self::CreateBoardCard { card, .. } | Self::ChangeBoardCard { card, .. } => card.as_ref(),
             Self::Door(c) => c.card.as_ref(),

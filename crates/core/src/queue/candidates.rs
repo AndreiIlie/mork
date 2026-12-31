@@ -37,7 +37,6 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         clone,
         commit: None,
         tree: None,
-        cargo: false,
         failure: None,
         contents: Default::default(),
         review_changes: None,

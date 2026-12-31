@@ -33,6 +33,16 @@ pub(super) fn drop_baselines(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
 /// The version whose upgrade deletes plat's work, asks and stream lines (fac-960).
 pub(super) const PLAT_GONE: u32 = 73;
 
+// A work job's start and run events name only the job: they keep its card's journal once its row goes.
+fn keep_job_lines(purposes: &str) -> String {
+    format!(
+        "UPDATE events SET card = (SELECT json_extract(j.data, '$.purpose.card') FROM jobs AS j
+             WHERE j.id = json_extract(events.data, '$.job'))
+         WHERE card IS NULL AND kind IN ('job.intent', 'job.running') AND json_extract(data, '$.job') IN
+             (SELECT id FROM jobs WHERE json_extract(data, '$.purpose.purpose') IN {purposes})"
+    )
+}
+
 const PLAT_WORK: &str = "('plat-check', 'plat-approve', 'plat-verify', 'plat-amend', 'plat-apply')";
 
 // INVARIANT: no purpose or ask kind decodes plat's, so these rows would stop a load, an ended card's reads or an
@@ -40,13 +50,7 @@ const PLAT_WORK: &str = "('plat-check', 'plat-approve', 'plat-verify', 'plat-ame
 pub(super) fn drop_plat(tx: &Transaction<'_>) -> super::Result<usize> {
     let mut changed = move_on(tx)?;
     let deletes = [
-        // A plat job's start and run rows name only the job: they keep its card's journal once its row goes.
-        format!(
-            "UPDATE events SET card = (SELECT json_extract(j.data, '$.purpose.card') FROM jobs AS j
-                 WHERE j.id = json_extract(events.data, '$.job'))
-             WHERE card IS NULL AND kind IN ('job.intent', 'job.running') AND json_extract(data, '$.job') IN
-                 (SELECT id FROM jobs WHERE json_extract(data, '$.purpose.purpose') IN {PLAT_WORK})"
-        ),
+        keep_job_lines(PLAT_WORK),
         format!("DELETE FROM entities WHERE kind = 'owed-work' AND json_extract(data, '$.purpose') IN {PLAT_WORK}"),
         format!("DELETE FROM jobs WHERE json_extract(data, '$.purpose.purpose') IN {PLAT_WORK}"),
         "DELETE FROM entities WHERE kind = 'ask' AND json_extract(data, '$.kind') = 'plat-mismatch'".to_owned(),
@@ -91,14 +95,11 @@ fn move_on(tx: &Transaction<'_>) -> super::Result<usize> {
 pub(super) const WALL_TESTS_GONE: u32 = 82;
 
 // INVARIANT: no purpose or lease kind decodes a wall-test run's, so these rows would stop a load or an ended card's
-// reads. Its start and run events name only the job: they keep its card's journal once its row goes.
+// reads.
 pub(super) fn drop_wall_tests(tx: &Transaction<'_>) -> super::Result<usize> {
     let mut changed = owe_whole_suites(tx)?;
     for sql in [
-        "UPDATE events SET card = (SELECT json_extract(j.data, '$.purpose.card') FROM jobs AS j
-             WHERE j.id = json_extract(events.data, '$.job'))
-         WHERE card IS NULL AND kind IN ('job.intent', 'job.running') AND json_extract(data, '$.job') IN
-             (SELECT id FROM jobs WHERE json_extract(data, '$.purpose.purpose') = 'wall-tests')",
+        keep_job_lines("('wall-tests')").as_str(),
         "DELETE FROM jobs WHERE json_extract(data, '$.purpose.purpose') = 'wall-tests'",
         "DELETE FROM entities WHERE kind = 'owed-work' AND json_extract(data, '$.purpose') = 'wall-tests'",
         "DELETE FROM entities WHERE kind = 'lease' AND json_extract(data, '$.kind') = 'walls'",
@@ -121,6 +122,62 @@ fn owe_whole_suites(tx: &Transaction<'_>) -> super::Result<usize> {
         super::write_change(tx, &Change::PutOwedWork(serde_json::from_str(data)?))?;
     }
     Ok(owed.len())
+}
+
+const HOST_WORK: &str = "('sandbox', 'snapshot', 'suite', 'join-test', 'incorporate', 'final')";
+const HOST_REMOVALS: &str = "('remove-train', 'remove-sandbox')";
+
+// INVARIANT: no purpose, action or lease of this build decodes these rows, so they would stop a load or an ended card's
+// reads. Only a drained state reaches this step: no job, seat or sandbox of the host's is live.
+pub(super) fn drop_host_work(tx: &Transaction<'_>) -> super::Result<usize> {
+    let mut changed = 0;
+    for sql in [
+        keep_job_lines(HOST_WORK),
+        format!("DELETE FROM jobs WHERE json_extract(data, '$.purpose.purpose') IN {HOST_WORK}"),
+        format!("DELETE FROM entities WHERE kind = 'owed-work' AND json_extract(data, '$.purpose') IN {HOST_WORK}"),
+        format!(
+            "UPDATE entities SET data = json_set(data, '$.failed_job', NULL)
+             WHERE kind = 'card' AND json_extract(data, '$.failed_job.purpose') IN {HOST_WORK}"
+        ),
+        format!(
+            "UPDATE entities SET data = json_set(data, '$.gates.slot_wait', NULL)
+             WHERE kind = 'card' AND json_extract(data, '$.gates.slot_wait.purpose') IN {HOST_WORK}"
+        ),
+        // Nothing would free an agent's lease, and its slot with it, any more.
+        "DELETE FROM entities WHERE kind = 'lease' AND json_extract(data, '$.holder') <> 'engine'".to_owned(),
+        // An ask over one of the actions deleted next could be answered no more.
+        format!(
+            "UPDATE entities SET data = json_set(data, '$.open', json('false'))
+             WHERE kind = 'ask' AND json_extract(data, '$.open') AND json_extract(data, '$.action') IN
+                 (SELECT id FROM actions WHERE json_extract(data, '$.what.kind') IN {HOST_REMOVALS})"
+        ),
+        format!("DELETE FROM actions WHERE json_extract(data, '$.what.kind') IN {HOST_REMOVALS}"),
+    ] {
+        changed += tx.execute(&sql, [])?;
+    }
+    Ok(changed + owe_under_new_keys(tx)?)
+}
+
+// Owed work is stored under its own JSON: a field that is gone would leave a key no build makes, so the work would never
+// be removed and would run again at every start.
+fn owe_under_new_keys(tx: &Transaction<'_>) -> super::Result<usize> {
+    let mut stmt = tx.prepare("SELECT id, data FROM entities WHERE kind = 'owed-work'")?;
+    let owed =
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    let mut changed = 0;
+    for (id, data) in &owed {
+        let v: Value = serde_json::from_str(data)?;
+        if research_purpose(&v) {
+            continue;
+        }
+        let w: Purpose = serde_json::from_value(v)?;
+        if w.key() != *id {
+            super::drop_entity(tx, "owed-work", id)?;
+            super::write_change(tx, &Change::PutOwedWork(w))?;
+            changed += 1;
+        }
+    }
+    Ok(changed)
 }
 
 const PURPOSES: [&str; 2] = ["research", "research-install"];

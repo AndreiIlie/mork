@@ -25,8 +25,6 @@ pub fn found(c: &Call) -> Found {
         | ActionWhat::Take { .. }
         | ActionWhat::TakeJoin { .. }
         | ActionWhat::RemoveClone { .. }
-        | ActionWhat::RemoveTrain { .. }
-        | ActionWhat::RemoveSandbox { .. }
         | ActionWhat::RemoveContainer { .. } => Found::NotDone,
         ActionWhat::Push { branch, commit, .. } => push(c, branch, commit.as_str()),
         ActionWhat::OpenPr { project, branch, title, description, pr, .. } => {
