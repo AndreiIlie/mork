@@ -15,7 +15,7 @@ pub mod web_types;
 
 use std::path::PathBuf;
 
-/// The workspace's root folder, or the one `XTASK_ROOT` names (a test's staged tree).
+/// The workspace's root folder, or the one `XTASK_ROOT` names.
 pub fn root() -> PathBuf {
     if let Some(r) = std::env::var_os("XTASK_ROOT").filter(|r| !r.is_empty()) {
         return PathBuf::from(r);

@@ -1,5 +1,5 @@
 //! The door (fac-1): parameters are typed strictly per operation. `OPS` is where `mork ctl
-//! door --help` comes from, and a test holds it equal to the types.
+//! door --help` comes from.
 
 use std::collections::BTreeMap;
 
