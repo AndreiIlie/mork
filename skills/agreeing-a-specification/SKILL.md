@@ -22,7 +22,7 @@ Before approval the checkout is read-only.
    Weigh the benefit against cost, including memory and CPU.
    Recommend abandoning the approach if warranted.
    Establish facts from the evidence yourself.
-   A file, path, count or port outside the wall is a mechanical request to the project's orchestrator.
+   A file, path, count or port outside the container is a mechanical request to the project's orchestrator.
 2. **Respect the agreed scope.**
    Start from the card, its standing decisions and the agreed documents it cites, such as a design rule or an earlier approved plan.
    Call a solution detail “the card proposes …” and judge it on its merits.
@@ -55,8 +55,7 @@ Before approval the checkout is read-only.
    Say explicitly when an answer would depart from the card, reverse a decision or need the operator's own words.
    Mark design questions with `design` true.
    A parent marks a child's question when raising it.
-   Attach a screenshot of the thing on screen in `images` from `MORK_IO` when you can render it, following the project's preview skill if it has one.
-   Otherwise say why you cannot.
+   For a page, describe what the user sees and follow the project's preview skill if it has one.
    In a full card's brief, name tables, columns, modules, routes and functions exactly in every ask and answer and explain each briefly.
    Open a question about existing code, config or schema with the relevant 5 to 15 lines in a code block, with file and line numbers on the line above.
    Follow with at most two sentences including the question.
@@ -117,7 +116,6 @@ Before approval the checkout is read-only.
    `code_shape` holds the modules, one item each, and `changes` every other item, in no fixed form.
    Every choice the operator could correct is an item: what a changed screen shows and its clicks do, what a table holds, what each changed module does, who reads or writes what, and what is removed.
    Name a screen's words as they appear on it; tables, modules and fields by their names in the code.
-   A recap that changes a page attaches its screenshot in the hand's `images`.
    A big feature groups its items in one block per part of the system (its database, engine, window and so on).
    The recap's text holds only detail under those items and never departs from them.
    On a visual card a deliverable plan's approve ask shows the deliverable's name, `What changes` from `changes`, `Decisions`, and folded `Code shape` and `Full plan` (or open prose with no sketch).

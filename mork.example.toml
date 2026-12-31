@@ -2,12 +2,14 @@
 
 [mork]
 # Optional: set `project = "mork"` only if you are developing Mork itself
-# (enables self-rebuilds on Mork's own repo).
+# (builds of Mork then run in fresh containers using that project's image).
 
-# Where the CLIs that Mork runs on the host to renew logins and read usage are; each `bin` joins their PATH in order.
+# Each bin joins PATH for sign-in, login renewal and usage reads on the host.
+# Seats and project commands use the tools and environment in the image.
 toolchains = [{ path = "/usr/local", bin = "bin" }]
 context_cap = 400000
 fresh_context_percent = 70
+# Machine-wide limit for Mork's own checks and suite runs that take slots.
 max_test_runs = 4
 web_port = 41900
 web_assets = "/path/to/mork/web/dist"
@@ -43,6 +45,7 @@ repo = "/path/to/my-app"
 base = "main"
 board = { kind = "markdown", path = "/path/to/my-app-board" }
 forge = { kind = "local" }
+# This project's share of the limit. Commands agents run directly take no slot.
 slots = 3
 # Optional: omit `test` or set it to "" when the project has no verification suite.
 test = "cargo test"
@@ -55,6 +58,7 @@ test = "cargo test"
 # preview = "PORT=$MORK_PORT npm run dev"
 
 [projects.my-app.container]
-# Written by mork init --image; never pulled or checked by init.
+# Required for every project. mork init --image writes the name without pulling or checking it.
+# Use a trusted local image with git, tar, the project's tools and a writable /work/my-app.
 # Container seats run Claude, Codex, agy or Vibe, signed in on the host and present in the image.
 image = "my-app-agents:1"

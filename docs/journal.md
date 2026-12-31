@@ -28,10 +28,10 @@ A `stance` row records each set or clear: the pool's key in `pool`, the new `sta
 A board run's `card.start` records its `run`, `mode` and optional `fixes` with the earlier card and run number.
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
-`suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite. One that ran in a container also has its `image`'s ID and its `command`.
-`suite.uncounted` records a suite that ran in a container and says nothing of the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when the clone wasn't that commit alone before or after it, new files not counted in a verification container.
-Older rows may also hold `phases` and `walled_only`, which said which of the retired walled and host runs of Mork's own suite the result covered.
-`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (0 for one in a container that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification; one that ran in a container also has its `image`'s ID and its `command`, and that run writes no `suite.result` row.
+`suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite. Current rows also have the `image` ID and `command`.
+`suite.uncounted` records a run whose result can't count for the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when the clone wasn't that commit alone before or after it, new files not counted in a verification container.
+Older rows may also hold `phases` and `walled_only`, which said which of the old runs of Mork's own suite the result covered.
+`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (0 for one in a container that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification. Current rows also have the `image` ID and `command`. That run writes no `suite.result` row.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.
@@ -41,7 +41,7 @@ A stale verdict has no bound round.
 
 ## Containers
 
-A card started in a project with `[projects.<name>.container]` has these rows, each naming its container in `name` ([container/](../crates/core/src/container/mod.rs)).
+The `container.*` rows name the container in `name` ([container/](../crates/core/src/container/mod.rs)).
 `container.named` comes before Docker is asked for it, with the seat it is for (`agent`), the `run` and the configured `image`. A verification container, a standalone review's or one for a hosted full card's candidate that Mork made on its PR's head, has no seat: its `agent` is `<card>/verify`.
 `container.created` says Docker has it, not started yet; `adopted` is true when an interrupted creation had already made it.
 `container.live` follows each check that lets its seat use it, before a turn or during one whose container stopped; `started` is true when that check started it.
@@ -52,7 +52,7 @@ A card started in a project with `[projects.<name>.container]` has these rows, e
 `container.cloned` says a report or full card's seat (`agent`) has its clone, made at commit `at` with `given` false (a report seat's starting commit is fixed), or for a full card's seat with `given` true that the builder's newer commit `at` came into it. For a review seat `round` is the round it was made for, and a later round adds a row only when that seat's clone is made for it. A verification container has one row, `at` its candidate's commit.
 `checks.result` says how a card's checks ended in a full card's builder's container or in a verification container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `failed` for a plain command that exited with a failure, `untrusted`, or `void` when the clone wasn't that commit alone before or after them, new files not counted in a verification container.
 `checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
-`login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, that waited 10 minutes for a turn on the host to renew Codex's, whose Codex has no ChatGPT sign-in, or whose agy login can't be used or may be of another account than the turn it goes on with, with why in `reason`.
+`login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, whose Codex has no ChatGPT sign-in, or whose agy login can't be used or may be of another account than the turn it goes on with, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with. `confirmed` is false when Mork can't tell whether agy's new login is of another account.
 `turn.expired` says that the access of `agent`'s agy ended before its turn had a reply: `job` is that turn, and `held` whether the seat waits for `resume` instead of going on in the same conversation by itself.
 `turn.lost` names a turn in a container that can't be finished. Its `job` and `what` identify the turn and the loss. A red ask waits for `resume`.
@@ -211,8 +211,7 @@ A seat limited to its project never reads another's, left under an id its card u
 ([views/journal.rs: `reaches_event`](../crates/core/src/views/journal.rs)).
 A `cost` row marks whether its turn held the checkout for writing.
 The retired journal writer recovery no longer selects review vendors. A review is inside or outside by
-whether it reviews our card ([reviews/gate.rs: `kind`](../crates/core/src/reviews/gate.rs)), and its seats'
-walls come from configuration.
+whether it reviews our card ([reviews/gate.rs: `kind`](../crates/core/src/reviews/gate.rs)).
 
 When `taken` accepts a moved head on a live card, the gates' results are reset to
 defaults while `clean` and `built_pending` are preserved. Current gates therefore
@@ -256,6 +255,6 @@ A measured turn with no calls records zero. Older or unread streams have no tool
 An accepted `built`, a submission or a rollover, records `build.requested` with the builder's job. Taking its clean head through the build gates records `build.submitted` with that head.
 The linked review's `review.asked` records the submitted head alongside its integration commit and the first round's measured `lines` and `files`.
 A reviewer's `child.spawned` records the topic. The `named` list on an accepted `review.verdict` identifies each kept finding by number, origin round and raiser.
-In a container card's review `review.collected` comes before it, when the verdict of a seat, `by`, brought findings out of its clone in round `n`: `new` lists the numbers they were given, `revised` those with another version.
+In a review `review.collected` comes before it, when the verdict of a seat, `by`, brought findings out of its clone in round `n`: `new` lists the numbers they were given, `revised` those with another version.
 A stalemate on a delegated or self-sustained card records `review.stalemate` on the subject with the review card, round and repeated finding numbers.
 A round held as the 6th or later failed one in a row under the current plan, and no stalemate, records `review.not_converging` on the subject with the review card, round and `failed`, the count of failed rounds in a row.

@@ -61,9 +61,9 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Under the standard bar, AGENTS.md conformance and our test style are no finding.
    Under the full bar, enforce the repository's AGENTS.md, architecture and test style wherever they apply to your topic.
    Breaking an applicable AGENTS.md rule under that bar is a finding even when the rule concerns only local readability.
-4. **Run a test only to prove a finding or for step 6's mutation check,** in a slot (`mork test --run <command>`, a narrow crate, test or filter): the checks ran before your round, and when one is configured, verification runs the whole suite beside it, on the same candidate.
-   `mork test --checks` is refused to a reviewer.
-   In a container run the command directly: no slot is taken there.
+4. **Run a test only to prove a finding or for step 6's mutation check.**
+   Run a narrow crate, test or filter directly in your clone.
+   Leave checks and the full suite to Mork.
 5. **The performance topic times every read the change adds or changes, including reads affected by a merged base.**
    Judge a locking read from its plan.
    A write stays unmeasured.
@@ -92,22 +92,20 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Jest skips `.git/` and Vite refuses to serve files from it.
    For other tests, keep your scratch files and worktrees under `.git/mork/scratch-<seat>/` in the review clone, using your short seat name (for example, `.git/mork/scratch-reviewer-2/`).
    Clean up only your own scratch folder.
-   Never remove another seat's scratch folder or its parent.
    A test those rules forbid or a missing test they require is a finding.
 7. **Prove every finding,** step by step, with the least evidence that shows it: its file and line, its summary, its proof (the source, a reproduction, a timing).
    When you find a rule broken in one case, check its related cases, each sibling path or copy that applies the same rule included, and report every broken case in the same round.
    The source alone can be the proof; write no script a reading settles.
-   When you do save an executable proof, save it in the clone under `.git/mork/proofs/`, named by its finding (`overflow.sh`), and keep that path out of the proof text.
+   Each finding is a folder under `.git/mork/findings/new/<name>/` in your own clone.
+   Give it any short name.
+   Its `finding.md` starts with three lines, `file: <path>`, `line: <a whole number from 1>` and `summary: <the problem>`, and what follows them is its proof.
+   An executable proof is its `index.sh`, always by that name, with whatever it needs as plain files beside it.
    Write it to check the correct behaviour, so it fails on the commit you review and passes once the finding is fixed, and have it reach the code through the working folder, never an absolute path to a clone, which a later round replaces.
    Whoever runs the proof sets `TMPDIR` to their own scratch folder as in step 6, under `/tmp` for JavaScript tests and in their clone otherwise.
    Anything the proof writes goes in a fresh folder it makes under `TMPDIR` (`mktemp -d`, Rust's `std::env::temp_dir()`, Node's `os.tmpdir()`).
    A test run counts as proof only if its output shows the named tests ran.
-   Rerun the same proof when you verify the fix (step 8): the clone's `.git/mork/proofs/` is kept through the rounds, a failed round's kept proofs in its own `round-<n>/` folder there.
-   Your foreman puts the proofs it keeps in the round's folder, numbered by finding, and that folder alone is copied to the fixer's clone.
-   **In a container your clone is yours alone, and each finding is a folder in it instead:** `.git/mork/findings/new/<name>/`, any short name, with your reply's `findings` left empty.
-   Its `finding.md` starts with three lines, `file: <path>`, `line: <a whole number from 1>` and `summary: <the problem>`, and what follows them is its proof.
-   An executable proof is its `index.sh`, always by that name, with whatever it needs as plain files beside it.
-   You, your foreman and the builder each run it from the root of their own clone, `sh .git/mork/findings/existing/<n>/index.sh`: it finds its files beside itself (`$(dirname "$0")`), and writes to its temporary folder alone, since a file left beside it changes the finding (set `PYTHONDONTWRITEBYTECODE=1` for Python).
+   Run a new proof from the clone's root with `sh .git/mork/findings/new/<name>/index.sh`.
+   Once it has a number, you, your foreman and the builder each run it from the root of their own clone, `sh .git/mork/findings/existing/<n>/index.sh`: it finds its files beside itself (`$(dirname "$0")`), and writes to its temporary folder alone, since a file left beside it changes the finding (set `PYTHONDONTWRITEBYTECODE=1` for Python).
    A finding that reading settles needs no script: end its proof with the observable correct behaviour or fact that a fix must establish, never with how to fix it.
    Mork takes the folder with your verdict and numbers it.
    From your next turn on it is `.git/mork/findings/existing/<n>/`, <n> its number, in your clone and your foreman's: revise it there, under the same number, and your next verdict brings the change out.
@@ -119,8 +117,8 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Run a Rust proof against the clone as it stands, never on a copy of the tree: its test builds as a small crate of its own in its scratch folder, with its own `[workspace]` table and path dependencies naming the clone's crates through the working folder (never `include!` of single files with stubs).
    A proof that disables a fix or needs a crate's private items adds its test in a scratch worktree instead, as step 6 says.
    Each revision a proof builds, the candidate, the base or a reverted worktree, gets its own Cargo target folder under `TMPDIR`.
-   A JavaScript proof resolves sibling fixtures from `__dirname`, project code from `process.cwd()` and scratch from `os.tmpdir()`, since the fixer runs its copy in `.git/mork/review-proofs/round-<n>/` from the clone's root.
-   A proof that needs a browser launches Chromium from `$PLAYWRIGHT_BROWSERS_PATH`, never from a path under `$HOME`.
+   A JavaScript proof resolves sibling fixtures from `__dirname`, project code from `process.cwd()` and scratch from `os.tmpdir()`, since the fixer runs it from the root of a different clone.
+   A proof that needs a browser uses the project's image as the `rendering-pages` skill describes, never a path under `$HOME`.
    When the project has a preview skill of its own among your skills, follow its rendering rules when proving what a page shows.
    A fake module starts from the real one's exports and overrides only what the finding needs, so the fixed code's new calls still resolve.
    The fix is the card's builder's, never part of a finding.
@@ -155,16 +153,19 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    A failed thread read retains the last successful contents, marked as stale.
    Findings listed as dropped are settled: do not raise them again.
    A change reverted since is a fix too: verify it.
-   Raise again in your verdict what isn't fixed, by its number: begin its summary with `#<n>` (`#5 …`), so it stays that finding wherever its line moved or however you word it now, and update its summary and proof to explain why it is still open on this commit (including why any attempted or claimed fix does not resolve it): on a pull request, Mork posts that updated explanation on its unresolved thread, except on a head where an `answer` was already posted.
-   In a container write that explanation into the finding's own `finding.md`, under `.git/mork/findings/existing/<n>/`, instead.
-9. **Report blocking findings** in `findings`, with the discrepancy and why it blocks in `summary`, and the evidence in `file`, `line` and `proof`.
+   Raise an open finding again under the same number.
+   Update the summary and proof in `.git/mork/findings/existing/<n>/finding.md` to explain why it still holds on this commit, including why any attempted fix fails.
+   On a pull request Mork posts that explanation on the unresolved thread except on a head where an `answer` was already posted.
+9. **Report blocking findings** in the folders from step 7, with the discrepancy and why it blocks in `summary` and the evidence in the file, line and proof.
+   Leave `findings` empty in every reply.
    For each proved discrepancy you judge nonblocking, give its file:line, code proof and reason in `hand.message`.
    On reconsideration, limit `hand.message` to the disputed points, giving the evidence and your blocking judgment for each.
    When you withdraw a finding, include the number of findings that still block in your verdict's headline.
-   Your revised verdict replaces your earlier verdict for this round, so list every finding you still consider blocking for your topic in `findings`, including undisputed ones.
-   Return `review-fail` when any finding blocks, otherwise `review-pass` with empty `findings`.
-   If you return `review-fail` with empty `findings`, Mork prompts you once.
-   Put any blocking findings from `hand.message` in `findings`, or repeat the empty `review-fail` to confirm it.
-   In a container leave `findings` empty in every reply: with a `review-fail` Mork fills it from your folders (step 7), with what you raised or revised in this round and your accepted findings that are still open, and prompts you once when there is none.
+   A revised verdict replaces your earlier one for this round.
+   Account for all blocking findings, including undisputed ones.
+   Return `review-fail` when any finding blocks, otherwise `review-pass`.
+   On `review-fail` Mork takes the findings raised or revised this round and your accepted findings still open.
+   If there are none it prompts you once.
+   Supply the missing folders or repeat the empty `review-fail` to confirm it.
    Say in `hand.message` which of them you withdraw, and why.
    The foreman weighs your verdict; you move nothing.

@@ -32,10 +32,9 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
 - **JSON.**
   `mork ctl --json '<command>'` sends one command exactly as written, `{"<name>": {<fields>}}`.
 - **Who sends it.**
-  Inside a wall, `mork ctl` reaches the engine through your job's socket, and the command is yours: the engine knows which agent's job it came from.
-  Outside every wall, on `mork.sock`, it is the operator's, unless an unwalled seat's job sends it, which is that seat's.
-  `mork ctl --as orchestrator:<project> <command>` on `mork.sock` (`orchestrator:example.com`, `orchestrator:mork`) sends it as that project's orchestrator: a declaration, not a lock, refused from any job's socket and for a project not configured.
-  A connection that belongs to no running job is refused.
+  Your container's Mini-Mork relays `mork ctl` commands as your seat, even between turns.
+  On the host, `mork.sock` takes a command as the operator's unless sent with `--as orchestrator:<project>`.
+  That declaration is refused from a container and for a project that isn't configured.
 - **Answers.**
   An accepted command prints its `ok` answer as one JSON object on stdout and exits 0.
   `findings`, `card.show`, `memory.search`, `memory.stats` and `history` answer compact: no proofs, plan texts, handoffs, file details or window-only message fields.
@@ -53,7 +52,7 @@ description: "Use before sending a mork ctl command: how fields are filled, the 
   `too_large`: a line over 1 MiB.
   `replaced`: a `wakes` waiter another `wakes` replaced.
 - **Builds.**
-  When the running mork is another build than the `mork` binary you ran, `mork ctl` and `mork test` run the running build's binary instead, so the commands are always the running build's.
+  The engine reads the commands your container relays, so `mork ctl` and `mork manual` follow the running build even when the container keeps an older binary.
 - **Effects.**
   A command's effects are committed with its answer, in one transaction.
   A command naming a card that has ended reads it back first, and acts on it as on any other.

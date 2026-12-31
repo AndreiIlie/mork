@@ -18,9 +18,9 @@ Questions nest:
 - "Wednesday.": a response, to the second request.
 - "I didn't eat today.": a response, to the first.
 
-To show the operator a layout or a mechanism, or to hand an agent a picture, put a screenshot or a diagram in your seat's `io/` (`MORK_IO`) and list its full path in the `images` of your hand (shown beside the hand's message) or of a message (carried into its recipient's turn).
-The engine copies each file, so later edits don't change it.
-`mork ctl say <place> --kind <kind> <text>` gives it too.
+Leave `images` empty in your hand and messages.
+Describe what you need to show in words.
+`mork ctl say <place> --kind <kind> <text>` sends a message from your container without images.
 The news says each message with its kind's verb: `ex-550/builder asks researcher-1: …`, `ex-550/researcher-1 answers builder: …`, `ex-550/researcher-1 notes to builder: …`.
 
 A parent seat's message to its child lands in the child's DM.
@@ -37,7 +37,7 @@ A builder's or foreman's flagged hand opens a work ask for the project orchestra
 A child's goes to its parent.
 Raise blockers the same way, ending `blocked`.
 End `working` for a decision.
-Direct requests to the orchestrator are only for mechanical needs outside the wall.
+Direct requests to the orchestrator are only for mechanical needs outside your container.
 Never send it a specification question by `say` or `messages`.
 Mork refuses messages to the operator, including updates about defaults.
 
@@ -64,7 +64,6 @@ At brief a full card's builder opens a question about existing code, config or s
 - Write everything needed to answer in the flagged message, in his terms, what the person sees and does, never code names, except a question about the code's shape, which may name tables and modules as the sketch does.
   A full card's builder at a brief names tables, columns, modules, routes and functions by their exact names in every ask and answer (`agreeing-a-specification`, step 3).
   A decision ask may carry a tiny worked example (bill 1000 = BL1 600 + BL2 400) or a rule's formula and one worked number in a line before the question; otherwise cut them.
-  A question about a state may use screenshots labelled 1 and 2, your pick after the options.
   A report he asked for may keep its full examples and formulas.
 - Start from the agreed specification and ask only what remains open or what you have reason to challenge.
   Explain a proposed departure so the orchestrator can bring it to the operator.

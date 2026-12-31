@@ -10,7 +10,7 @@ When it is unset, the operator does, and `build`, `pin` and every `reload` are r
 For a command's syntax and who may send it, run `mork ctl search <query>` or `mork ctl <command> --help`; the configuration keys are under Configuration in `mork manual reference`.
 
 Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`.
-It holds `state.db` (read it, never write it), `jobs/`, `clones/<card>/`, `mirrors/`, `records/`, `builds/`, `logins/`, `login-home/`, `login-runs/` (what sign-ins and Mork's own renewals and usage reads work in), `homes/` (each seat's home), `targets.toml` and `logs/app.log`.
+It holds `state.db` (read it, never write it), `jobs/`, `containers/<name>/`, `mirrors/`, `records/`, `builds/`, `logins/`, `login-home/`, `login-runs/` (what sign-ins and Mork's own renewals and usage reads work in), `targets.toml` and `logs/app.log`.
 When Mork runs as another user, `$MORK_HOME` names its access folder instead (`MORK_ACCESS` in the reference): this home, `mork.toml` and `mork login` are reached only as that user.
 
 ## Config and accounts (never print a secret)
@@ -18,6 +18,7 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - **`mork.toml`** (`$MORK_CONFIG`, else `~/.config/mork/mork.toml`) is the live truth for `[mork]`, `[seats.*]`, `[projects.*]`, `[slice]`, `[pools.*]` and `[tunnels.*]`.
   Read it live rather than trusting prose.
   Back it up before every change (`cp -a mork.toml mork.toml.bak-<date>-<what>`).
+  Every project needs `[projects.<name>.container]` with a local `image`. Seats and project commands run there, each seat with its own clone.
   An unknown or retired key fails startup and reload.
   Never print `web.key` or the keyed URL `mork web` prints.
 - **`targets.toml`**, in Mork's home, holds the door's targets: never read or print a credential's value.
@@ -27,11 +28,13 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   A seat's pool is the engine's choice or the operator's `pick --account`: never pick one, nor offer to.
 - **Seat CLIs:** `claude`, `codex`, `agy` and `vibe`.
   After a CLI upgrade, run a turn of a seat on it and check that it ends and `mork ctl usage` still reads its pool.
-- **Machine load:** every job runs in `mork_work.slice`, its CPU and IO weights and `memory_high` set in `[slice]`.
+- **Machine load.** Containers share `agents.slice` with `MemoryHigh=16G`.
+  `[slice]` sets weights and `memory_high` for `mork_work.slice` when the supervisor uses it for the host processes managing candidates and builds.
   Check a project's `test` command before blaming the machine.
 - **A project's checks and test:** `checks` and `test` are independently optional; omit either or set its command to `""` to disable it without running a fake test.
   Prefer a plain shell command (`checks = "cargo xtask checks"` for Mork itself): it runs via `sh -c` from the clone's root with no added arguments, no report file and no checks checkout, and exits 0 to pass or any ordinary non-zero exit (including silent runs, 134 and 139) to fail, while launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits` hold for `/resume`.
-  Legacy `checks = { command, folder }` stays readable and working through migration (`--base <fork> --json <report>`, `folder` mounted read-only and required clean); to update a legacy checkout-backed tool, back up `mork.toml` first, point `folder` and any path in `command` at the new checkout and reload.
+  Legacy `checks = { command, folder }` still takes `--base <fork> --json <report>`. Set `folder` to the checkout or a folder inside it.
+  The command runs in the clone. No host checks folder is mounted. Use paths in the clone or the image.
 - **Dropping a project:** delete its memory and notes while it is still configured (`memory.delete` and `notes.delete` refuse a project that isn't).
   Then remove its `[projects.<name>]` section, and delete `mirrors/<name>` and `records/<name>`.
   Remove a config key a card retires before that card lands.
@@ -41,8 +44,7 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
 - Never reload or restart Mork without the operator's explicit word: tell him a build is ready instead.
 - Mork builds its base branch's new tip by itself and pins it; `build <commit>` builds one by hand, into `builds/<commit>/`.
   Every pin and every completed reload points `~/.local/bin/mork` at its build.
-- When Mork's project has a `container` section, each of these builds runs cold in a new Docker container, and its image needs what `mork ctl build --help` lists.
-  If the section went before a container card's build began, put it back before you retry: `build` without it builds on the host.
+- Each build runs cold in a new container using the Mork project's image. See `mork ctl build --help` for what it needs. There is no host fallback.
 - The running build is the `runs <commit>` of the last start line in `logs/app.log` (`tail -10`), never the `~/.local/bin/mork` link, which follows the pin.
 - **Upgrading state versions 55 through 75 to 76.**
   On the previous build, finish or explicitly close live runs, resolve all open asks and held triage, and let every job settle.
@@ -58,7 +60,7 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   A state already at 76 can reload with live work.
 - **Upgrading to state version 82.**
   Remove any `[seats.echo]` table from `mork.toml` first: no seat has that name any more.
-  Reload when no run of the Mork project's suite and no `mork test --walls` run is under way; other live work may go on.
+  On the previous build let runs of Mork's own suite and its retired test jobs finish before reloading.
   Older builds can't open the state afterwards.
 - **Upgrading to state version 86.**
   Checks passes recorded before version 86 lack the typed pass stamp, so live cards run their checks once more after reload.
@@ -74,6 +76,14 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   Nothing recorded is rewritten, and live work may go on.
   Look-backs of a project with a `container` section run in containers from then on, scheduled and automatic ones too, unless it lists `copy` files.
   Older builds can't open the state afterwards: they would run such a look-back without its inputs.
+- **Upgrading to state version 96.**
+  Before reloading, give every project a `container` section with its local image. Remove project `sandbox`, `copy`, `npm_ci`, `test_file`, `data`, `toolchains`, `domains`, `ports` and `orchestrator_session`.
+  For wakes use `orchestrator_waits = true` and `wakes`. Keep `host_ports` for loopback services.
+  Remove `domains`, `ports`, `caches` and `cache_files` from `[mork]`, `hide` from its toolchains, and `wall`, `env` and `credentials` from seats. Keep `[mork] toolchains` and `env` for host account commands.
+  Finish or close live host cards on the previous build and let all named sandboxes, host jobs, owed work and retiring host seats finish there.
+  Compatible container work can continue from version 95 with Mini-Mork protocol 8. The earlier upgrade restrictions still apply to older states.
+  Finished cards keep their history. A new commit reopens an old host PR review in containers.
+  Older builds can't open the upgraded state.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

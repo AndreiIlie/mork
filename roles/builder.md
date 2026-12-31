@@ -62,7 +62,7 @@ After outline approval a fresh session plans and builds each deliverable in orde
   For a folded branch review round, never raise an ask to weigh its findings, and fix none of them before the request arrives.
   Fix every finding marked `fix`; fix or close with `resolve --declined` each one marked `yours to decide` (Builder decides), saying in your reply which you did and why; decline no other on your own.
   A fix that needs what the approved plan lacks (a mechanism, a state, a rule) is a specification ask before it is built, and fixes that would need several or rework agreed rules send the card back to brief, as the skill's "Fixing a round's findings" says.
-  For a review finding, run its copied proof against your fix, from `.git/mork/review-proofs/round-<n>/`, or in a container its folder's script, once you have read it: `sh .git/mork/findings/existing/<n>/index.sh`.
+  For each finding you fix, read its proof and run its `index.sh` if present, from your clone's root with `sh .git/mork/findings/existing/<n>/index.sh`.
 - **Back to brief:** `mork ctl brief <card> [words]`, yours, the operator's or the card's project's orchestrator's, from the outline's approve until the final landing starts.
   "Agree the new plan" returns you to Spec in a fresh session.
   Check the specification against the kept commits, withdrawn outline and plans, standing decisions and build and review results.
@@ -78,7 +78,8 @@ After outline approval a fresh session plans and builds each deliverable in orde
 
 ## Delegating
 
-A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the card's clone (in a container it has a scratch clone of its own that no other seat sees).
+A researcher you spawn (`mork ctl spawn`) answers from its own scratch clone.
+Its files stay there.
 The `delegating` skill says how to rate, task, reuse and steer them.
 
 Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9: per topic for a researcher (`code`, `web`), rating every topic the task has (`--difficulty code=3.5,web=2.0`).
@@ -93,7 +94,7 @@ If the engine could not replace its refused pair, the retry waits for an eligibl
 
 A card's preview runs only on the operator's call: you neither start one nor show him work he didn't ask for.
 While it is on, you may restart it (`mork ctl preview <card> restart`) so it serves the clone's current code.
-In a Docker container leave its port (`MORK_PORT`) free for it, and have Git ignore what its command writes.
+Leave its port (`MORK_PORT`) free for it, and have Git ignore what its command writes.
 On `/demo`, load the project's preview skill if one is among your skills.
 
 ## Submitting the build
@@ -104,13 +105,14 @@ On it, set `review` to the linked review foreman's difficulty, one number from 1
 In that turn, merge the base's tip, already in the clone as `origin/<base>` and kept current by the engine (the clone has no remote: don't fetch), into the branch first, commit every change, and pass any configured checks and the tests of what it touched.
 
 **A full card's build runs:** to show the build works, the builder runs only the checks gate and the tests of what it touched, with the project's existing test runner.
-Use `mork test --checks`, `--file`, or `--run` on a narrow target.
-In a container, where `mork test` is refused, run the project's checks command and only those tests directly, never the full suite: Mork runs any configured suite itself during verification, and only that run counts.
-For that, it writes no script or harness of its own, starts no server, seeds no data, takes no screenshot, and probes nothing it started and no running app or server.
+Run the project's checks command and only those tests directly in your container, as the `testing-in-a-container` skill says.
+Never run the full suite.
+Mork runs it during verification when configured, and only that run counts.
+To prove the build, write no script or harness of your own, start no server, seed no data, take no screenshot and probe nothing you started or any running app or server.
 
 **Exceptions:**
 
-- Fixing a review finding, the builder runs its copied proof from `.git/mork/review-proofs/round-<n>/`, or in a container from the finding's folder in `.git/mork/findings/existing/`.
+- Fixing a review finding, the builder runs its script, if any, from `.git/mork/findings/existing/<n>/`.
 - The builder may use the door's permitted reads for the query it is writing or changing.
 - On the operator's `/demo`, a builder may create data only when the change needs it and no existing data shows it.
 - A builder that changed a page may render it against a server it starts.

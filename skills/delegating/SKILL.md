@@ -23,7 +23,7 @@ Use the least work that answers the task.
   It answers its name (`researcher-2`, `reviewer-1`) and its DM (`<card>/<child>/dm`).
   In a reply's `messages`, name a child by its name (`researcher-2`, or `<card>/researcher-2`); its DM path is only `mork ctl say`'s place, and a reply's message to it is not delivered.
   It receives your task as its first request.
-  It is walled, has a session of its own, and shows nested under you in the window.
+  It has its own container and session, and shows nested under you in the window.
 - **Scout with researcher seats.**
   Read the card and what it names yourself.
   Send the rest as bounded questions the plan depends on, with no fixed roster or count.
@@ -37,14 +37,18 @@ Use the least work that answers the task.
 - **A good task names the question or review topic.**
   Give the relevant files or behaviour, the runs the Mork manual allows, and any decisions the child needs.
 - **Steer a running child:** your ordinary message to it, a reply's or a `say`'s, reaches its running turn between its tool calls.
-  A child on agy or unwalled Codex reads the message on its next turn.
+  A child on agy reads the message on its next turn.
   Send now, `mork ctl say <card>/researcher-1/dm --kind request --delivery now '<text>'`, cuts its turn and drops its reply and continues its session with your words, after it checks what already happened: for a child heading the wrong way.
   Only the command can; a reply's `messages` can't.
 - **One writer at a time.**
   A full card's builder alone writes its clone, in its writable turns after approval, and merges the base before submission and on joins.
-  On host cards, researchers work in folders of their own, the clone theirs to read only (`$MORK_CLONE`).
-  On a full card whose seats run in containers, each has a clone of its own, made at the last commit Mork took from you by then; a later one reaches it only as `origin/<branch>`, its own files unmoved.
-  On a report card whose seats run in containers, each seat has its own detached clone fixed to the report's starting commit, with no automatic install and no base updates; nothing written there reaches any other seat or Mork.
+  Each child has its own scratch clone.
+  Its files stay there.
+  On a full card it starts at the last commit Mork took by then.
+  Later commits reach it as `origin/<branch>` without moving its own files.
+  On a report it stays at the report's starting commit with no automatic install or base updates.
+  On a review each round resets the clone to that round's commit.
+  The foreman gets the reviewers' finding folders with its next turn.
 - **End your turn when only the child's work remains.**
   As the card's builder or foreman, after you send a task in your reply, with `say` or `spawn`, end `working` as soon as your independent work is done and the child's report is still outstanding.
   Never wait or poll for it in that turn.

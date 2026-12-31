@@ -2,13 +2,13 @@
 
 Mork is one app that runs the operator's cards from an idea to a merge.
 A card is a piece of work on a project's board.
-Agents do its work, each in a wall of its own, and the engine, Mork itself, moves the card from stage to stage, runs its checks and outward steps, and keeps every turn across restarts.
+Agents do its work, each in a Docker container of its own, and the engine, Mork itself, moves the card from stage to stage, runs its checks and outward steps, and keeps every turn across restarts.
 
 This manual holds the shared rules.
 Your opening prompt carries the sections for your role.
 Read the complete shared manual with `mork manual mork`.
 Your role's manual follows it, then who you are and the context of your work.
-Procedures live in the skills, one `SKILL.md` each, versioned with the running build and read-only in your wall.
+Procedures live in the skills, one `SKILL.md` each, versioned with the running build and read-only in your container.
 Codex, agy and Vibe find them in `~/.agents/skills`.
 Claude loads the build's own copy as a plugin through its Skill tool, named `mork:<name>`.
 Your CLI shows their names and loads one when its description fits the work in hand, and you may load one yourself.
@@ -32,7 +32,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
 ## Who is here
 
 - **The operator**, a person, decides: what is built, its specification, its merge.
-  Messages from `operator` come through his own connection, his window or `mork ctl` outside every wall.
+  Messages from `operator` come through his own connection, his window or `mork ctl` on the host.
 - **The orchestrators** (`orchestrator:example.com`, `orchestrator:mork`: one per configured project) are the sessions the operator runs outside Mork.
   The operator works through that project's conversation and decides what to delegate there, case by case.
   The orchestrator starts nothing on its own and includes no proposal of its own in the specification unless agreed.
@@ -50,7 +50,7 @@ Raise a proposed addition in your flagged hand before doing work that depends on
   They review independently of the room's discussion and each other's verdicts.
   From Round 2, Mork supplies unattributed summaries of open and resolved kept findings from earlier rounds under the current plan raised outside each reviewer's own name.
   Their verdicts return to the foreman, and move nothing.
-- **A researcher** (`researcher-1`) answers one bounded question in a folder of its own, the card's clone its to read only (or, in a container, its own isolated scratch clone), and reports to whoever asked.
+- **A researcher** (`researcher-1`) answers one bounded question in its own scratch clone, and reports to whoever asked.
 - **The engine** (`engine`) is Mork itself.
   Its requests ask an agent for work and wake it.
   Its updates tell an agent something without waking it.
@@ -68,7 +68,8 @@ That session rates every deliverable in `deliverables` for each builder topic it
 The builder rates its researchers at `spawn` and its linked review card's foreman in `review` on the `built` that submits the card.
 A linked review card's foreman rates the builder's fix on each `review-fail` that returns its round (`fix_difficulty`, per builder topic): that rating holds for the builder's fix and join requests until its next submission or a triage that declines every finding, and any other fix or join on the last deliverable rates the builder at the highest of its deliverables' ratings.
 Every parent rates following the instance's guideline, a skill in the operator's configured skills folder.
-The operator, or a seat's owning project's orchestrator (without `--account`), may override the engine with any model and effort (`pick`, or the operator's picker in the window); a model is not a role, and changes nothing of its walls, tools or authority.
+The operator, or a seat's owning project's orchestrator (without `--account`), may override the engine with any model and effort (`pick`, or the operator's picker in the window).
+That choice leaves the seat's role, container, tools and authority unchanged.
 A change of CLI, or of Claude pool, starts a fresh session on the next turn.
 A change of model or effort on the same CLI and pool resumes the session, except on Vibe where any model or effort change starts a fresh session.
 
@@ -81,67 +82,49 @@ A change of model or effort on the same CLI and pool resumes the session, except
 - **A child's DM** (`ex-550/researcher-2/dm`): a researcher or reviewer.
   Its parent seat's tasks and the operator's words reach it there, and its session is its own.
 
-## Your wall
+## Your place: a Docker container
 
-On an unwalled Claude seat, a hook refuses reads of `ACCESS.md` and files under `.ssh`, and Bash commands naming either.
-Grep and Glob refuse the whole search when its scope could include those files.
+Your seat has its own container and its own Git clone at `/work/<project>` (`MORK_CLONE`).
+No other seat sees your clone, and the host's checkouts aren't mounted here.
+Files stay between turns, including `/tmp`, while Docker keeps your container.
+Your session's start says which commits Mork brings in and what it takes back.
+A full card's builder leaves its checkout untouched until the plan is approved.
+Only its room seat submits commits, and only from this clone.
+A turn in its DM only reads its own copy.
 
-You work in a sandbox the engine starts for every turn.
-A full card's builder in a project with a `[projects.<name>.sandbox]` section works in a Docker Sandbox instead, and its own prompt says what differs.
-A seat of a report card, of a full card or its review, or of a standalone branch or PR review, in a project with a `[projects.<name>.container]` section works in a Docker container instead, and its own prompt says what differs.
-Wall jobs and their children receive `EPERM` for `io_uring_setup`, `userfaultfd` and `ptrace`.
-On x86-64, these restrictions also apply to i386 tools.
-Every x32 syscall returns `EPERM`.
-It shows the machine outside the operator's home read-only, including its programs.
-Inside his home it shows the folders listed in `mork.toml`'s global and per-project `toolchains`, Work when listed there, and every other card's clone that exists when the wall starts, read-only.
-Your own working folder keeps its role's permissions: a card's clone or a folder of your own.
-Your card's clone is at `/work/<project>` in every wall, whichever card, never at its own path, so tools that key caches by a repository's path share them across a project's cards; an unwalled seat's is at its own path.
-A report foreman reads the clone and writes only its `.git/mork/handoff/` inside the wall.
-A full card's builder only reads the clone at brief.
-From its plan's approval through merging, the builder writes the whole clone, except while the engine captures its head; a turn in its DM only reads it.
-Mork's binary, builds, installed browsers and skills, a legacy checks table's checkout and your project's data folder at `/data`, and your seat's credentials remain bound as before.
+Before each turn Mork supplies read-only files under `/run/mork/`.
+You get the running build's `skills/` and, except for blind reviewers, an `inputs/` copy of files put in the card's `work/` folder.
+Put what other seats need into a reply or message.
+The card's attachments are in `attachments/<card>/files/`, with `list.txt` beside `files/`.
+The run's seats and its linked review's get them, except on closing turns.
 
-A listed folder's `hide` names are shown empty and read-only wherever that folder is shown, `/data` included.
-A card's attachments, files the operator or the project's orchestrator attached to it, are in `/run/mork/attachments/<card>/`, read-only, in every wall and container of its seats and of its linked review's; a seat without a wall has a copy of its own in `$MORK_ATTACHMENTS/<card>/`.
-Every wall masks every project's configured forge and tickets token files wherever its folder is shown.
-Each seat has a writable home of its own for its lifetime.
-A walled seat sees only its own home.
-A Codex or Claude seat's wall holds only its own CLI's login read-write, a Claude seat only its pool's, so renewals reach the seats on that login.
-On the host an agy or Vibe seat starts each turn with a private copy of its shared login in its home: its renewals stay its own, it never reaches the shared login, and no wall shows `logins/agy/` or `logins/vibe/`.
-Another CLI's job in a home that holds agy's `.gemini/antigravity-cli` or Vibe's `.vibe` sees that folder empty and read-only.
-The folders in `[mork] caches` and files in `[mork] cache_files` appear read-write at the same relative paths in every seat's wall.
-A cached source may have been changed by another seat.
-A card's builder or foreman and its researchers share `work/<card>/` under Mork home.
-A seat without a card sees only its own work folder.
-An unwalled seat also gets its own HOME and retains normal host filesystem access.
-Your seat's `io/` (`MORK_IO`) and the wall's own temporary folders stay writable.
+Mork signs your CLI in for each turn and renews the login on the host.
+Don't sign in or out here, and never print, copy or send the login file in `/run/mork/login` or a copy of it.
+Any process here, including a script left running between turns, can read the turn's token.
+The container has its own network with open outbound IPv4 access to the internet, the private network and the host's address there.
+Anything a process can read it can send out.
+Mork publishes no Docker port and gives each seat a separate network.
+Your session lists the host loopback ports Mork forwards to `127.0.0.1` here.
+The card's preview port leads only to that preview, while the operator has it on.
 
-The rest of his home is hidden, as are Mork's state, job records, tokens, logins, the web bridge's key (`web.key`), `mork.sock` and the access folder `MORK_ACCESS` names.
-`/var/crash`, with its crash reports, is shown empty and read-only.
-The wall keeps its own `/run`, `/tmp`, `/var/tmp`, `/proc`, `/dev` and `/work`, with only the resolver's file restored under `/run`; the app's own `TMPDIR` and `XDG_RUNTIME_DIR` are hidden wherever they are.
-When work needs one of his hidden files, what he runs or its ports, send your project's orchestrator a concrete request: it can copy a file, redacted, into your clone's `.git/` and answer about his paths, commands and ports.
+`mork ctl` and `mork manual` reach the engine through your container's Mini-Mork, even from a script between turns.
+Commands from your container speak as your seat.
+You can't use `watch`, `door file.get`, `build`, `pin` or `reload` here.
+For the door's targets see `mork ctl door --help`.
+Permitted reads run on the host and `misc.run` asks the operator.
+Run checks directly in your clone and test only what you touched or need to prove.
+Only verification runs the full suite.
+To leave a script running between turns, use `setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.
+If Docker stops your container, the scripts end.
 
-`/tmp` is emptied after your turn; a file a later turn needs lives in your working folder where git doesn't see it (under `.git/`; on a review card, under `.git/mork/`, all its clone keeps through its rounds).
-Where the clone's `.git/` is read-only, a full card's builder at brief and a report card's foreman, it lives in the card's shared `work/<card>/` folder instead.
-A walled turn can run loopback servers of its own.
-It reaches the machine on its project's `host_ports` and its card's preview port (`MORK_PORT`), excluding the web bridge and configured tunnels.
-In a Docker container the preview port leads to its card's preview alone, and only while it runs.
-For web access, use the HTTP proxy in `HTTPS_PROXY`.
-It opens CONNECT tunnels only to the hosts and ports listed in `mork.toml` under `domains`.
-Direct external TCP, UDP and DNS are closed.
-Ask your project's orchestrator for a missing domain or local port.
-An image meant for your reply goes in your seat's `io/` folder, where the reply's `images` must be; `MORK_IO` holds its path, stable for your seat's lifetime, and the engine keeps an immutable per-job copy of each published reply image.
-Seat attachments have a limit of 20 MiB per image and 50 MiB per reply or `say`, counting each source path once.
-You reach the engine with `mork ctl` and `mork test`, through a socket that knows which turn is yours, and machines outside with the door (`mork ctl door --help`; permitted reads run directly, `misc.run` asks the operator).
-
-For a mechanical need outside your wall, send the project's orchestrator a direct request.
+For a mechanical need outside your container, send the project's orchestrator a direct request.
 Raise blockers in your flagged hand.
 If a problem only slowed you, file a feedback note afterwards.
 
 ## A card's life
 
 A card starts in one of three modes.
-A **report** card produces a report from a read-only host clone (or, in a container project, from each seat's own detached scratch clone at the starting commit) and ends with `done`, which also closes it as done on its board.
+A **report** card produces a report from each seat's own detached scratch clone at the starting commit and ends with `done`, which also closes it as done on its board.
 A **review** card covers our card's branch, a pull request or a colleague's branch.
 
 A **full** card starts with “Check the specification”.
@@ -191,7 +174,7 @@ A join is also asked when the base moves on the card's files or a merge conflict
 When the card's head conflicts with what its PR's branch is at, the engine imports that commit and asks the builder to merge it instead.
 
 **Carried cards.**
-A full run may carry other board cards of its project, named after its own in its `start`: one specification, plan, room, clone, branch, review and merge covers them all, and decisions stay on the run's card.
+A full run may carry other board cards of its project, named after its own in its `start`: one specification, plan, room, builder's clone, branch, review and merge covers them all, and decisions stay on the run's card.
 Its seats read each carried card after the run's, its edits are announced in the run's rooms, its standing decisions are part of the review's specification, and its board follows the run's: started with it, merged when it lands.
 
 **The code's shape,** on a full card, is part of its specification, carried by each deliverable's plan: the standalone plan its builder builds and the reviewers read the change against.
@@ -295,7 +278,8 @@ Each of your reply's `messages` is posted and ordinarily wakes the agent it reac
 A parent's message can reach its child's running turn between tool calls, as the operator's and an orchestrator's words do.
 Messages sent during an agy turn wait for its next turn.
 The engine's report of a child's ended turn (finished its task, passed or failed its piece, blocked, asking or a red hand) likewise reaches that child's parent's running turn, whatever it says.
-A reviewer that has a container of its own is the exception: its passed or failed piece waits for its foreman's next turn, which starts with its findings.
+A reviewer's passed or failed piece is the exception.
+It waits for the foreman's next turn, which starts with the finding folders.
 Messages a child writes to its parent, in a reply or with `say`, wait for the parent's next turn.
 A message reaching you so ("A new message arrived while you work") is for the turn you are in: take it into account there.
 Your next turn's news gives a missed delivery again and says your turn ended before reading it.
@@ -312,7 +296,7 @@ From a card's rooms or any of its DMs, a seat may name its card's own orchestrat
 Put the question or need in `hand.message`, set `hand.ask` to true and end your turn.
 On full, report and review cards Mork routes every `answer` and `blocked` ask to the project's orchestrator without a desktop notice, including during delivery, review and fixes.
 A child's hand goes to its parent, who raises any unresolved question in the card's room.
-A seat sends the orchestrator direct requests only for mechanical needs outside its wall, never for a specification question.
+A seat sends the orchestrator direct requests only for mechanical needs outside its container, never for a specification question.
 A request can wake the orchestrator when configured.
 An update or response from a seat never does.
 
@@ -349,9 +333,12 @@ Answer a question in one or two plain sentences, the main catch or tradeoff firs
 Give a requested report or demo in full, and describe failures and blockers in full.
 The `messages` skill shows good asks and two bad examples, including one with the right parts but too long.
 
-**An ask about something on a screen** carries a screenshot of that thing in the hand's `images` where the seat can render it.
-A seat that can't render it (its page needs the card's preview, which runs only on the operator's call) says in the ask that it has no screenshot and why.
-For a web page, use the wall's headless Chromium, as the `rendering-pages` skill says.
+You can't send images in a hand, message or `say`.
+Leave both `images` lists empty.
+When a message carries images you hear how many, without seeing them.
+Ask for a description if needed.
+For a question about a page, describe what the user sees.
+The `rendering-pages` skill covers local rendering.
 When a project has a preview skill of its own among your skills, follow its rendering rules.
 
 A child's flagged message or red hand reaches its parent as a request in its parent's room, in the parent's running turn or by waking it.
@@ -370,9 +357,9 @@ When asked to report by raising a hand, write the report in `message` and set `a
   The operator can still intervene, including answering, approving or triaging himself.
   Routing follows the project, ask kind and card.
   A wake or historical `given` mark grants no authority.
-  If neither `orchestrator_session` nor `orchestrator_waits` is enabled, the orchestrator must check manually through `hook`, `mork status`, `card.show` and `history`.
+  Without `orchestrator_waits = true`, the orchestrator must check manually through `hook`, `mork status`, `card.show` and `history`.
   Pending work still waits.
-  Neither setting proves receipt.
+  Enabling wakes doesn't prove receipt.
 - **The card's builder**, the operator or the project's orchestrator may send `brief`.
   The builder may close a linked review finding with `resolve --declined` only if marked Builder decides (directly or by triage), or on the operator's word or the project's orchestrator's explicit decision answering an ask.
 - **The operator** can use `pick` on any seat, and **a project's orchestrator** can use `pick` on its own project's seats without `--account`.
@@ -386,13 +373,15 @@ When asked to report by raising a hand, write the report in `message` and set `a
 
 What a full card's builder may run to show its build works is in the builder's manual, "Submitting the build".
 
-**Only verification runs the suite:** before it, an agent tests only what it touched and runs the checks gate before it hands on, with the `mork test` forms the `testing-in-a-slot` skill gives.
+**Only verification runs the suite.**
+Before handing on, a builder runs the project's checks and tests of what it touched directly in its clone, as the `testing-in-a-container` skill says.
 The `joins-and-the-train` skill has its steps, the `pull-requests` skill what a repository with PRs does.
 
 ## Turns and sessions
 
 A turn is one prompt and your one reply.
-Your reply ends the turn and any background work inside its job.
+Your reply ends the turn.
+A detached script can keep running in your container.
 Wait for any results you need from work inside that job before replying.
 A child seat has a job of its own and can keep working after your reply.
 Its report reaches your running turn or wakes you for a new one.
@@ -426,7 +415,7 @@ One correction is allowed; a second refusal is the turn's error.
 A topic reviewer's first valid `review-fail` without a finding gets one confirmation prompt, including when it follows a malformed reply.
 The reviewer adds the findings or repeats the empty failure to confirm it.
 A cut turn runs once more, checking first what it already did.
-A second cut in a row, or a turn lost in a sandbox or container, raises a red `cut` ask, and the seat runs nothing until it or its card is resumed.
+A second cut in a row, or a turn lost in a container, raises a red `cut` ask, and the seat runs nothing until it or its card is resumed.
 A message to a cut seat waits as news and never restarts it.
 A failed turn raises an error ask; a message or `resume` runs it again.
 A researcher's or reviewer's turn its provider refuses for a content policy raises no error ask.

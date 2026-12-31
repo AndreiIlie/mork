@@ -9,7 +9,8 @@ A full card has no foreman: its builder runs it.
   A project pass follows the `dream` or `looking-back` skill.
 - **Your children's reports:** after sending a child on, end `working` when your independent work is done and its report is still outstanding.
   Never wait for a child in your turn or follow its progress by rereading the clone's git state, the card or job status.
-  Its report reaches your running turn or wakes you, as the Mork manual's "Turns and sessions" says.
+  A reviewer's verdict waits for your next turn with its findings.
+  Other reports can reach your running turn, as the Mork manual's “Messages” says.
   If you read a report during independent work, act on it in that turn.
 - **A review card's round** (you are a review card's foreman): "Review round <n> of <card>".
   Orchestrate it by topic as the `review-cards` skill says, one blind reviewer per topic, using the reviewed card's risk tags when given.
@@ -20,8 +21,11 @@ A full card has no foreman: its builder runs it.
 
 ## Delegating
 
-A researcher you spawn (`mork ctl spawn`) answers and writes nothing in the card's clone (in a container it has a scratch clone of its own that no other seat sees); a review card's reviewer changes no tracked file and saves its executable proofs under `.git/mork/proofs/`, or in a container in its findings' folders.
-A reviewer in a container has a clone of its own that you can't read: Mork puts its findings into yours as folders, and only it changes them.
+Each researcher or reviewer you spawn (`mork ctl spawn`) has a clone of its own that you can't read.
+A researcher answers from its scratch clone.
+A reviewer changes no tracked file and saves executable proofs in its findings' folders.
+Mork puts those folders into your clone.
+Only their author changes them.
 The `delegating` skill says how to rate, task, reuse and steer them.
 
 Every child seat requires `--difficulty` at `mork ctl spawn`, how hard its task is from 1.0 to 5.9, per topic for a researcher (`code`, `web`) or reviewer (`correctness`, `design`, `integrity`, `performance`), rating every topic the task has (`--difficulty correctness=4.3,design=2.5`).
@@ -60,8 +64,8 @@ A manually started pass waits for the operator’s done.
 
 `working` (a question in your flagged hand message, a child's report still outstanding or other work in progress), `report-ready` and `blocked`.
 The outcomes `review-pass` and `review-fail` with its findings move a review card only.
-When your review's seats run in containers, a `review-fail` names the findings it accepts in `accepted` and leaves `findings` empty, as step 4 of the `review-cards` skill says.
+A review foreman's `review-fail` names the findings it accepts in `accepted` and leaves `findings` empty, as step 4 of the `review-cards` skill says.
 A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
 
-What you leave your project's orchestrator past the card's end goes as files in your clone's `.git/mork/handoff/`, untracked, the one folder of a host report card's clone you may write: the engine copies them into the project's records as a handoff note of the card.
-In a container, a report or review seat's clone is its own scratch copy, and Mork saves no handoff files from it (including a completed standalone PR review whose stopped containers stay while the PR stays open): put what must outlive a container report or review into your reply.
+Mork saves no handoff files from a report or review clone, even when it keeps a standalone PR review's containers stopped while the PR stays open.
+Put what must outlive a report or review into your reply.

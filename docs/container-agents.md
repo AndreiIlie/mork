@@ -1,11 +1,11 @@
 # Seats in Docker containers: the disposable run
 
-In a project with `[projects.<name>.container]`, each seat of a report card or look-back, of a full card and its review, or of a standalone branch or PR review, runs in a rootless Docker container of its own.
+Every project needs `[projects.<name>.container]`. Each seat has its own rootless Docker container and private clone, on report cards and look-backs, full cards and their reviews, and standalone branch and PR reviews.
 The [reference](../manuals/reference.md) describes the setting and its behaviour under `### container`.
 This page is about trying it, and about what to know before giving it a real account.
 One script runs it on a host you can throw away, in one of eleven ways: a report card with stand-ins for Claude and Codex, a full card from its start to its landing, a full card with a preview, a branch's reviews, pull request reviews, full cards through their pull requests, the look-backs or Mork's builds of itself with the same stand-ins, or a report card with the real CLIs, made-up accounts and a stand-in for their providers: Claude and Codex, agy alone, or Vibe alone.
-[Before a real account](#before-a-real-account) is for whoever would run it for real, and [a live trial](#a-live-trial) says what has run with one.
-[The live check](#the-live-check) is the least that shows a report card whole, and [a full card's pilot](#a-full-cards-pilot) takes one from its start to its landing.
+Read [Before a real account](#before-a-real-account) before using one. [A live trial](#a-live-trial) records two early reports.
+The [manual report exercise](#manual-report-exercise) takes a report card through a run with real accounts, and [a full card's pilot](#a-full-cards-pilot) follows a change through landing.
 
 ## What the host needs
 
@@ -23,12 +23,10 @@ One script runs it on a host you can throw away, in one of eleven ways: a report
 - Rootless Docker's default setting that disables host loopback, and internet access for the run with stand-ins.
   The run with the real CLIs needs a host without it.
 - No cloud metadata service that containers could reach: Mork doesn't block one, and agents could obtain its credentials.
-- `git`, `tar`, `python3` and a `bwrap` that can make a user namespace.
-  Mork uses `bwrap` for host-mode cards and reports alone, such as the host project in the real-CLI, builder and look-back runs.
+- `git`, `tar` and `python3`.
 - A local base image with Node, Git, `tar`, glibc 2.35 or newer, `libgcc_s` and a user `node`.
-  Use `docker pull node:24-trixie` for the report, builder, preview, branch review, PR review and look-back runs (every container card now needs Git and `/work/<project>`).
+  Use `docker pull node:24-trixie` for the report, builder, preview, branch review, PR review and look-back runs.
   Without CLIs and system certificates this base alone is [no image for live agents](#an-image-for-live-agents).
-  The builder's, the PR review's and the look-backs' runs also run that image's Node on the host, which needs `libstdc++6` there.
   For both demos and live agents, use glibc 2.39 or newer to avoid a loader warning on Mork builds with a weak dependency on `GLIBC_2.39`.
   Older compatible images still work, but the warning on stderr can break JSON parsing when combined with stdout.
 - Two `mork` binaries of the commit to try, built on that host or on one with the same or an older glibc.
@@ -81,7 +79,9 @@ The exit code is 1 when a check failed.
 
 **What runs.**
 A real Mork, with its own home, configuration, board, repository and logins with made-up tokens in `/tmp/mork-demo.*`.
-It verifies that a container project listing `copy` files refuses a look-back and a report start, then starts a report card whose foreman spawns initial and late researchers and runs a direct-message seat, each with its own detached container clone at `/work/demo` fixed to the starting commit (no host working clone or automatic install, skills and inputs delivered, scratch and `.git/mork/handoff/` isolated, pinned commit preserved across base advance and container-loss recovery, and cleaned up on `done` and `close`).
+The report card's foreman spawns initial and late researchers and runs a direct-message seat.
+Each has a detached clone at `/work/demo` fixed to the starting commit, even after the base advances or a lost container is replaced.
+The script checks delivery of skills and inputs, isolation of scratch files and `.git/mork/handoff/`, absence of an automatic install or host clone, and cleanup on `done` and `close`.
 `claude` and `codex` in their containers are small Node programs, [one](container-agents-demo/claude) speaking Claude's stream format and [one](container-agents-demo/codex) Codex's app-server requests.
 Each shows the account of the login it was handed and does what `@demo` lines in its messages say.
 [run.py](container-agents-demo/run.py), with the helpers in [common.py](container-agents-demo/common.py), sends those lines with `mork ctl`, changes the made-up logins, kills parts of the setup, and compares what Mork saved.
@@ -112,7 +112,7 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 
 [builder.py](container-agents-demo/builder.py) takes one full card of two deliverables from its start to its landing:
 
-- The full card gets its one clone in its builder's container, where the project's install runs before the first turn.
+- Mork installs the project in the builder's clone before the first turn.
 - A commit and a change made before the plan's approval hold the request to build back until the builder has put its checkout back.
 - `built` with an uncommitted file is sent back, and a clean commit is taken into Mork's own repository, where the script compares it with the container's.
 - A researcher gets a clone of its own, with nothing installed in it, and its commit goes nowhere.
@@ -140,14 +140,11 @@ The repository brings an install, checks and a suite of its own: shell scripts o
   It brings Git hooks among its files, and the checkout is set to run them, with a file-system monitor of its own.
   The backup, a bare repository beside it, refuses the first push: a red ask names it, and `action.retry` brings the commit there.
 - The builder's clone holds a commit, a loose file and a handoff by then, and the script finds them in the project's records.
-
-- A second project without the section has a card too, whose two seats run on the host with the same stand-in and no wall.
-  Its commit brings the same hooks, and its landing and its backup push set them off and the checkout's file-system monitor, as they always did.
 - A third full card, started with `--visual` and an attached reference, verifies read-only attachment delivery to the builder, operator-only outline and plan approvals with orchestrator `approve` refused, attachment freeze after outline approval, `brief` withdrawal and reattachment, live `visual --off` and `visual` switches, the updated attachment in the linked review foreman's container, and inherited visual mode on rerun.
 
 The Git hooks and settings that the builder and the reviewer plant in their clones would leave a file on the host if Mork ever ran them there, and so would the project's commands and the hooks that the landed commit brings.
 None does, at the refused push and its retry either.
-The four candidates of the three cards are each made in a container of their own, and nothing of those is left.
+Each merge candidate is made in its own container, and the script checks that those containers are removed.
 
 ## The preview's run
 
@@ -169,8 +166,7 @@ The page it serves is a small Node server in the scratch repository, which liste
   Its `start` and `stop`, and every command of another seat, are refused.
 - The card's researcher gets the page at the same number on its own loopback.
 - The other project comes to list the port by a change in Settings, and the preview's own project by an edit of `mork.toml` with Mork away.
-  Containers made after that, of either project, get nothing on that port, though they listen on it, and neither does the host's side of a wall.
-  The script hands that program a listener as a wall does: no seat of the run has a wall.
+  While the preview is running, a new container of another card gets nothing on that port through `host_ports`.
 - A `stop` ends all that the preview started, and a process that the seat left running goes on.
   A service of the host then takes the port: the project that lists it reaches it, the card's researcher doesn't, and a start of the preview is refused without cutting the service's connection.
 - The preview runs again by itself after Mork's absence, a reload to the other build and the loss of its Mini-Mork, each time once.
@@ -191,7 +187,6 @@ Each of the project's commands waits until the script lets it go on, so that it 
 
 [review.py](container-agents-demo/review.py) has one branch reviewed again and again:
 
-- A project that lists `copy` files is refused, and nothing is made.
 - The branch, merged with a base that moved, is installed, checked and tested in a container that no seat has.
   Its clone is at that commit, it has no login and no mount of a checkout, and what it asks of Mork is refused.
   Its Mini-Mork is killed during the checks and Mork itself during the suite, and each command counts once.
@@ -205,7 +200,7 @@ Each of the project's commands waits until the script lets it go on, so that it 
 - The last correction passes, every finding is settled, and the clean-up takes their folders.
 - The same commit reviewed once more has its checks run again and its suite remembered.
   Once the image's name stands for another image, the suite runs again too.
-- In a project without checks, a branch whose suite is remembered gets no container at all.
+- In a project without checks, a branch whose suite is remembered needs no verification container.
 - `close` during an install leaves nothing.
 - A branch that conflicts with the base ends its review with the path and both commits named, and gets no container for the project's commands.
 - Without the project's image, a candidate isn't made and a red ask says so.
@@ -213,8 +208,8 @@ Each of the project's commands waits until the script lets it go on, so that it 
   Its process on the host is killed: the container and its folder go, and `resume` makes the candidate again.
   With `DEMO_RESTART_DOCKER=1` Docker is also stopped meanwhile, unless another container runs there: a `resume` without it is refused in words that name Docker, and one after its return goes through.
 
-The host runs nothing for the review, and nothing is left of the containers that made its candidates.
-Mork records those as no seat's, so a job of theirs has no `container` and its `wall` is `none`: the run knows it by its command, `container-candidate`, and by `MORK_CANDIDATE_IMAGE` in its environment.
+Git makes each candidate in a separate container. The host runs no project command.
+The candidate job has no seat's `container` field. The script identifies it by `container-candidate` and `MORK_CANDIDATE_IMAGE`.
 
 ## The PR review's run
 
@@ -298,14 +293,14 @@ It takes one to two minutes, with the image, the stand-ins and the clean-up of t
 
 [pr.py](container-agents-demo/pr.py) runs a local simulated GitHub REST and GraphQL server backed by bare Git repositories and covers:
 
-- Refusals and exclusions: fork PRs, `copy` projects and unfit `checks` projects are skipped automatically and refused manually; a `lookback` of a `copy` project is refused.
+- Automatic PR review skips fork PRs and projects whose checks can't run in containers. Manual review refuses them.
 - Automatic base PR review with a moved base merged in: isolated verification container (no agent, no login, `mork ctl` refused, no host checkout mount), parallel suite and round, verification container removed while the round stays open, clean inline comments and a failed-suite comment posted.
 - Stopped seat containers: after posting, the foreman and both reviewers stop in Docker with no login and no Mini-Mork while findings stay on the host.
 - Colleague thread replies, retry and selective restart: a new commit reads colleague replies on the host before round 2, a tracked-file mutation holds the verification run behind a red ask and `resume` runs in a new container, the foreman and `reviewer-1` restart in their same container IDs while `reviewer-2` stays stopped, `reviewer-1` runs its kept script and resolves thread #1, `reviewer-2` restarts and drops #2, and a clean round posts `No findings.` and stops all three containers again.
-- Compatible reload, `rereview` and external removal: reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs; `rereview` reopens an ended host PR review of a hosted full card in containers while the full card stays on the host, imports the open host finding, its proof script and its sibling fixture under `#1` so it can be re-raised and copied into the host builder's clone under `.git/mork/findings/existing/1/`, then resolves `#1` on a follow-up `rereview`; deleting `reviewer-1`'s stopped container with `docker rm -f` recreates it cleanly with a fresh session, its original task and finding #3 on the next commit without a red ask.
+- Reloading to `OTHER_MORK_BIN` preserves all three stopped container IDs. After `docker rm -f` removes `reviewer-1`'s stopped container, the next commit gives it a new container, a fresh session, its original task and finding #3 without a red ask.
 - Plain manual `review`, `reword` and `answer`: an untagged non-base PR starts on `review`, a finding hitting `[internals] words` is returned once, refused on post and posted cleanly after `mork ctl reword`, and a second manual `review` restarts its stopped container, reads a colleague reply and answers it with `mork ctl answer`.
 - Tagged non-base PR (`origin/release`) and the upgrade exception: `pin`, `reload` and a plain start of `INCOMPAT_MORK_BIN` are refused while a PR review is live; `pin` and `reload` succeed once only stopped completed-PR containers remain, discard those four incompatible containers directly on startup, and recreate fresh protocol-9 containers preserving finding #3, its script and the recreated reviewer's original task on the next commit.
-- Manual `review.merge` (approval merging) and external PR closure remove all stopped containers, networks and folders, with nothing run on the host for container reviews: Git makes their candidates in containers of their own.
+- Manual `review.merge` and external PR closure remove the stopped containers, networks and folders. Git makes the candidates in containers and no project script runs on the host.
 
 ## The hosted full cards' run
 
@@ -318,12 +313,9 @@ Its image, its stand-ins, its folder and its clean-up are those of the builder's
 [forges.py](container-agents-demo/forges.py) has the simulated Bitbucket and GitHub: servers on the host's loopback whose branches are bare Git repositories in the scratch folder.
 Each repository writes down every update of a branch, so that the script can tell what was pushed, and how often.
 
-[hosted.py](container-agents-demo/hosted.py) takes four full cards from their start to a merged PR, one on the host and three in containers:
+[hosted.py](container-agents-demo/hosted.py) follows three full cards through their pull requests.
 
-- On the host, with Bitbucket: somebody replaces the PR's branch by a commit that conflicts, while the card's head holds the base already.
-  Once the alarm is acknowledged the builder is asked to merge the PR's head, which its clone has under a name of its own, and `origin/master` stays.
-  The merged commit updates the same PR and merges on approval.
-- A project with `copy` files and one with checks that no container can run are refused, and nothing is made.
+- Mork refuses a project with checks that can't run in a container before it starts a card.
   The first card runs in visual mode, refusing orchestrator `approve` and waiting for operator `approve` on both its outline and its deliverable plan.
 - With Bitbucket, a first commit fails its suite and gets a reviewer's finding, and the forge has no branch, push or PR.
   The corrected commit passes.
@@ -332,25 +324,22 @@ Each repository writes down every update of a branch, so that the script can tel
   The base moves first, so the approved head merged with it is checked in a verification container without a login, a forge token or a checkout of the host's.
   The builder answers a message meanwhile.
   Docker loses that container, and the card waits behind a red ask.
-  With the project's section taken out, `resume` is held again and the host runs nothing in its place.
-  With it back, a new container has the same commit.
+  `resume` creates another verification container at the same commit.
   Its pass pushes nothing, and the approved head merges.
 - A second card there gets two pushes from somebody else.
   The first merges without a conflict: acknowledging it publishes nothing, its merge fails the suite in a verification container, the builder reads that suite's whole log in its own container, and with the builder's fix the next one passes there and updates the same PR.
   Docker loses the idle builder's container during that first run, and the next one gets the project's install while the run goes on.
   The PR's own review, which the outside push starts, fails its suite and has a finding: the builder has that log and that finding's folder in its container too.
   An approval given to the outside commit doesn't count for the merge that is published, and the operator is asked again.
-  The second push conflicts, and goes as it did on the host.
+  The second push conflicts. After acknowledgement the builder gets a request to merge the PR's head, imported alongside `origin/master`.
   Docker loses the idle builder's container after the request to merge that commit, and the next one's clone has it again.
 - With GitHub, and shorter: Mork is killed before the forge made the PR, and then makes one.
   The project merges by hand, so an approval merges nothing.
   An outside push is verified and published as on Bitbucket.
   Another is under verification, and the builder in a turn, when the PR is merged by hand: the card lands, and both end.
 - At the end no container, network or clone is left.
-  For the cards in containers the host ran nothing: Git made their candidates in containers of their own.
+  Git makes each candidate in its own container. No project command runs on the host.
   Each commit that Mork pushed was pushed once, after its review passed.
-
-The host's card comes first for a reason: a Mork from before `96bea253` leaves its builder without that request, so the run stops there.
 
 ## The look-backs' run
 
@@ -359,12 +348,10 @@ DEMO_LOOKBACK=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
 Its host, its stand-ins, its folder and its clean-up are those of the runs above, and it needs no internet.
-One more project runs its seats on the host, with the same stand-in, and another lists `copy` files.
 The landings, the failed tools and the quota stances that the look-backs read are made up in the scratch folder.
 
 [lookback.py](container-agents-demo/lookback.py) covers:
 
-- A look-back of the project with `copy` files is refused, and nothing is made.
 - Deep Sweep, started by command: the foreman, its researchers and its direct-message seat each have a detached clone at the commit it started on, and the same read-only `lookback.json`.
   The host has no clone, port, clone job or install of it.
 - A proposal that cites three files of 800 KiB is filed with their names, while a text or a task given in a file or on standard input still arrives.
@@ -377,8 +364,7 @@ The landings, the failed tools and the quota stances that the look-backs read ar
 - Dream reads the operator's words on the card that landed.
   Its foreman edits the project's memory and deletes lessons at once, in its turns, between them and after `report-ready`, and a script it left running is refused while its container stays live past manual `done` or automatic completion.
   Its researcher and its foreman's direct-message seat are refused both.
-- A look-back of the project on the host has its clone, its port and its inputs there, as before.
-- An auto Dream starts by the spare quota of the pools its own foreman can run on: agy's lowers the bar on the host and in containers, and starts the host's, Claude's starts the one in containers, and the project with `copy` files neither starts nor holds the others back.
+- Spare quota for agy lowers the threshold for both projects and starts an automatic Dream for `solo`. Claude's spare starts one for `demo`.
 - After the daily clean-up no clone, inputs or container folder of a look-back is left.
 
 ## The self-build's run
@@ -395,7 +381,7 @@ EOF
 DEMO_SELF_BUILD=1 BASE_IMAGE=mork-build:1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
-When Mork's own project has the section, Mork builds itself in a new container for each release, as the [reference](../manuals/reference.md) says under `### build`.
+Mork builds itself in a fresh container from its project's image each time, as the [reference](../manuals/reference.md) describes under `### build`.
 This run shows that, on the host of the runs above, with an image that has Rust and a C compiler beside Node.
 Build `MORK_BIN` from a commit, not from a changed checkout.
 `DEMO_SOURCE` names the checkout whose last commit the last scene builds: this one unless it is set.
@@ -412,8 +398,6 @@ In [selfbuild.py](container-agents-demo/selfbuild.py) Mork's own project is firs
   With `DEMO_RESTART_DOCKER=1` Docker is also stopped during one, unless another container runs there.
 - A full card of Mork's own project lands, and its landing owes a build in a container.
   Its seat is refused `build`, `pin` and `reload`.
-- The section is removed before another card lands: the commit lands, its build is refused, and neither the look at the base nor a restart builds it on the host.
-  With the section back a retry builds it in a container.
 - `mork build` works so with no Mork running.
 - The real source is built cold, and the program that comes of it starts on the host.
 
@@ -432,12 +416,10 @@ Put everything in place, take the host offline, and start it:
 REAL_CLIS=$HOME/real-clis MORK_BIN=target/demo/mork OTHER_MORK_BIN=target/demo/mork-other docs/container-agents-demo.sh
 ```
 
-It takes about half an hour, 10 minutes of which are one wait that Mork cuts off.
 It stops before anything of Mork's runs when the host or a container can open a connection to a provider: `api.anthropic.com`, `platform.claude.com`, `chatgpt.com` or `auth.openai.com`.
 
 **What runs.**
 The same real Mork, card and two seats, with the real CLIs both in the containers and on the host, where Mork renews logins and reads Codex's usage through them.
-A second project without containers has a card too, whose two seats run on the host itself, without a wall, on the same logins.
 [provider.py](container-agents-demo/provider.py) answers for both providers on the host's loopback, at one port for the containers, which reach it through `host_ports`, and at one for the host, so each request shows where it came from.
 The CLIs reach it as a proxy, by `HTTPS_PROXY`.
 In the containers they trust the certificate made for the run through the image's system bundle, which the script puts it in; Claude's `NODE_EXTRA_CA_CERTS` names that same file.
@@ -536,8 +518,11 @@ The image names an API key in its environment and in `~/.vibe/.env`, and another
 
 ## What has been shown, and where
 
-**In the build sandbox** there is no Docker daemon.
-The built Mork ran against a stand-in for Docker's API whose containers are ordinary processes of the host, with the kernel's cgroup files and Mork's own sandboxing replaced.
+These are observations from the builds named below. They include earlier trials with host seats and host candidate jobs.
+The current scripts above exercise container runs only. The counts here belong to the earlier scripts.
+
+**During development** there was no Docker daemon in the build environment.
+The built Mork ran against a stand-in for Docker's API whose containers were ordinary processes of the host, with the kernel's cgroup files and the isolation code replaced.
 Three scripts of 69, 39 and 48 checks, not kept in the repository, ran there beside this one.
 At `b867f47a`, 124 other cases passed there, mostly refusals and faults.
 At `1538f328`, the builder's run passed all 64 checks twice, and 31 targeted cases passed all 126 checks.
@@ -559,7 +544,7 @@ The script now checks the foreman's resolution in the journal.
   The commit that was checked, tested and reviewed is the one that landed and reached the backup.
 
 [The pilot's image](#the-image) was built there earlier, at commit `65dd1cd8`, from `node:24-bookworm-slim` with the same two CLIs, and its two checks exited with 0.
-The pilot's project, settings and card went from their start to the backup in the build sandbox alone, with stand-ins, without `mork init` and the `docker` commands.
+The pilot's project, settings and card went from their start to the backup in the build environment alone, with stand-ins, without `mork init` and the `docker` commands.
 
 Six runs ended early or with failures, and each led to a fix:
 - Docker refused its own start time when Mork passed it back to read a container's log.
@@ -577,10 +562,10 @@ Six runs ended early or with failures, and each led to a fix:
 
 ### A full card's builder
 
-What the list under [The builder's run](#the-builders-run) says was shown in both places.
+The builder's scenario at the time was shown in both places.
 Only the disposable host shows it with real mounts, with the image's own user as the owner of the clone, and with real containers being lost and removed.
 
-Only the build sandbox shows these:
+Only the build environment shows these:
 
 - `start` refuses each kind of full card that can't run in containers yet, and nothing is made.
 - An image without Git, with a repository of its own, with files that the project neither tracks nor ignores, or with a folder of another user ends in an ask that names the cause.
@@ -624,7 +609,7 @@ Only the build sandbox shows these:
 - A reviewer, a foreman and a builder whose container was replaced have their findings again, and a review's folders go from the host with the first daily clean-up after it ended.
 - A card closed during a round leaves no container, and nothing of its review's clones is kept.
 
-Two more things about Git in the project's checkout on the host were tried in the build sandbox alone:
+Two more things about Git in the project's checkout on the host were tried in the build environment alone:
 
 - A Mork that crashed on either side of a landing's merge finished the landing and its backup once, and no hook and no file-system monitor of the checkout ran.
   That was a card on the host that had passed its verification before its project got the section.
@@ -633,7 +618,7 @@ Two more things about Git in the project's checkout on the host were tried in th
 ### A full card's preview
 
 Nothing of [the preview's run](#the-previews-run) has been shown on real Docker yet.
-In the build sandbox it ran against another stand-in for Docker's API, not kept in the repository, whose containers are ordinary processes with folders and a loopback address of their own.
+In the build environment it ran against another stand-in for Docker's API, not kept in the repository, whose containers are ordinary processes with folders and a loopback address of their own.
 There 52 of its 53 checks passed.
 The one that failed looks for a single listener on the preview's port, and can't pass there: the host and the containers share one network, so it also saw the page's own server.
 For the same reason that run says nothing of a real container's network, mounts, users or cgroup, by which Mork knows a container's own processes.
@@ -648,7 +633,7 @@ The guard now waits until a process with more than one thread has ended whole.
 In each run the host ran only the Git jobs that made the candidates, of 67 jobs in all, and no container, network, image or folder was left.
 The builder's run passed its 64 checks there too at `f64c3d16`, `0f6a7835`, `9e0d167b` and `2d3e7d54` (98 jobs, all 48 builder-card turns in containers, only the 4 Git candidate jobs on the host), with unmodified release binaries.
 
-Only the build sandbox shows these, without Docker or with a stand-in that refuses to make a container:
+Only the build environment shows these, without Docker or with a stand-in that refuses to make a container:
 
 - A branch review is refused, and nothing is made, when no container can run the project's checks, and while a review of the branch that began on the host is live.
   Once that one is ended, the next runs in containers.
@@ -681,7 +666,7 @@ On the same commit and host the builder's run passed its 64 checks and the branc
 The same script ran once with a build of `d1ad8e91`, from before these cards could start, and stopped where it was expected to.
 The host card's PR had got a conflicting push from outside while the card's head held the base: once the alarm was acknowledged, nobody was asked for anything and the card stayed at `build`.
 1 check passed and 2 failed there.
-Later builds ask the builder to merge the PR's head, on the host and in containers alike.
+The fix at the time asked the builder to merge the PR's head in both cases.
 
 At `f91f4e62` it had passed twice in a row too, with 50 checks.
 The 4 added since are those of the PR's own review and of the builder's lost containers.
@@ -751,7 +736,7 @@ Not shown in any run:
 
 ### With stand-ins
 
-| Behaviour | Build sandbox, stand-in Docker | Disposable host, real Docker |
+| Behaviour | Build environment, stand-in Docker | Disposable host, real Docker |
 |---|---|---|
 | Two seats, each with its own container, files and Mini-Mork | shown | shown |
 | Both containers under one `agents.slice` limited to 16 GiB | only that Mork checks it | shown |
@@ -773,7 +758,7 @@ Not shown in any run:
 | A Codex that shows another user is never given its task; one that shows none is asked again; one with only an API key on the host isn't started | no | shown |
 | Codex's access refused during a turn raises an ask, and the seat's next turn starts on renewed access | no | shown |
 | A CLI that ends without a result after new access and a reload: its last words are in the seat's error, its access masked | no | shown |
-| The models offered to both seats are Claude's and Codex's, as a pick takes them, with `wall = "none"` for the host too | no | shown |
+| The picker offered Claude and Codex models to both seats | no | shown |
 | Messages steer a running Codex turn; its Mini-Mork killed before the thread, after the task and after a message, each is sent once | no | shown |
 | A reload to another build, and the refusal of another protocol | shown | shown |
 | Main or a Mini-Mork killed during a turn: one launch, each record once | shown | shown |
@@ -805,12 +790,7 @@ All of this was shown on the disposable host:
   A reload and a stop of Mork wait for a renewal under way.
 - A failed renewal of Codex's login leaves its file as it was, and the next try has the waiting turn start.
 - Mork's read of Codex's usage and a renewal of its login wait for each other.
-- While a turn of Codex on the host is silent and its access refused, a seat in a container waits and nothing is renewed.
-  A reload and a stop each cut a usage read then, and the login file stayed as it was.
-  The seat went on after a single renewal each time: by the host's turn at its next request, and by Mork once that turn was stopped.
-- After 10 minutes of such a wait the seat is held, and its ask names the seat on the host.
-  A reload that cut a usage read during the wait began the 10 minutes again.
-  Once the host's turn had renewed, `resume` had it go on.
+- In the earlier mixed run a simultaneous host turn could delay renewal for a container seat. That scenario went away with host turns.
 - After an account change the running turn finishes on its first account.
   For Claude, its later readings are left out, and a refusal then ends in an ask without another run.
 - A CLI whose access is another account's is never given its task.
@@ -881,10 +861,7 @@ Claude Code 2.1.354 and Codex 0.177.3 behave in these ways, which Mork counts on
   Mork therefore asks it for its account first, and tells it to renew only when that alone brought no new access.
 - **Codex has no lock against two renewals at once.**
   Both send the same refresh token, and the later one is refused: a turn that loses this way ends with "Please log out and sign in again", though the login file is fine.
-  So one side at a time renews the login.
-  While a turn runs Codex on the host itself, its own Codex does, at its next request; while none runs, Mork does.
-  A seat in a container that needs the login meanwhile waits for that turn's next request or its end, 10 minutes at most, and is then held behind a red ask that names the seat on the host.
-  Two turns of Codex on the host can still renew at the same moment, as they always could.
+  Mork runs the renewal on the host, separately from usage reads. A seat gets the updated access without the refresh token.
 - **Codex renews nothing when it is told to do so at an address where nobody answers.**
   Mork's minutely read of the usage gets such an address, `CODEX_REFRESH_TOKEN_URL_OVERRIDE`, as Codex in a container does.
   A reload, a stop or a crash of Mork can therefore end that read at any moment, and the login stays whole.
@@ -1038,9 +1015,9 @@ The offline runs had set `SSL_CERT_FILE` and so never used the system's bundle.
 
 It didn't show one card with both CLIs, the fields of a live login file, a message during a turn, what a resumed seat remembered or whether it kept its container, a login that ends or is renewed, what was billed, or any provider's approval.
 
-## The live check
+## Manual report exercise
 
-Nobody has run the whole of this: the trial above covers parts of it.
+The trial above covered parts of this exercise.
 It uses real accounts and their quota.
 
 **First read what the providers allow**, and don't go on until you have decided that this use is within it for your accounts: [Anthropic's page on legal and compliance matters](https://code.claude.com/docs/en/legal-and-compliance), which speaks of who may hold and pass on credentials of Claude subscriptions, and [OpenAI's terms and policies](https://openai.com/policies/).
@@ -1078,7 +1055,6 @@ Never edit, copy or move a real login file for this check.
 5. **One renewal.**
    Leave the card open until a login comes due by itself, Claude's with less than 5 minutes left and Codex's with less than 30, which can take hours, and then send its seat a short message.
    `logs/app.log` in Mork's home says "the login of … was renewed", and the turn runs.
-   For Codex let no turn run it on the host meanwhile: its own Codex would renew the login, and nothing would say so.
    Then start the same CLI from the host as usual: it is still signed in.
 6. **Clean-up.**
    `mork ctl done trial-1`.
@@ -1090,20 +1066,17 @@ Tokens are masked there, but for [one case](#before-a-real-account): the start o
 ## A full card's pilot
 
 This takes one small full card through its whole life with real accounts: planning, build, checks and suite, review, one correction, landing and backup.
-Nobody has run it.
-The builder's run above shows each of these steps with stand-ins, so the pilot would be the first to show real CLIs building and reviewing in a clone of their container's.
-It uses more quota than the live check: at least three seats, and the builder in several sessions.
+The builder's demo uses stand-ins. This exercise uses real quota for at least three seats and several builder sessions.
 
 ### Settle first
 
-- What [the live check](#the-live-check) says about the providers, and all of [before a real account](#before-a-real-account): any script that runs in a seat's container can read that turn's access token, a reviewer's finding in the builder's container among them.
-- That the live check has passed on this host, at least its steps 1, 2 and 6.
+- Read the provider cautions in the [manual report exercise](#manual-report-exercise) and [Before a real account](#before-a-real-account). Any script in a seat's container can read the turn's token, including a reviewer's proof when the builder runs it.
+- Complete at least steps 1, 2 and 6 of the report exercise on this host.
 - Which Mork runs it.
   Use one of its own, under a user of its own with its own Docker, as in [the live trial](#a-live-trial), and all of [what the host needs](#what-the-host-needs) but the script's base image.
-  In a Mork that already runs other work, a reload to this build is refused while a container of an older build exists, so end those cards first.
-  Once this build has opened Mork's state, no older build opens it again.
+  A reload from state version 95 can keep live containers using Mini-Mork protocol 8. Finish any old host work named by the upgrade on the previous build.
+  Once the state reaches version 96, a build that only reads through 95 can't open it.
 
-What such a project can't have: `copy` files.
 If it is Mork's own project, its image must also be able to [build Mork](#the-self-builds-run).
 
 ### The image
@@ -1179,7 +1152,7 @@ git remote add backup ~/pilot-backup.git
 mork init ~/pilot --name pilot --prefix pilot --test 'node --test' --image pilot-agents:1
 ```
 
-`mork init` registers the project, writes its `[projects.pilot.container]` section with `pilot-agents:1`, sets `install = "npm ci"` and `domains = ["registry.npmjs.org"]`, and makes its board.
+`mork init` registers the project, writes `[projects.pilot.container]` with `image = "pilot-agents:1"`, sets `install = "npm ci"` and makes the board.
 It never pulls or checks Docker; container seats need rootless Docker, `agents.slice`, and `claude`, `codex`, `agy` or `vibe-app-server` signed in on the host and present in the image.
 Then add `checks` and `forge = { kind = "local", backup = "backup" }` to its section in `mork.toml`, keeping the container section `init` wrote, with your user's name in the paths:
 
@@ -1190,7 +1163,6 @@ base = "main"
 install = "npm ci"
 checks = "node tools/checks.js"
 test = "node --test"
-domains = ["registry.npmjs.org"]
 board = { kind = "markdown", path = "<the path that init wrote>" }
 forge = { kind = "local", backup = "backup" }
 
@@ -1293,13 +1265,11 @@ To remove the project, delete its section from `mork.toml` once no container is 
 
 - Whether a renewal ends the access from before at once, or lets it run out.
 - Whether the providers limit or refuse this use.
-- For Vibe, all of it: no container has run it with a live account.
-  What its identity token authorizes beside the model, how long it lasts, and how a real quota stop reads there.
+- For Vibe, what its identity token authorizes beside the model, how long it lasts, and how a real quota stop reads there.
   Mork starts no turn on less than 5 minutes of it, so tokens that last no longer would hold every Vibe seat.
-- For agy, all of it: no container has run it with a live account.
-  How long Google's access lasts, whether the access from before survives a renewal, whether a real sign-in stores an email, what its real usage answer and its account's switches look like, and how a real quota stop reads there.
+- For agy, how long Google's access lasts, whether the access from before survives a renewal, whether a real sign-in stores an email, what its real usage answer and its account's switches look like, and how a real quota stop reads there.
 
-## What no run shows
+## What these demos don't show
 
 - A real database behind `host_ports`, a cloud metadata service, or a LAN that uses 198.18.0.0/15.
 - The limit of 256 connections to host ports, two networks that want the same range, or a crash between making a network and its container.
@@ -1307,11 +1277,10 @@ To remove the project, delete its section from `mork.toml` once no container is 
 - A reboot of the host, or systemd stopping the service Mork itself runs in, which may end its Mini-Morks with it.
 - Code of two different versions across a reload: the script's second build is the same source under another commit ID.
 - A Mork that restarts after Codex's access was refused, while its first usage read gets no answer: it finds a refusal it has forgotten by that read, for which a Codex turn in a container waits 20 seconds at most, and without an answer that turn is refused once more.
-- A container's Codex turn beside one on the host that makes no request through the last 5 minutes of the access: nobody renews it in time, and the container's turn can end in the ask about a refused login.
 - A look-back by a real CLI, and an automatic pass held back or started by Vibe's spare: [the look-backs' run](#the-look-backs-run) has stand-ins and made-up quota stances alone.
 - Vibe's access running out by its own clock during a turn, with no renewal in time: [its run](#the-run-with-the-real-vibe) has it refused instead.
 - The checks and the suite of a real project in its image: the script's own are a few lines of shell.
-- A real CLI that builds or reviews in its container's clone: the builder's and the hosted full cards' runs have stand-ins alone, and [the pilot](#a-full-cards-pilot) would be the first.
+- A real CLI building or reviewing a full card. The builder's and hosted full cards' scripts use stand-ins.
 
 ## Checking attachments in a real container
 

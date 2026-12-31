@@ -1,18 +1,19 @@
 ---
 name: rendering-pages
-description: "Use to render a web page with the wall's headless Chromium: how the browser is launched, where a screenshot for a reply goes, when a render is worth making, and how a Mork web page is rendered from its own components with fixture props."
+description: "Use when rendering a web page in a seat's container, including a Mork page from its components with fixture props."
 ---
 
 # Rendering pages
 
 ## Headless Chromium
 
-A headless Chromium is installed outside seat homes, in Mork's `browsers` folder, read-only in every wall and found by `PLAYWRIGHT_BROWSERS_PATH`: launch `$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell` with `--no-sandbox --disable-gpu` (the wall is the sandbox) and a `--user-data-dir` under `/tmp`, and render a page you serve yourself (`--dump-dom`, or `--screenshot=<file>.png --window-size=1280,800 <url>`).
-The wall also shows the system Chrome, including its target outside `/usr`; give it a `--user-data-dir` under `/tmp` too.
-Give a library such as Puppeteer the installed binary as its `executablePath`, with `--no-sandbox`, never its own download.
-A screenshot meant for your reply goes in your seat's `io/` folder (`MORK_IO`).
+Use the browser provided by the project image when it has one.
+For headless Chromium, use a private `--user-data-dir` under `/tmp` and `--dump-dom` to inspect a page you serve yourself.
+Give a library such as Puppeteer the installed binary as its `executablePath`, never its own download.
+Describe the result in words.
+Seats can't send images.
 Render when seeing the page settles something reading its code leaves open.
-When a card's attachments hold a design reference, compare your render with it.
+Compare the render with the card's design reference where the tools in the image allow it.
 A project may say more on what a render loads in a preview skill of its own among your skills.
 
 ## Mork web pages

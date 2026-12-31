@@ -1,4 +1,4 @@
-// What a container's seat is told of its place, in the prompt and when it asks for what a container hasn't.
+// The manual covers what all containers share. Each seat also needs the details of its own clone and ports.
 
 use mork_types::card::{Card, Mode};
 use mork_types::config::{Ports, ProjectConfig};
@@ -10,7 +10,7 @@ use crate::decide::Ctx;
 use crate::messages::places::card_of;
 use crate::state::State;
 
-/// How a container seat's place differs from the wall its manual describes.
+/// The clone, project commands and loopback ports for this seat's opening prompt.
 pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
     if !holds(state, a) {
         return String::new();
@@ -21,17 +21,17 @@ pub(crate) fn section(state: &State, a: &Agent, ctx: Ctx<'_>) -> String {
     let given = card.and_then(|c| c.port).map_or(opened.clone(), |port| Ports::without(&opened, port));
     let ports: Vec<String> = given.iter().map(Ports::to_string).collect();
     let local = if ports.is_empty() {
-        "The host's loopback ports are closed.\n".to_owned()
+        "Mork forwards no host loopback ports here.\n".to_owned()
     } else {
         format!(
             "These ports of the host's own loopback are on `127.0.0.1` here, at the same numbers: {}. Name \
              `127.0.0.1`, not `localhost`. A connection closed at once means that nothing answers there, or that the \
-             port was withdrawn or is one of Mork's own. The host's other loopback ports are closed.\n",
+             port was withdrawn or is one of Mork's own. Mork forwards no other host loopback ports.\n",
             ports.join(", ")
         )
     };
     let Some(c) = card.filter(|c| clones::owns(c)) else { return String::new() };
-    format!("{INTRO}{}{NETWORK}{local}{REST}", clone_words(a, c, ctx))
+    format!("\n## Your clone and ports\n\n{}{local}", clone_words(a, c, ctx))
 }
 
 // What a container seat finds in its container: its clone, what becomes of what it writes there, and what Mork put
@@ -47,18 +47,9 @@ fn clone_words(a: &Agent, c: &Card, ctx: Ctx<'_>) -> String {
         let hosted = ctx.config.projects.get(&c.project).is_some_and(|p| p.forge.hosted());
         card_words(&place, builds, hosted)
     };
-    if a.role != Role::Reviewer {
-        let own = if c.lookback.is_some() { "the look-back's inputs and " } else { "" };
-        out.push_str(&format!(
-            "`/run/mork/inputs/` holds a copy of {own}what the project's orchestrator put in the card's `work/` \
-             folder, read-only and renewed before each turn.\n",
-        ));
+    if a.role != Role::Reviewer && c.lookback.is_some() {
+        out.push_str("The look-back's inputs are in `/run/mork/inputs/`.\n");
     }
-    out.push_str(
-        "`/run/mork/skills/` holds your skills, read-only and renewed before each turn. The shared `work/` folder \
-         itself, `/data` and your `io/` folder aren't here: put what others need from you into your reply or a \
-         message.\n",
-    );
     out.push_str(&commands(ctx.config.projects.get(&c.project), builds));
     out
 }
@@ -183,25 +174,6 @@ const RUNS_APART: &str = "A commit that Mork makes itself on your PR's head, onc
 else pushed there, is checked and tested in a container of its own that no seat has. Its failure comes to you.\n";
 
 const NO_INSTALL: &str = "Mork installed nothing in your clone: run the install yourself if your work needs it.\n";
-
-const INTRO: &str = "\n## Your place: a Docker container\n\n\
-You run in a container of your own, not in a wall: this section replaces the manual's \"Your wall\".\n\
-The container and its files stay between your turns, `/tmp` included, until your seat ends.\n";
-
-const NETWORK: &str = "\
-The container is on a network of its own. Every process in it, a script between your turns included, reaches the \
-internet, the host's private network and the host's address on it, over IPv4 and with no list of allowed sites. \
-Whatever a process here can read, it can send out. No other agent's container can be reached, and nothing outside \
-reaches a server you start here, but for a card's preview while the operator has it on.\n";
-
-const REST: &str = "\
-`mork ctl` and `mork manual` work as the manual says, also from a script between your turns. `watch` \
-and `door file.get` don't. Run the checks, and only the tests of what you touched or need to prove, directly.\n\
-A background task of your own ends with your turn. To leave a script running, start it with \
-`setsid nohup <command> > <log> 2>&1 < /dev/null &` and read its log in a later turn.\n\
-Mork signs your CLI in for each turn and renews its login. Don't sign in or out here, and never print, copy or send \
-the login file in `/run/mork/login` or a copy of it.\n\
-You can't be shown images, and your replies and messages can carry none.\n";
 
 pub(super) fn restarted() -> String {
     String::from(

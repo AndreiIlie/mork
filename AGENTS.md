@@ -35,11 +35,12 @@ cargo run -p mork-app -- --no-browser
 MORK_WEB_PORT=<port> npm --prefix web run dev # web UI dev server by hand, proxying /ws to the bridge
 ```
 
-Mork's own automated tests were removed in fac-1015, and their redesign is deferred: no automated test covers the wall, the door, `mork-core`, `crates/engine` or `web/`. Verification uses `own-home` for the configured `[mork] project`'s own cards and `agent-home` for other cards, including outside reviews.
+Run commands directly in your container, from the clone's root. Keep long logs under `target/`.
+Mork has no automated suite. Verification runs the checks and review round alone.
+`cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error.
 
-Inside a card's wall (a builder of a Mork card), run commands in a slot with `mork test --run`, which runs exactly the words given. No form of `mork test` runs anything outside the wall.
-
-This repository has no suite, so verification runs its checks and review round alone; `mork test`, with arguments or none, is refused. `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error. `mork test --checks`, committed or not, checks that `web/src/types.ts` matches the Rust wire types and runs rustfmt, comments, clippy, the audits, doc paths at HEAD and `web/` (`cargo xtask checks`) from the clone's own code: run it before handing on. Its check of the repository paths that manuals, roles and skills cite reads them at HEAD, so commit doc edits before relying on its pass. `mork test --run` and `--checks` keep their whole output in `~/mork-test/` and print a summary with its path (a leading `--full` prints it all); log any other long run under `target/`, never `/tmp`, which is emptied after every turn.
+Before handing on, run `cargo xtask checks`. It checks generated web types, rustfmt, comment rules, clippy, workspace audits, cited repository paths and `web/`.
+The path check reads the manuals, roles and skills at HEAD, so commit doc edits before relying on its pass.
 
 ## Tests
 

@@ -30,7 +30,7 @@ The engine picks the model and effort from that.
 - Rate how capable a model the task needs, not how big it is.
   The same edit in 200 files is step 2.
   One line in the order two locks are taken is step 5.
-- Rate the difficulty of the actual edit, not the domain it lives in: a simple, directly tested fix inside auth, payments, or a sandbox wall is still step 1 to 2, not step 5.
+- Rate the difficulty of the actual edit, not the domain it lives in: a simple, directly tested fix in auth, payments or container isolation is still step 1 to 2, not step 5.
 - The hardest topic alone decides the pick.
   Rate each other topic for what it holds itself.
   Split along a chain of work or by feature, never by layer: two halves of one feature stay with one builder.

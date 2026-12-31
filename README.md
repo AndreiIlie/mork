@@ -11,7 +11,7 @@ Website: [https://mork.sh](https://mork.sh) Â· [Architecture](ARCHITECTURE.md) Â
 
 When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
 
-Mork is a local Linux app that runs coding CLIs (Claude Code, Codex and Antigravity) so that every change gets that review. Each piece of work is a card on a project's board: it gets its own git clone in a sandbox, a builder agent writes it, fresh reviewers check it, and it lands through a merge queue after its checks and tests pass, or as a pull request on GitHub or Bitbucket. A deterministic Rust state machine moves each card from stage to stage. Mork is about 91.6k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
+Mork is a local Linux app that runs coding CLIs (Claude Code, Codex, Antigravity and Mistral Vibe) so that every change gets that review. Each piece of work is a card on a project's board. A builder writes the change and fresh reviewers check it, each in a private Git clone in a rootless Docker container. After checks and tests pass, the change lands through a merge queue or goes to GitHub or Bitbucket as a pull request. A deterministic Rust state machine moves each card from stage to stage. Mork is about 99.5k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
 > This repository is published primarily as working documentation of my own workflow, not as a supported product. You are welcome to read through the design, lift ideas, fork it, or try it as-is on Linux.
 
@@ -25,15 +25,17 @@ A seat is one agent session in one role on a card: a builder, a reviewer or a re
 
 ### Blind code review
 
-A builder's session is anchored on its own assumptions, so review is a separate card. A review card gets one fresh clone of the change with the specification and the code, and none of the builder's chat, shared across one reviewer per topic; by rule reviewers leave tracked files untouched and save any executable proof they write in the clone (the review clone is never merged). Every finding carries a file, a line, a failure path and a proof, which may be the source alone, and any new test must fail with its fix disabled (`skills/reviewing-a-topic/SKILL.md`). After a base merge, the previous round is projected onto the new base (`crates/engine/src/jobs/work.rs`, prompted in `crates/core/src/reviews/rounds.rs`) so a returning reviewer whose last read was that round sees only the card's own diff since; one that skipped rounds gets the base's move as a separate diff and rereads the listed files against the current base.
+A builder's session is anchored on its own assumptions, so review is a separate card. Each reviewer gets a clone at the round's commit with the specification and code, without the builder's chat. Reviewers leave tracked files untouched. They save findings and any executable proofs in folders that Mork delivers to the foreman and, for accepted findings, to the builder. Every finding carries a file, a line, a failure path and a proof, which may be the source alone, and any new test must fail with its fix disabled (`skills/reviewing-a-topic/SKILL.md`). After a base merge, the previous round is projected onto the new base (`crates/engine/src/jobs/work.rs`, prompted in `crates/core/src/reviews/rounds.rs`) so a returning reviewer whose last read was that round sees only the card's own diff since; one that skipped rounds gets the base's move as a separate diff and rereads the listed files against the current base.
 
 A failed round's findings are marked Fix, Decline or Builder decides. With delegation off, the operator marks them. On a delegated or self-sustained card they go straight to the builder as Builder decides, unless a stalemate or non-converging loop stops it and asks the operator, or on a self-sustained card the orchestrator (`crates/core/src/messages/delegate.rs`).
 
-### Sandboxing and the door
+### Containers and the door
 
-Seats run with permission prompts off, so the boundary is enforced outside the model. Each agent turn runs in a sandbox under Bubblewrap with Landlock and a seccomp-bpf filter. The host is read-only, and a turn's network goes only through a host proxy that checks an allowlist, plus the local ports a project or card is given. Test and check runs are sandboxed too but share the host's network, one of the limits [SECURITY.md](SECURITY.md) lists. A seat writes only to its card's clone (read-only for researchers; a review card's seats keep their proofs there), its own home, scratch folders, its CLI's login and the caches listed in `mork.toml`. A seat can also be configured to run without the sandbox. In a project set to use Docker containers, the seats of report cards, and of full cards and their reviews, run in rootless Docker instead, with general outbound access to the internet and the private network, and with the access token of their login readable inside while a turn runs. Two report cards have run with live accounts, one on Claude and one on Codex, and the rest was shown with made-up accounts only; [the guide](docs/container-agents.md) says what a live account would still have to show.
+Every project needs a local Docker image. Each seat has a container of its own, with a home and clone that stay between turns. Project commands run in containers too, including installs, checks, suites, previews and Mork's own builds. If Docker is unavailable, the work waits or fails.
 
-Each seat has its own home, so a builder cannot leave CLI hooks or home-folder instructions for a later reviewer (other cards' clones are mounted read-only). On the host side, the engine never runs git with an agent's clone as its repository, and writes into a clone only through symlink-safe helpers. What a seat needs from outside goes through the door, a Unix socket: requests a target allows run on the host, others are refused, and `misc.run` waits for the operator. The door's own credentials stay on the host. [SECURITY.md](SECURITY.md) has the details and limits.
+**Trust the image and the code you run.** CLIs run with permission prompts off. Processes in a seat's container can reach the internet and private network, read the turn's login token and send it elsewhere. Read the [security model](SECURITY.md) before using a real account. The [container guide](docs/container-agents.md) includes disposable runs with stand-ins.
+
+On the host, Mork runs Git in its own mirrors and the operator's checkout, handles forge calls and manages CLI sign-in, renewals and usage reads. A host process called Mini-Mork manages each seat's container and relays its commands. The door runs configured operations on the host using credentials kept there. Eligible `misc.run` requests require the operator's approval.
 
 ### Asks and delegation
 
@@ -53,7 +55,7 @@ Visual outlines and plans are always approved by the operator. Settled decisions
 - **Finding admission and fix bounds** (`skills/reviewing-a-topic/SKILL.md`, `skills/review-cards/SKILL.md`): separates blocking findings from off-topic notes, requires a proof on every finding (the source, a reproduction or a timing), and forbids fix rounds from adding unagreed mechanisms without returning to the spec.
 - **Cache-aware session renewal** (`crates/core/src/agents/fresh.rs`): at boundary wakes (fixes, joins, later review rounds), starts a fresh session once a seat's prompt cache has gone cold instead of paying full input cost to replay a stale transcript.
 - **Operational guards and feedback** (`crates/core/src/queue/runs.rs`, `crates/core/src/agents/closing.rs`): infrastructure failures (exit 126/127, signals or configured `infra_exits`) hold the card instead of sending the builder to fix working code; `start --fixes <card>` attributes regressions to the prior builder and passing reviewers; warm-cache seats get a closing turn to file notes before ending.
-- **Vocabulary:** **seat** (one agent session in one role on a card), **hand** (a seat's status signal, raised when a decision needs a person), **wall** (the `bwrap`/Landlock/seccomp sandbox around a turn), **door** (the host Unix socket for allowlisted outside commands with host-side credentials), **train** (the serialized merge queue).
+- **Vocabulary:** **seat** (one agent session in one role on a card), **hand** (a seat's status signal, raised when a decision needs a person), **door** (the host service for operations on configured targets), **train** (the serialized merge queue).
 
 ### What we tried and dropped
 
@@ -80,8 +82,8 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 | --- | --- |
 | `crates/types/` | Wire types, view models, config schema and identifiers. |
 | `crates/core/` | The pure state machine: card lifecycle, review rounds, triage, merge queue and door rules. No I/O. |
-| `crates/engine/` | Runtime loop, SQLite journal, sandbox, seat homes, CLI drivers, board and forge adapters, and web bridge. |
-| `crates/sys/` | Landlock and seccomp bindings and symlink-safe file helpers; the only crate allowed `unsafe`. |
+| `crates/engine/` | Runtime loop, SQLite journal, Docker containers, CLI drivers, board and forge adapters, and web bridge. |
+| `crates/sys/` | Low-level process, socket and symlink-safe file helpers. The only crate allowed `unsafe`. |
 | `crates/app/` | The `mork` binary, `mork ctl`, and the embedded manuals, roles and skills. |
 | `crates/xtask/` | The checks, web build and wire-type generator. |
 | `web/` | The web UI (React 19, TypeScript, Tailwind CSS v4, Vite). |
@@ -92,10 +94,10 @@ Line counts are `wc -l` over the repository's tracked files, blank and comment l
 
 ### Prerequisites
 
-- Linux with user namespaces, `bwrap` (Bubblewrap) and Landlock ABI 6+
 - Git, and a checkout with a committed branch and a Git `user.name` and `user.email`
 - At least one of `claude`, `codex`, `agy` or Vibe on your PATH (Vibe needs Python 3.12+: `uv tool install mistral-vibe` installs its `vibe` and `vibe-app-server`)
-- For Docker container seats (every project `mork init` registers): rootless Docker (cgroup 2, systemd driver), `agents.slice`, a local image with the project's tools and `claude`, `codex`, `agy` or `vibe-app-server` (`mork image build <recipe>` builds one; `init` never pulls or checks Docker), and that CLI signed in on the host
+- Rootless Docker on Linux with cgroup 2, the systemd driver and `agents.slice` configured as in [the host requirements](docs/container-agents.md#what-the-host-needs)
+- A trusted local image per project with Git, `tar`, the project's tools and each CLI your seats use. Its user needs a writable home and must own or be able to create `/work/<project>`. `mork image build <recipe>` can build the image.
 
 ### Install a prebuilt release (x86_64 Linux)
 
@@ -154,7 +156,7 @@ cargo xtask web        # web UI: install, class checks, typecheck and production
 cargo xtask check      # generated web types, rustfmt, comments, clippy, crate graph, size caps and web checks
 ```
 
-Mork has no automated test suite of its own (`fac-1015`; redesign deferred), and no automated test covers the wall.
+Mork's own automated tests were removed in `fac-1015`. Their redesign is deferred.
 
 Built by [Andrei Ilie](https://github.com/AndreiIlie).
 

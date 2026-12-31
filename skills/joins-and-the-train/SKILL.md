@@ -23,32 +23,29 @@ The round starts from the files no passed round approved as it has them.
 A pull request or branch starts from changes since its last reviewed source head, including failed rounds, rebases and reverts, with the whole change as context.
 After a change of the attachments of the card whose pull request it is, its earlier rounds approve nothing and the round reads the whole pull request again.
 Reviewers trace fixes and merged base changes into affected callers and dependents.
-The suite is skipped when the project has no suite configured or the same tree already passed it under the same command (and the same container image for container cards and reviews).
+The suite is skipped when the project has no suite configured or the same tree already passed it under the same command and the same container image.
 Both results come back together once the round and any suite ended: a failed round never stops the suite, nor returns the card before it ends.
 
-**A candidate** is made and run in a disposable clone from the mirror's commits: the card's branch never sees it, and its agents may work on (a new head takes the card out).
-Its host clone carries `origin/<base>` (plus `origin/<dest>` when a PR targets another branch, and the local base branch except on review cards or when the branch shares its name) at the candidate's base commit with no Git remote set, so project checks can run `git merge-base HEAD origin/<base>`.
-Its run is the project's install and its steps, the commit and its tracked files read before and after, a change discarding the run.
-Untracked files left by a plain checks command on a host candidate are removed before any suite starts, and a held plain run or stale-pass recheck remakes its clone.
-
-**A full card whose seats run in containers** is checked and tested in its builder's container and clone instead, on the commit Mork took there, with the builder's turns held meanwhile.
+**A full card** is checked and tested in its builder's container and clone, on the commit Mork took there, with the builder's turns held meanwhile.
 A commit that moved, or a path that isn't clean, new files included, voids the run and comes back to the builder with the paths named: stop the script that wrote there, and commit, remove or ignore what it left.
 Its review's seats run in containers too, each with a clone of its own at that commit, and a finding goes from one to another, and to the builder, as a folder.
 A moved base is never merged into it by the engine before it is published, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
 On a repository with pull requests the engine does make two commits itself: the approved head merged with a moved base, and the pull request's pushed head merged with a builder's head that lacks it.
-It makes them in a container for that commit alone, as every candidate of a card whose seats run in containers, and never on the host.
-Those are checked and tested in a verification container instead, as a standalone review's are, and a failure comes back to the builder.
+Git makes each merge candidate in a fresh container without a network.
+Those two kinds of PR merge are checked and tested in a separate verification container.
+A failure comes back to the builder.
 
-**A standalone branch or PR review whose seats run in containers** has its candidate made in a container of its own too, then checked and tested in a verification container: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
+**A standalone branch or PR review** has its candidate made in a container of its own too, then checked and tested in a verification container: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
 Its results name the commit, the image and the command, and a remembered suite pass counts only for the same tree, command and image.
 A run that moved the commit or changed a tracked file, or a container that was lost, holds the review behind a red ask, and `resume` runs it again in a new one.
 
 **The merge queue.**
 On a project without pull requests, our verified card enters its project's merge queue at the back and waits there, its agents needed for nothing.
 One card at a time lands, the front, in the order they entered.
-With the base where its candidate was made, its verified candidate lands as it is, run again for nothing; with the base moved, the new tip is merged into it and its checks and any configured suite run again, no round: passed, it lands.
-If the checks setting, legacy folder commit or container image changed after verification, a card at the queue's front remakes its candidate on the current base and runs checks again while keeping its queue place.
-When that merge changes files its rounds approved, it leaves the queue to be verified again, its round and any configured suite, and enters again at its back.
+When the base still stands at the candidate's base and its checks still count, the verified candidate lands as it is.
+When the verified head lacks the new base tip, the builder gets a join.
+Its new submission goes through verification again.
+If the checks command, kind, legacy folder or image changed, the queue remakes the candidate on the current base and checks it again while keeping its place.
 The card's turns are held from its landing step until it lands, unless the queue waits on the operator.
 With `forge.backup` configured, each local landing also queues a non-forced push of the current base to that remote; its attempt may delay the next landing for up to two minutes, and failure leaves the card done with a held backup action.
 
@@ -57,11 +54,13 @@ A colleague's pull request and a branch review are verified the same way off the
 
 **A join.**
 "Join the base" reaches the card's builder before the checks when its submitted head lacks the newest base tip the engine has seen, whatever files it changes.
-It also comes when a peer lands on the card's files, the merge queue's merge of the base conflicts, or the card's pull request conflicts with the base, in its run, on a moved base while waiting, or in the operator's approved merge.
+It also comes when a peer lands on the card's files, the local base moves past the verified head at landing, or the card's pull request conflicts with the base, in its run, on a moved base while waiting, or in the operator's approved merge.
 Use `git merge <base tip>` with the message `Merge <base> into <branch>`, resolve the conflicts, commit, then run the checks and the tests of what the join touched (until the merge is committed, the checks read the old branch point, so the base's changes look like the card's), end `built`.
 To check a join, compare per file `git diff -U0 <old base> <old head>` with `git diff -U0 <incoming base> <merge head>`: every remaining difference is a conflict resolution to inspect.
 With several merge bases `A...B` picks one and the base's changes look new: diff named commits, `<previously reviewed head> <candidate>`, the head found from the merge's real parents.
-The base's tip is in the clone as `origin/<base>` once the engine imported it, and as the local `<base>` beside it, which each import moves with it, so `git log <base>..HEAD` and `git diff <base>...HEAD` read what the gate reads (a review round's clone has neither, nor a local `<base>` beside a branch named so; a later round's clone holds the round before it under `refs/rounds/`, as step 8 of the `reviewing-a-topic` skill says); a join request that names a tip the clone doesn't have is the engine's gap: send your project's orchestrator a request.
+The base's tip is in the clone as `origin/<base>` once the engine imported it, and as the local `<base>` beside it, which each import moves with it, so `git log <base>..HEAD` and `git diff <base>...HEAD` read what the gate reads (except for a branch named like the base).
+A review clone has `origin/<base>` or `origin/<dest>` for its destination, and a later round also holds the round before it under `refs/rounds/` (see step 8 of `reviewing-a-topic`).
+A join request that names a tip the clone doesn't have is the engine's gap: send your project's orchestrator a request.
 
 **"Merge the PR's head"** reaches the card's builder when its head conflicts with the commit pushed last to its pull request, as after an outside push that the operator acknowledged, whether or not the head holds the base.
 The engine has brought that very commit into the clone as `pr/<its first characters>`, and `origin/<base>` stays the base's tip.
@@ -116,12 +115,12 @@ A fix stays inside the approved plan and the card's decisions.
 When fixing a finding, a Fix finding included, would add a mechanism, a state or stored field, a guard, an alarm, a retry or a module they don't have, or change a rule they agreed, build none of it: raise it as a specification ask, one decision at a time, and leave that finding open until it is answered.
 When fixing the round's findings would need such additions in several places, or rework rules the plan agreed, stop fixing them one at a time: send the card back to brief (`mork ctl brief <card> --words '<why>'`) and redraft those rules as one plan.
 A review card's finding, or a PR's, names the problem and its proof, no fix.
-The failed round's own executable proofs are copied into the card's clone at `.git/mork/review-proofs/round-<n>/`, a file whose name starts with `<i>-` proving finding <i> of that round, and the request says whether they were copied, none were saved, or the copy failed and why.
-A review in containers puts each finding's folder in your clone instead, as its reviewer has it: `.git/mork/findings/existing/<n>/`, <n> its number, with the proof in `finding.md` and, where running something shows the finding, the script `index.sh`.
+Mork puts each finding's folder in your clone at `.git/mork/findings/existing/<n>/`, where `<n>` is its number.
+The proof is in `finding.md` and, where running something shows the finding, the script `index.sh`.
 Read that script first, as it is another seat's program and would run as you, then run it from your clone's root: `sh .git/mork/findings/existing/<n>/index.sh`.
 A finding without one ends its proof with the behaviour or fact that your fix must establish.
 Mork puts these folders back as they were before each of your turns: keep work of your own elsewhere.
-A proof is written to fail on the bug and pass once fixed: run it from the clone's root against the fix, repointing a path in it that names the review clone, and prove the fix with the tests that cover it.
+A proof is written to fail on the bug and pass once fixed: run it from the clone's root against the fix and prove the fix with the tests that cover it.
 Before ending `built` on a review round's findings, read every caller of the code each fix changed, and check the fix breaks none of them.
 Search the repository for its siblings, the same pattern, rule or wording in code, manuals, roles, skills and prompt strings, and fix the same defect wherever it recurs.
 

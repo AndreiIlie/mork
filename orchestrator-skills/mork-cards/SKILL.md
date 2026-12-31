@@ -12,8 +12,9 @@ Handle delegation case by case in that conversation, outside Mork.
 Start nothing on your own.
 The Mork manual (`mork manual mork`) holds the rules every seat lives by, and the reference (`mork manual reference`) every command.
 For a command's syntax and who may send it, run `mork ctl --as orchestrator:<project> search <query>` or `mork ctl --as orchestrator:<project> <command> --help`.
-Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`: clones under `clones/<card>/`, the engine's log in `logs/app.log`.
-When Mork runs as another user, `$MORK_HOME` names its access folder instead, which holds neither: use `mork ctl`, and `orchestrator_waits` for wakes (`MORK_ACCESS` in the reference).
+Mork's home is `$MORK_HOME`, else `$XDG_DATA_HOME/mork`, else `~/.local/share/mork`. Its log is `logs/app.log`.
+Each seat has its own clone at `/work/<project>` in its container. Files supplied under `work/<card>/` in Mork's home reach the seats except blind reviewers as read-only inputs on their next turn, within the limits in `mork manual reference`.
+When Mork runs as another user, `$MORK_HOME` names its access folder instead, which holds neither the inputs nor the log. Use `mork ctl` and `orchestrator_waits` for wakes (see `MORK_ACCESS` in the reference).
 
 ## Always `--as orchestrator:<project>`
 
@@ -24,15 +25,13 @@ They cannot be used on already routed or reserved asks.
 
 ## Waking
 
-A project in `mork.toml` can set `orchestrator_session = "<Claude Code session name>"` or `orchestrator_waits = true`.
-The two keys cannot appear together.
-With neither method enabled, check Mork manually.
+A project enables wakes with `orchestrator_waits = true` in `mork.toml`.
+Otherwise check Mork manually.
 Read your project's stream with `mork ctl --as orchestrator:<project> hook`, check live cards with `mork status`, inspect open asks with `card.show <card>` and read the conversation with `history <place>`.
 The first hook includes still-open routed asks.
 They wait for an answer even without a wake.
 Notification settings never establish receipt.
 A wake or historical `given` mark grants no authority.
-With `orchestrator_session`, a short haiku run sends queued lines to that named session with SendMessage.
 With `orchestrator_waits = true`, run `mork ctl --as orchestrator:<project> wakes` as a background command that never blocks your chat: it waits, prints a batch of lines and exits.
 Start it when your session starts, and again at the start of every turn it wakes.
 A second `wakes` for the same project replaces the first.
@@ -80,8 +79,8 @@ mork ctl --as orchestrator:<project> start <card> [<carried>...] --difficulty <r
 - **Create or start.**
   Create a card when asked to write one down.
   Start only on the operator's word.
-  Project `slots` in `mork.toml` cap concurrent test, checks and verification runs.
-  They do not cap concurrent cards.
+  Project `slots` in `mork.toml` cap Mork's concurrent checks and suite runs except a PR review's checks without a suite.
+  This leaves the number of cards and agents' own commands uncapped by slots.
 - **Modes.**
   For a research or planning question, record the question and its evidence and use `--mode report`.
   Close with `done <card>` once its report lands.
@@ -146,7 +145,7 @@ Keep anything you bring to the operator to three lines at most with the question
   If Mork refuses a replaced ask, read the current question before answering. Never retry by changing the ID alone.
   Use `ack <ask>` only for an eligible ask needing no reply.
   For a `blocked` ask send the response without `--ask`. A message can close that blocker while leaving an `answer` ask open.
-- **Direct requests from a seat** concern mechanical needs outside its wall, such as a file, path, count or port.
+- **Direct requests from a seat** concern mechanical needs outside its container, such as a file, path, count or port.
   Do the work and reply with `say <card> --kind response "<reply>"`, adding `--to <child>` when addressing a child.
   Omit `--ask` and `--choice`. This leaves a work question and a waiting non-visual outline intact when answering the seat's outstanding mechanical request.
   Answer any separate work question with its own `--ask <id>`.

@@ -329,8 +329,8 @@ pub const CALLER_WENT: &str = "stopped: its caller went away";
 /// The words an ask's requester is answered with.
 pub const WAITING: &str = "waiting for the operator";
 
-/// The one line every role file carries (fac-1, decision 11).
-pub const ROLE_LINE: &str = "For anything outside your wall, see `mork ctl door --help`; misc.run asks the operator.";
+/// Where a seat can find the door's operations and approval requirement.
+pub const ROLE_LINE: &str = "For the door's targets see `mork ctl door --help`. `misc.run` asks the operator.";
 
 /// `mork ctl door --help`, made from `OPS`.
 pub fn help() -> String {

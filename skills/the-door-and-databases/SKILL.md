@@ -1,6 +1,6 @@
 ---
 name: the-door-and-databases
-description: "Use when your work needs something on a machine outside your wall, a database above all: how to find a target and what it allows, run a read-only query or EXPLAIN on a replica through the door, and read its server_us against elapsed."
+description: "Use when your work needs something on a machine outside your container, a database above all: how to find a target and what it allows, run a read-only query or EXPLAIN on a replica through the door, and read its server_us against elapsed."
 ---
 
 # The door and databases
@@ -53,8 +53,8 @@ JSON
 Keys such as `$where`, `$function` and `$accumulator` inside literal documents and values are data.
 Projection, sort and document/byte/time bounds apply.
 
-`file.get` copies one file under a target's named root, bytes intact, into your seat's `io/` folder (`MORK_IO`), up to 20 MB, with `file.cat`'s guards and no ask: `mork ctl door --target production --op file.get --params '{"root": "uploads", "path": "reports/<year>/<id>.pdf"}'` answers `file`, its path, and `size`.
-Read it there with your own tools (`pdftotext`, `unzip`).
+A seat can't use `file.get`.
+Use `file.cat` or `file.tail` to read text under a permitted root.
 `door.help` lists the file roots; build the path under a root from the database.
 
 `http.get` takes any GET path `/…` at the configured API origin, with no ask.
@@ -65,7 +65,5 @@ The token path defaults to `/oauth2/token`.
 The door sends `scope` only when configured.
 Output masking and limits apply.
 File roots and named logs keep their location restrictions.
-
-**A project's data folder** needs no door: on a card whose project sets one (`data` in mork.toml), it is in your wall at `/data`, read-only, its datasets one subfolder each, read with your own tools (`grep`, `pdftotext`).
 
 `mork manual reference` has the door's whole reference (`door`, `door.help`).

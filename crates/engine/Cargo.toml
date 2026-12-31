@@ -1,6 +1,6 @@
 [package]
 name = "mork-engine"
-description = "The shell around core: store, jobs and walls, git, Bitbucket, boards, sockets."
+description = "The shell around core: store, jobs and containers, git, Bitbucket, boards, sockets."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

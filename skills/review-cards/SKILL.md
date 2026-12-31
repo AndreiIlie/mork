@@ -15,8 +15,7 @@ Nothing reviews a review card in turn.
 1. **Read the round.**
    "Review round <n> of <card>" gives its commit, base, starting list of files, bases of earlier rounds with verdicts, kept reviewers with their topics and last reviewed rounds, findings still to verify with their raisers.
    For a linked full card, read its outline and approved deliverable plans under "Under review."
-   Your clone is at the round's commit.
-   In a container it is yours alone, and each reviewer has one of its own at that commit.
+   You and each reviewer have separate clones at the round's commit.
    Our card's PR round request carries no plan: its card's specification and approved plans are under "Under review".
    Our PRs and full colleague reviews receive the complete report for legacy table checks, or the exit code and bounded end of the output for plain checks, when checks fail.
    Plain checks pass that failure text through verbatim without inventing line numbers, and structured legacy reports with an empty `findings` list pass through unchanged.
@@ -71,24 +70,18 @@ Nothing reviews a review card in turn.
    A claim without proof can be dropped or returned to the reviewer for proof.
    If you dispute what a reviewer's proof shows, disagree about whether the discrepancy blocks, or intend to drop or downgrade a proved finding, get one reply before deciding.
    Group the original reviewer's disputed findings in one request and name the exact points you dispute.
-   Ask it to explain only those points in `hand.message` and return a revised topic verdict listing every finding it still considers blocking in `findings`.
+   Ask it to explain only those points in `hand.message` and return a revised topic verdict for all findings it still considers blocking, as step 9 of `reviewing-a-topic` says.
    Alternatively, request one independent read of those points, giving it the relevant requirement and code locations without the first reviewer's conclusion.
    That reader is a fresh blind reviewer on the engine's choice: you cannot ask for another pair.
    After that single reply, decide from the evidence and explain any drop or downgrade in your verdict's `hand.message`.
    When nothing is disputed, proceed directly to the verdict.
-   Begin each kept finding's summary with the name of the reviewer that raised it (`[reviewer-1] …`), none for your own: that reviewer verifies its fix in a later round.
-   A finding raised again by its number keeps that `#<n>` after the name (`[reviewer-1] #5 …`), or at the start of your own: it stays that open finding, at its new place and in its new words, which Mork posts on its unresolved pull-request thread to explain why it is still open on the new commit (not on a head where an `answer` was already posted).
-   Executable proofs, your reviewers' and your own, are written and saved as step 7 of the `reviewing-a-topic` skill says.
-   For your verdict, put each kept finding's proofs in `.git/mork/proofs/round-<n>/`, <n> this round's number, named by the finding's number in that verdict (`1-overflow.sh` proves finding 1); a finding raised again gets its proof there too, copied from the earlier round's folder under its new number.
-   A performance finding's proof there keeps the command that makes its data and the command that measures it, as step 5 of the `reviewing-a-topic` skill says.
-   A failed round's own folder alone is copied into our card's clone for its fix, as the `joins-and-the-train` skill says.
-   The review clone's whole `.git/mork/` is kept through the later rounds by each replacement clone: your working files there, and each earlier round's proofs folder for rechecks.
-   For your own proofs that need a browser, follow the Chromium sentence in step 7 of the `reviewing-a-topic` skill.
-   The engine runs none of them itself.
 
-   **When your review's seats run in containers, each finding is a folder instead,** and the rules above on `findings`, names in summaries and proof files don't apply.
+   **Each finding is a folder.**
+   The engine runs none of its scripts.
+   A performance finding keeps the commands that make its data and measure it, as step 5 of `reviewing-a-topic` says.
    Its author writes it as step 7 of the `reviewing-a-topic` skill says, and Mork numbers it with its author's verdict and puts it in your clone, `.git/mork/findings/existing/<n>/`, <n> its number, as your next turn starts.
-   Run its script there and judge its proof as it stands: the reviewer that checks the fix, and our card's builder that makes it, get that same folder.
+   Read its script if present, run it from your clone's root and judge its proof as it stands.
+   The reviewer checking the fix and our card's builder get that same folder.
    A finding that reading settles needs no script, but its proof must end with the observable correct behaviour or fact that a fix has to establish: ask its author to complete one that lacks it.
    Only its author changes a finding, and keeps its number: ask that reviewer to correct or complete it, and never edit your copy, which Mork puts back before your next turn.
    Your own findings you write yourself, under `.git/mork/findings/new/<name>/`.

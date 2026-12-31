@@ -1,6 +1,6 @@
 # Mork Architecture
 
-Mork is a local Linux orchestrator (about 91.6k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
+Mork is a local Linux orchestrator (about 99.5k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
 
 Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure covers all six crates (Mork's own automated tests were removed in `fac-1015`, redesign deferred), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.7k lines with it).
 
@@ -16,7 +16,7 @@ mork-core     → mork-types
 
 Enforced workspace invariants (`Cargo.toml` + `crates/xtask/`):
 - `crates/core` has zero clock, filesystem, network, process, or SQLite calls, and zero vendor-specific forge/tracker imports.
-- All `unsafe` blocks are confined to `crates/sys` (Landlock and seccomp-bpf syscalls and `openat`-based symlink-safe file ops).
+- All `unsafe` blocks are confined to `crates/sys` (process and socket operations and `openat`-based file helpers).
 - Process spawning is confined to `crates/engine/src/jobs/`.
 - Production Rust denies `unwrap_used`, `expect_used`, `panic`, `todo`, and `undocumented_unsafe_blocks`.
 - Non-test Rust files are capped at 500 lines and functions at 60 lines (cognitive complexity <= 15).
@@ -36,7 +36,7 @@ Because `core` has no I/O, decisions execute purely in memory without git, SQLit
 ```text
 Card
   └──► Builder (card room: specification, raised hands, build, submission)
-        ├── Researcher (bounded scout, read-only clone)
+        ├── Researcher (bounded scout, private scratch clone)
         ├── Spec: agree the outline, checkout read-only
         ├── Deliverable: fresh session plans it read-only, then builds it writable
         └── Next deliverable: fresh session from the handoff
@@ -54,45 +54,59 @@ Card
 ```
 
 Key properties:
-- **Full-card seat:** One builder owns the specification, the build and the submission. Its first session, the card's Spec, agrees the outline and plans no deliverable. After the outline's approval a fresh session plans the first deliverable with its checkout read-only, then builds and fixes it once the plan is approved. A deliverable another follows ends with a handoff, and the builder plans and builds the next in a fresh session. Writable turns hold the checkout through head capture.
+- **Full-card seat:** One builder owns the specification, the build and the submission. Its first session, the card's Spec, agrees the outline and plans no deliverable. The builder leaves its clone untouched during planning. At plan approval the engine checks the branch, head and clean tree before asking it to build. A deliverable another follows ends with a handoff, and the builder plans and builds the next in a fresh session. Writable turns hold the checkout through head capture.
 - **Card as memory:** Agreed specification decisions are recorded directly on the card (`card.change --decision`). When any CLI compacts context, the prompt builder automatically prepends the verbatim specification and standing decisions on the next turn.
 - **Modular providers (`crates/engine/src/{board,forge,tickets}.rs`):** Read and write traits (`BoardRead`/`BoardWrite`, `ForgeRead`/`ForgeWrite`, `TicketsRead`) isolate markdown boards, local/hosted forges, and external issue trackers from `core`.
 - **Raised Hands:** Agents stay silent during normal execution and surface a structured ask (`answer`, `approve-brief`, `triage`, `blocked`) only when human judgment is needed.
 
-## 4. Detached File-Backed Turns & Plug-and-Play CLI Adapters
+## 4. Turns and CLI adapters
 
-Every agent turn runs under a detached supervisor process (`crates/engine/src/jobs/supervisor.rs`) backed by a plain job directory (`crates/engine/src/jobs/folder.rs`):
+Each project configures a local image in `[projects.<name>.container]`. The engine creates a rootless Docker container for each seat. A host process called Mini-Mork manages it through the Docker Engine API (`crates/engine/src/jobs/mini/`). In the container, `mork container-hold` starts the CLI and records its input, output and exit under `~/.mork/turns/<job>/`. A separate `mork container-link` carries input and output between that process and Mini-Mork.
+
+On the host, `crates/engine/src/runtime/container_turns.rs` prepares a turn and `crates/engine/src/jobs/mini/turn.rs` follows it. The job folder (`crates/engine/src/jobs/folder.rs`) includes
 
 ```text
 jobs/<job-id>/
   ├── job.json          # immutable launch spec
   ├── stdin             # opening prompt
   ├── input/<seq>.json  # mid-turn messages delivered while the turn runs
+  ├── in.jsonl          # input recorded before sending
   ├── out.jsonl         # raw CLI stream output
   ├── out.stamps        # read watermarks
   └── exit.json         # final exit code and status
 ```
 
-A non-blocking feed (`crates/engine/src/jobs/feed.rs`) watches `input/` and translates messages through a thin per-CLI driver (`crates/engine/src/cli/live.rs`, `claude.rs`, `codex.rs`, `agy.rs`, `vibe.rs`):
+Mini-Mork feeds each CLI through `crates/engine/src/jobs/feed.rs` and the drivers in `crates/engine/src/cli/`.
 - **Claude Code:** stages mid-turn messages on live `stream-json` stdin with `shouldQuery: false`, fail-closed `PreToolUse` hooks (`onFailure: "block"`), and `CLAUDE_CODE_DISABLE_DEFERRED_TOOL_RESUME=1`.
 - **Codex:** steers active turns over the Codex app-server JSON-RPC stream.
 - **Antigravity (`agy`):** queues messages for the next turn while parsing the structured event stream.
-- **Mistral Vibe (`vibe`):** drives isolated walled `vibe-app-server` turns over stdio JSON-RPC with pre-turn OIDC, session, model and explicit `max` reasoning verification, live `turn/steer` and `turn/interrupt`, and JSON Patch stream projection (`crates/engine/src/cli/vibe_stream.rs`).
+- **Mistral Vibe (`vibe`):** drives `vibe-app-server` turns over stdio JSON-RPC with pre-turn OIDC, session, model and explicit `max` reasoning verification, live `turn/steer` and `turn/interrupt`, and JSON Patch stream projection (`crates/engine/src/cli/vibe_stream.rs`).
 
-This single file boundary provides two guarantees:
-1. Adding a new CLI vendor requires one small adapter and stream parser in `crates/engine/src/cli/`.
-2. Reloading or restarting the engine does not kill running agent turns; the detached supervisor continues writing `out.jsonl`, and the restarted engine replays `out.jsonl` idempotently (`StreamState`).
+Mini-Mork can outlive an engine restart. If a link or Mini-Mork dies, its replacement can reconnect to the holder using the recorded input and output offsets. A container that stopped can still have a complete reply. If the end of the turn was lost, Mork raises a `cut` ask and waits for `resume`. Reload checks the target's Mini-Mork protocols against the containers it must keep.
 
-## 5. Sandbox Wall, Per-Seat Homes, Symlink Defense & Unix-Socket Door
+## 5. Clones, verification and the host
 
-- **Wall (`crates/engine/src/jobs/wall.rs`, `wall_exec.rs`, `crates/sys/src/{landlock,seccomp}.rs`):** Each walled agent turn launches inside Bubblewrap (`--unshare-net`, `--unshare-user/pid/ipc`, `--cap-drop ALL`, `--clearenv`, read-only host root, tmpfs over host `$HOME`), uses a supervised host proxy for listed network destinations, applies Landlock scoping, and installs a seccomp-bpf filter denying x32 ABI, `io_uring_setup`, `userfaultfd`, and `ptrace` before exec. If Landlock or seccomp setup fails, the job does not start.
-- **Private per-seat homes (`crates/engine/src/seat_homes.rs`, `login_files.rs`, `claude_login.rs`, `agy_login.rs`, `vibe_login.rs`):** Every seat receives its own writable `HOME` under `homes/<hash>`, pruned with its `io/` folder, so a builder cannot plant instructions, hooks, or history read by a later blind reviewer. Shared CLI credentials sit in an engine-owned `logins/` root; agy and Vibe seats get private copies of their shared tokens each turn (identity-checked on Vibe), and only a locked `mork login` or usage/billing read publishes a renewed token (`agy_login.rs`, `vibe_login.rs`, `vibe_billing.rs`). `mork login` runs the CLI's sign-in on the host (`crates/engine/src/jobs/sign_in.rs`), Claude's in a private folder that no wall shows, because a seat can write in its pool's. Only explicitly configured `caches` / `cache_files` are mounted read-write across seats.
-- **Symlink-safe I/O (`crates/sys/`):** Because a seat controls its git clone and its own seat home, the engine never runs `git` with an agent clone as its own repo and performs host writes through `openat`-rooted `mkdir_beneath`, `write_beneath`, `append_beneath`, `link_beneath`, and `move_dir_beneath` helpers.
-- **Door (`crates/engine/src/door/`):** External database, log, and SSH operations run outside the wall via a per-turn authenticated Unix socket (`mork ctl door`). Read ops check `targets.toml` allowlists; `misc.run` holds for operator approval; credentials stay outside the wall and outputs pass through `door/redact.rs`.
-- **Why a Unix-socket CLI instead of MCP inside the wall?** A CLI with on-demand `--target <t> --help` and `mork ctl search <query>` avoids injecting large tool schemas into every turn's prompt, keeps prompt-cache hit rates high (92% to 97%), authenticates turn identity through the socket, and works identically across every vendor CLI.
+Each seat starts at `/work/<project>` in its own container. Git creates the clone there from bundles, without a remote (`crates/engine/src/jobs/container_clone.rs`). The host runs Git against its own mirrors and the operator's checkout. It transfers commits by bundle and never uses an agent's clone as a host Git repository.
+
+| Work | Where it runs |
+| --- | --- |
+| Reports and look-backs | Each seat has a detached scratch clone at the report's starting commit. |
+| Full cards | Mork takes commits only from the room builder. Its container runs the install, checks, suite, preview and demo. Other seats get captured heads as refs in their own clones. |
+| Review rounds | Each seat gets its own clone at the round's commit. Mork transfers finding folders between reviewers, the foreman and the builder. |
+| Making merge candidates | Git runs in a disposable container with no network. |
+| Verifying standalone reviews and merges made on a full card's PR head | A separate container at the candidate commit runs the project's commands without a seat or a login. |
+| Building Mork | A fresh container from the configured Mork project's image receives the source archive and returns the program, manifest and any web assets. |
+
+`crates/core/src/container/clones.rs` selects where work runs and `crates/engine/src/runtime/container_work.rs` prepares it. The host supervisor in `crates/engine/src/jobs/supervisor.rs` starts the Docker clients for candidates and builds. Project commands have no host fallback.
+
+The host handles forge requests, sign-in, login renewal and usage reads. `crates/engine/src/container_login.rs` prepares a turn's credentials. Mini-Mork relays commands from the container as its seat, including between turns. The engine records an outward command's outcome with its effects so that the same request can be answered again after a reload.
+
+The door (`crates/engine/src/door/`) uses host credentials to run permitted operations against configured targets. `misc.run` requires operator approval. See [SECURITY.md](SECURITY.md) for what processes can reach directly and what they can read in a container.
 
 ## 6. Checks & Automated Tests
 
-Mork's own automated tests were removed in `fac-1015`, and their redesign is deferred. No automated test covers the wall, the door, `mork-core`, `crates/engine`, or `web/`. `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error.
+Mork's own automated tests were removed in `fac-1015` and their redesign is deferred. Verification here runs the checks and review round alone. `cargo xtask test` and `cargo xtask hygiene` exit with the usage error.
 
-During implementation, build seats run `mork test --checks` (generated web types, doc paths at `HEAD`, `rustfmt`, comment rules, `clippy`, workspace audits, and `web/` class check, typecheck, and build).
+Builders run `cargo xtask checks` directly in the clone. It checks generated web types, doc paths at `HEAD`, `rustfmt`, comment rules, `clippy`, workspace audits and `web/` (class checks, typecheck and build).
+
+Only the engine runs a project's configured full suite. Project `slots` and `[mork] max_test_runs` limit concurrent engine checks and suite runs, except PR review checks run without a suite in the same job. Agents' focused tests and checks take no slot.
