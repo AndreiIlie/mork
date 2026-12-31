@@ -1468,7 +1468,7 @@ A commit once pinned is never pinned by itself again, so a pin moved back by han
 
 Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
 It also removes unused pre-rename `factory` builds without counting them toward those two newest complete builds.
-It also keeps the two newest daily backups and prunes settled job folders older than three days.
+It also keeps the two newest daily backups and prunes settled job folders older than three days, except one holding a file still needed: an image for a live seat's unread message, a turn that can run again or an open ask, or the commits of an unfinished take.
 The daily sweep removes unused homes and seat I/O for ended, non-retiring seats, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
 It keeps the home and seat I/O of each kept review foreman or reviewer whose started session still has a warm prompt cache, even when the completed review card is unloaded after restart.
 It keeps review proof folders for later rounds and clones still needed by normal cleanup.
