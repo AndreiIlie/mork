@@ -23,7 +23,7 @@ pub struct Bounds {
 pub struct Captured {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
-    /// An output went over its cap: the command was ended there.
+    /// A stream exceeded a cap that ends the command.
     pub truncated: bool,
     pub timed_out: bool,
     /// Its exit code; 128 and the signal's number for a signal; none if it never ended.
@@ -50,6 +50,7 @@ pub type First<'a> = &'a dyn Fn(&[u8]) -> Hold;
 #[derive(Default)]
 pub struct Watch<'a> {
     pub cut: Option<Cut<'a>>,
+    pub drain_stderr: bool,
     /// Set by the caller, it cuts the command.
     pub stop: Option<&'a AtomicBool>,
     /// The input's first bytes, the rest written only once `First` answers `Release`.
@@ -64,8 +65,7 @@ pub enum Hold {
     Cut,
 }
 
-// Past `cap` the read stops and `over` is set: the caller ends the command. What was read so far
-// can be looked at while it runs.
+// A stream that doesn't end the command at its cap must keep draining, or SIGPIPE can end the writer.
 struct Capped {
     done: std::sync::mpsc::Receiver<()>,
     buf: Arc<Lock<Vec<u8>>>,
@@ -73,7 +73,7 @@ struct Capped {
 }
 
 impl Capped {
-    fn start(r: Option<impl Read + Send + 'static>, cap: usize) -> Self {
+    fn start(r: Option<impl Read + Send + 'static>, cap: usize, drain: bool) -> Self {
         let (tx, done) = std::sync::mpsc::channel();
         let over = Arc::new(AtomicBool::new(false));
         let buf = Arc::new(Lock::new(Vec::new()));
@@ -85,7 +85,7 @@ impl Capped {
                     let mut b = kept.lock();
                     let room = cap.saturating_sub(b.len());
                     b.extend_from_slice(&chunk[..n.min(room)]);
-                    if n > room {
+                    if n > room && !drain {
                         flag.store(true, Ordering::SeqCst);
                         break;
                     }
@@ -116,6 +116,7 @@ pub fn run(home_root: Option<&Path>, kind: &str, run: &Run<'_>, bounds: Bounds) 
 }
 
 /// As `run`, watched: cut at its deadline, a cap, its caller's stop or its held input's answer.
+/// With `drain_stderr`, the stderr cap limits only the bytes kept.
 pub fn run_watched(
     home_root: Option<&Path>,
     kind: &str,
@@ -143,8 +144,8 @@ pub fn run_watched(
     let mut child = cmd.spawn()?;
     let group = -i32::try_from(child.id()).unwrap_or(i32::MAX);
     let mut release = child.stdin.take().map(|input| feed(input, run.stdin, watch));
-    let out = Capped::start(child.stdout.take(), bounds.max_out);
-    let err = Capped::start(child.stderr.take(), bounds.max_err);
+    let out = Capped::start(child.stdout.take(), bounds.max_out, false);
+    let err = Capped::start(child.stderr.take(), bounds.max_err, watch.drain_stderr);
     let (mut truncated, mut timed_out) = (false, false);
     let status = loop {
         if let Some(st) = child.try_wait()? {

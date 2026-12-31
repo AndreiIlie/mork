@@ -286,7 +286,7 @@ fn asked(state: &State, a: &Agent, ctx: Ctx<'_>, codex_exec: bool, request: Opti
 }
 
 // A retry of its session's opening request (fac-626).
-fn opening_retry<'s>(state: &'s State, a: &Agent) -> Option<&'s Job> {
+pub(super) fn opening_retry<'s>(state: &'s State, a: &Agent) -> Option<&'s Job> {
     let Some(Owed::Retry { request, .. }) = &a.owed else { return None };
     request.as_ref().and_then(|r| state.jobs.get(r)).filter(|j| j.opening && !j.stdin.is_empty())
 }
@@ -304,7 +304,7 @@ pub(super) fn request_of<'s>(state: &'s State, job: &'s Job) -> &'s Job {
 
 // An opening request's retry takes its images from the latest of its tries holding them (fac-626); any other
 // retry, from the try its text was taken from.
-fn carried(state: &State, key: &AgentKey, prompt: &str, request: Option<&Job>) -> Option<JobId> {
+pub(super) fn carried(state: &State, key: &AgentKey, prompt: &str, request: Option<&Job>) -> Option<JobId> {
     let Some(first) = request else { return retried(state, key, prompt) };
     let tries = state.jobs.values().filter(|j| j.id == first.id || j.continues.as_ref() == Some(&first.id));
     tries.filter(|j| &j.owner == key && !j.io_copies.is_empty()).map(|j| j.id.clone()).max()

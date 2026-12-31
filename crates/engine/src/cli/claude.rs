@@ -266,7 +266,7 @@ fn tool_step(st: &mut StreamState, thread: Option<&str>, b: &Value) {
     let raw = input.get("command").and_then(Value::as_str).filter(|c| name == "Bash" && !c.trim().is_empty());
     let (words, command) = match raw {
         Some(c) => super::command::display(c, input.get("description").and_then(Value::as_str), &st.masks),
-        None => (tool_words(name, &input, &st.folder, &st.home), None),
+        None => (tool_words(name, &input, &st.folder, &st.home, &st.masks), None),
     };
     let words = words.lines().next().unwrap_or("").trim().to_owned();
     let words = if thread.is_some() { format!("↳ {words}") } else { words };
@@ -275,9 +275,10 @@ fn tool_step(st: &mut StreamState, thread: Option<&str>, b: &Value) {
 
 // The words the operator approved for each tool (fac-206); a tool they don't name, or one missing what
 // they say of it, is its name.
-fn tool_words(name: &str, input: &Value, folder: &str, home: &str) -> String {
+fn tool_words(name: &str, input: &Value, folder: &str, home: &str, masks: &crate::secrets::Secrets) -> String {
     let field = |k: &str| input.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-    let path = || field("file_path").or_else(|| field("notebook_path")).map(|p| path_words(p, folder, home));
+    let path =
+        || field("file_path").or_else(|| field("notebook_path")).map(|p| path_words(&masks.mask(p), folder, home));
     let words = match name {
         "Bash" => field("description").map(str::to_owned),
         "Read" => path().map(|p| format!("Read {p}")),
@@ -285,12 +286,12 @@ fn tool_words(name: &str, input: &Value, folder: &str, home: &str) -> String {
         "Edit" | "MultiEdit" | "NotebookEdit" => path().map(|p| format!("Changed {p}")),
         "Grep" => field("pattern").map(|p| format!("Searched for `{p}`")),
         "Glob" => field("pattern").map(|p| format!("Listed files matching `{p}`")),
-        "WebFetch" => field("url").map(|u| format!("Read a page on {}", host(u))),
+        "WebFetch" => field("url").map(|u| format!("Read a page on {}", host(&masks.mask(u)))),
         "WebSearch" => field("query").map(|q| format!("Searched the web for {q}")),
         "Agent" | "Task" => field("description").map(|d| format!("Started a subagent: {d}")),
         _ => None,
     };
-    words.unwrap_or_else(|| name.to_owned())
+    masks.mask(&words.unwrap_or_else(|| name.to_owned()))
 }
 
 fn host(url: &str) -> &str {

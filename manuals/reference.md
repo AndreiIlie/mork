@@ -1468,7 +1468,7 @@ A commit once pinned is never pinned by itself again, so a pin moved back by han
 
 Daily upkeep keeps the running build, the pinned build and the two newest other complete builds by manifest build time, plus any build needed by an ongoing reload or unsettled job.
 It also removes unused pre-rename `factory` builds without counting them toward those two newest complete builds.
-It also keeps the two newest daily backups and prunes settled job folders older than three days.
+It also keeps the two newest daily backups and prunes settled job folders older than three days, except one holding a file still needed: an image for a live seat's unread message, a turn that can run again or an open ask, or the commits of an unfinished take.
 The daily sweep removes unused homes and seat I/O for ended, non-retiring seats, work folders of ended cards with settled jobs, and orphaned clones of ended cards with no live or retiring seat or unsettled job.
 It keeps the home and seat I/O of each kept review foreman or reviewer whose started session still has a warm prompt cache, even when the completed review card is unloaded after restart.
 It keeps review proof folders for later rounds and clones still needed by normal cleanup.
@@ -2081,13 +2081,17 @@ Example: `mork ctl review.merge web 42 --difficulty 4.0`
 Opens a review card for a branch of a project's origin that has no PR: `branch-<project>-<branch>`, the branch's name made an id's.
 Two branches whose names make the same id (`feature/reader` and `feature-reader`) share it, and the card is reused only for the branch it stores.
 
-Its diff is against the project's base, its clone at the branch's tip as the card's fetch reads it.
+Its diff is against the project's base.
+The review clone holds the candidate built from the fetched branch and base tips.
+If the tips diverge, Mork merges the base into the branch for review.
+A conflict stops the run before the round.
+If either tip contains the other, the candidate is the branch tip.
 It is verified as a PR's review card is.
 Its round starts from changes since its last reviewed source head and traces fixes and merged base changes into affected callers and dependents.
 Its verdict and findings are reported to the operator once its round and any configured suite ended; with no PR, nothing is posted.
 Completed reviews close automatically, retaining open findings and reviewer seats for a later request.
 It only reports: nothing lands the branch.
-Asked again while the card is live, after a fix, the same card goes through the steps again at the branch's tip, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
+Asked again while the card is live, after a fix, the card repeats these steps with the newly fetched tips, its foreman, its reviewers and their open findings kept (the new rating is its review foreman's, from which the engine chooses again unless it keeps a manual pick); an ended card's next run carries its review only when it reviewed the same branch.
 `--difficulty` is required, one bare rating, as `review` takes it.
 Answers `{"review.branch": {"card"}}`.
 In a project with a `container` section its seats and the project's commands run in containers, as `container` above says.

@@ -56,10 +56,10 @@ fn retry(st: &mut StreamState, params: &Value, end: u64) {
         Some(details) => format!("{message} · {details}"),
         None => message,
     };
-    let words = words.trim();
+    let words = st.masks.mask(words.trim());
     // The byte position survives a tail read and distinguishes separate notifications with the same timestamp.
-    turn::detail(st, &format!("retry\0{end}"), None, DetailKind::Text, words);
-    st.retry = Some(turn::cut_to(words, turn::DETAIL_MAX).0);
+    turn::detail(st, &format!("retry\0{end}"), None, DetailKind::Text, &words);
+    st.retry = Some(turn::cut_to(&words, turn::DETAIL_MAX).0);
 }
 
 // The thread's opening answers with its id; a refused thread or turn ends it.

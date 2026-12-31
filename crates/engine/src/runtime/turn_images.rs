@@ -36,6 +36,11 @@ pub(super) fn read_image(home: &Home, src: &str) -> io::Result<Vec<u8>> {
     published::read_bounded(file, published::MAX_TOTAL_BYTES)
 }
 
+/// The job whose folder holds `src`, when `read_image` reads it there.
+pub(super) fn job_of<'a>(home: &Home, src: &'a str) -> Option<&'a str> {
+    in_job(Path::new(src).strip_prefix(home.jobs()).ok()?).map(|(job, ..)| job)
+}
+
 // Its first component, a plain name, and what lies below it, never nothing.
 fn named(p: &Path) -> Option<(&str, &Path)> {
     let mut parts = p.components();
