@@ -45,11 +45,12 @@ description: "Use when you are a review card's blind reviewer with one topic of 
      **A card that changes a rule's wording:** the rule has copies wherever the repository states it: its manuals, roles and skills, and the code's prompt, help and message strings.
      Search the candidate for the old rule's phrases in several wordings, the words of its effect included: a copy that still states the old rule is a finding.
      Then read every sentence the change touched in those files against its base (`git diff --word-diff <base> <candidate> -- <files>`): a rule the card did not ask to change, reworded so that it says something else or loses a condition, is a finding too.
-   - **Design and simplicity** blocks on three things the change introduces: a second implementation of a rule, a mechanism or abstraction nobody asked for, and a broken module boundary.
+   - **Design and simplicity** blocks when the change introduces any of the following: a second implementation of a rule, a mechanism or abstraction nobody asked for, and a broken module boundary.
      A second implementation of a rule already in the code, even in another language or layer, is a finding unless the existing implementation cannot be reused.
      A necessary copy must be named in the change and live only as long as its need; for a migration, create and drop it inside that migration.
      Prove an unrequested mechanism or abstraction with a plainer form of the same behaviour, and a broken boundary with the rule or module layout it breaks.
-     A purely local readability point, a plainer form of code that adds no mechanism, is no finding: give it in `hand.message` or file it as a smell note.
+     A personal readability preference is never a finding.
+     Give it in `hand.message` or file it as a smell note.
    - **Performance:** follow step 5.
    - **Money, permissions or data integrity:** where money, permissions, SQL, schema, stored data or security change, judge whether the change keeps them as agreed.
    - **Correctness on a colleague's change** covers whether it does what it means to and breaks nothing.
@@ -59,6 +60,7 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    Use the colleague review bar in your task.
    Under the standard bar, AGENTS.md conformance and our test style are no finding.
    Under the full bar, enforce the repository's AGENTS.md, architecture and test style wherever they apply to your topic.
+   Breaking an applicable AGENTS.md rule under that bar is a finding even when the rule concerns only local readability.
 4. **Run a test only to prove a finding or for step 6's mutation check,** in a slot (`mork test --run <command>`, a narrow crate, test or filter): the checks ran before your round, and when one is configured, verification runs the whole suite beside it, on the same candidate.
    `mork test --checks` is refused to a reviewer.
    In a container run the command directly: no slot is taken there.
@@ -86,7 +88,9 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    A test that still passes is a finding.
    A saved proof that disables a fix does so in a scratch copy of its own (a worktree under your scratch folder), never by editing tracked files in place.
    It passes only on the named test's own failure, never on any nonzero exit: a runner that found no test or failed to start proves nothing.
-   Keep your scratch files and worktrees under `.git/mork/scratch-<seat>/` in the review clone, using your short seat name (for example, `.git/mork/scratch-reviewer-2/`).
+   For JavaScript tests, make a private scratch folder under `/tmp` (`mktemp -d /tmp/proof.XXXXXXXX`), set `TMPDIR` to it and keep test copies and worktrees there.
+   Jest skips `.git/` and Vite refuses to serve files from it.
+   For other tests, keep your scratch files and worktrees under `.git/mork/scratch-<seat>/` in the review clone, using your short seat name (for example, `.git/mork/scratch-reviewer-2/`).
    Clean up only your own scratch folder.
    Never remove another seat's scratch folder or its parent.
    A test those rules forbid or a missing test they require is a finding.
@@ -95,7 +99,9 @@ description: "Use when you are a review card's blind reviewer with one topic of 
    The source alone can be the proof; write no script a reading settles.
    When you do save an executable proof, save it in the clone under `.git/mork/proofs/`, named by its finding (`overflow.sh`), and keep that path out of the proof text.
    Write it to check the correct behaviour, so it fails on the commit you review and passes once the finding is fixed, and have it reach the code through the working folder, never an absolute path to a clone, which a later round replaces.
-   Anything it writes goes in a fresh folder it makes under `TMPDIR` (`mktemp -d`, Rust's `std::env::temp_dir()`, Node's `os.tmpdir()`), which whoever runs it, you, the fixer or another reviewer, sets to a scratch folder of their own in their clone: the fixer's clone has no `.git/mork/proofs/`.
+   Whoever runs the proof sets `TMPDIR` to their own scratch folder as in step 6, under `/tmp` for JavaScript tests and in their clone otherwise.
+   Anything the proof writes goes in a fresh folder it makes under `TMPDIR` (`mktemp -d`, Rust's `std::env::temp_dir()`, Node's `os.tmpdir()`).
+   A test run counts as proof only if its output shows the named tests ran.
    Rerun the same proof when you verify the fix (step 8): the clone's `.git/mork/proofs/` is kept through the rounds, a failed round's kept proofs in its own `round-<n>/` folder there.
    Your foreman puts the proofs it keeps in the round's folder, numbered by finding, and that folder alone is copied to the fixer's clone.
    **In a container your clone is yours alone, and each finding is a folder in it instead:** `.git/mork/findings/new/<name>/`, any short name, with your reply's `findings` left empty.
