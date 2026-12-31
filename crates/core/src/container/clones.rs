@@ -455,7 +455,7 @@ fn rerun_lost(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
         let ours = a.open && a.agent.is_none() && a.place == c.id.as_str();
         ours && matches!(a.kind, AskKind::Error | AskKind::Cut | AskKind::Checks)
     });
-    if asked || (c.failed_job.is_none() && c.gates.checks_waiting.is_none()) {
+    if asked || c.paused || (c.failed_job.is_none() && c.gates.checks_waiting.is_none()) {
         return;
     }
     let (failed, waited) = (c.failed_job.take(), c.gates.checks_waiting.take());

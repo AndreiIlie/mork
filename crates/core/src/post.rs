@@ -296,7 +296,8 @@ impl<'a> Poster<'a> {
             _ if a.retiring.is_some() => a.wake_after = true,
             // Its lost turn may have acted outward: only a `resume` lifts the hold, and its replay goes first.
             _ if matches!(a.status, AgentStatus::Cut) => a.wake_after = true,
-            None => a.owed = Some(Owed::Wake),
+            // One turn reads this and whatever a stop kept unread.
+            None => (a.owed, a.wake_after) = (Some(Owed::Wake), false),
             Some(Owed::Wake | Owed::Survey | Owed::Lesson) => {}
             Some(Owed::Retry { .. } | Owed::Continue { .. } | Owed::Correction { .. }) => a.wake_after = true,
         }

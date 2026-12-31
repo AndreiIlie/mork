@@ -291,7 +291,7 @@ fn wake_after(a: &mut Agent, woken: bool) {
             a.wake_after = false;
         }
         // Held until `resume`, whose replay ends before the news.
-        (None, AgentStatus::Cut) => a.wake_after = woken,
+        (None, AgentStatus::Cut | AgentStatus::Stopped) => a.wake_after = woken,
         (None, _) => a.wake_after = false,
     }
 }

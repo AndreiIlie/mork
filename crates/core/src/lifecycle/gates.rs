@@ -298,9 +298,33 @@ fn refused_internals(p: &mut Poster<'_>, mut card: Card, hit: &str) {
     super::fixes::send_back(p, card, &words);
 }
 
-/// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652).
+/// Starts the checks a stop left out, on the newest head: once nothing runs, holds or waits for them, and no capture
+/// may still bring a newer one.
+pub(crate) fn owed_checks(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
+    let Some(c) = p.card(id).filter(|c| c.stage == Stage::Checks && !c.paused) else { return };
+    let check = |w: &Purpose| matches!(w, Purpose::Check { card, .. } if card == id);
+    let waiting = c.gates.checks_waiting.is_some() || c.gates.slot_wait.is_some();
+    let held = c.failed_job.as_ref().is_some_and(|w| !check(w));
+    if waiting
+        || held
+        || crate::queue::refresh::pending(p, check)
+        || crate::agents::checkout::head_coming(p, id)
+        || crate::sandbox::work::awaits_clone(p, &c)
+    {
+        return;
+    }
+    start_checks(p, c, ctx);
+}
+
+/// Runs the head's checks, then its verification; with no checks, its verification at once (fac-652). A stopped card's
+/// wait for its `resume`.
 pub fn start_checks(p: &mut Poster<'_>, mut card: Card, ctx: Ctx<'_>) {
     let Some(head) = card.head.clone() else { return };
+    if card.paused {
+        card.stage = Stage::Checks;
+        (card.gates.checking, card.gates.checks_waiting) = (None, Some(head));
+        return p.put_card(card);
+    }
     card.gates.checks_waiting = None;
     if !has_checks(&card, ctx) {
         return passed(p, card, ctx);

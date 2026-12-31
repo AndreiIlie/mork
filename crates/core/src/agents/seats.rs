@@ -50,8 +50,10 @@ pub fn stop(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(key) else { return Decision::refused(format!("no agent `{key}`")) };
     let mut d = Decision::ok(json!({"stop": {"agent": key.as_str()}}));
     let mut a = agent.clone();
+    // What it hasn't read still wakes it after its `resume`.
+    a.wake_after |= matches!(a.owed, Some(Owed::Wake));
     if let Some(of) = super::ends::owed_correction(&a) {
-        super::ends::give_back(state, &mut a, &of);
+        a.wake_after |= super::ends::give_back(state, &mut a, &of);
     }
     a.owed = None;
     a.not_before = None;
@@ -100,7 +102,7 @@ pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
 }
 
 /// The one resume of an agent, alone or with its card (4.13.2, 4.13.7; M1.9, M1.10, M3.14): a failed turn's runs
-/// afresh (fac-509).
+/// afresh (fac-509). News that waited wakes it, after any turn run again.
 pub fn resumed(state: &State, a: &mut Agent) {
     let key = a.key.clone();
     a.paused = false;
@@ -110,7 +112,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
     let stopping = stopping_job(state, &key);
     match &a.status {
         // Its last turn served a review round since superseded alone: nothing of it runs again.
-        _ if a.owed.is_none() && previous.is_some_and(|j| j.superseded.is_some()) => {}
+        _ if matches!(a.owed, None | Some(Owed::Wake)) && previous.is_some_and(|j| j.superseded.is_some()) => {}
         // No prompt kept to run again (version 5 kept none of reply schema 1's): a fresh turn,
         // its news given back.
         AgentStatus::Stopped | AgentStatus::Cut
@@ -119,7 +121,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
             super::fresh::reread(a);
         }
         AgentStatus::Stopped | AgentStatus::Cut if stopped_last || matches!(a.status, AgentStatus::Cut) => {
-            a.owed = Some(retry(state, a, super::turns::cut_noted(&last), previous));
+            replay(a, retry(state, a, super::turns::cut_noted(&last), previous));
         }
         // Work still owed (a wake a missing wall held back) runs as it was owed (M1.10); only `resume --agent` waives
         // a continuation's account check.
@@ -130,7 +132,7 @@ pub fn resumed(state: &State, a: &mut Agent) {
         AgentStatus::Working { .. } if stopping.is_some() && a.retiring.is_none() => {
             let prompt =
                 super::turns::cut_noted(stopping.map_or(&last, |j| super::turns::request_of(state, j).request_text()));
-            a.owed = Some(retry(state, a, prompt, stopping));
+            replay(a, retry(state, a, prompt, stopping));
         }
         AgentStatus::Stopped
         | AgentStatus::Cut
@@ -144,8 +146,17 @@ pub fn resumed(state: &State, a: &mut Agent) {
     }
     if !matches!(a.status, AgentStatus::Working { .. }) {
         a.status = AgentStatus::Idle;
+        if a.owed.is_none() && a.wake_after {
+            (a.owed, a.wake_after) = (Some(Owed::Wake), false);
+        }
     }
     a.cuts = 0;
+}
+
+// The turn runs again first; a wake queued behind it follows once that ends.
+fn replay(a: &mut Agent, again: Owed) {
+    a.wake_after |= matches!(a.owed, Some(Owed::Wake));
+    a.owed = Some(again);
 }
 
 /// Ends a usage-limit or pool wait: a waiting seat is idle again, and no earliest start holds it back.

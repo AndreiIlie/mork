@@ -69,6 +69,15 @@ pub fn started(state: &State, id: &str, prepared: Option<&Value>, ctx: Ctx<'_>) 
     else {
         return Decision::default();
     };
+    // A landing action that comes up on a stopped card waits for its `resume`, as those its stop cancelled; an alarmed
+    // card's is the operator's retry.
+    let stopped = |c: &mork_types::card::Card| c.stage.is_live() && c.paused && !c.alarm;
+    if crate::queue::holds::landing_action(&a.what)
+        && a.what.card().and_then(|c| state.cards.get(c)).is_some_and(stopped)
+    {
+        a.cancelled = true;
+        return Decision { changes: vec![Change::PutAction(Box::new(a))], ..Decision::default() };
+    }
     // A card's landing waits for its turns and jobs to end, a retry's and a restart's too (fac-10).
     if crate::queue::holds::landing_waits(state, &a.what) {
         return Decision::default();

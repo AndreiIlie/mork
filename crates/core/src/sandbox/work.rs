@@ -29,8 +29,11 @@ pub(crate) fn taken(p: &mut Poster<'_>, card: &Card) {
     follow(p, card);
 }
 
-// Has the clone made at the card's head unless it stands there or that is under way.
+// Has the clone made at the card's head unless it stands there or that is under way; a stopped card's `resume` does.
 fn follow(p: &mut Poster<'_>, card: &Card) {
+    if card.paused {
+        return;
+    }
     let (Some(s), Some(at), Some(branch)) = (current(p, &card.id), card.head.clone(), card.branch.clone()) else {
         return;
     };

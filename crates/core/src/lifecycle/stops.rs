@@ -145,6 +145,27 @@ fn stop(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     d
 }
 
+/// Runs a card's stopped or failed job again, but for what is owed apart: its checks, on the newest head
+/// (`gates::owed_checks`), and a seat's clone. A sandboxed card's clone is made anew.
+pub(crate) fn rerun(p: &mut Poster<'_>, c: &Card, work: &Purpose, ctx: Ctx<'_>) {
+    if crate::sandbox::work::remade(p, c, work) {
+        crate::sandbox::work::resumed(p, c);
+    } else if !matches!(work, Purpose::Check { .. } | Purpose::SeatClone { .. }) {
+        crate::queue::members::retry(p, &c.id, work, ctx);
+    }
+}
+
+// The actions its stop cancelled run.
+fn revive_actions(p: &mut Poster<'_>, id: &CardId) {
+    let cancelled: Vec<_> = p.all_actions().filter(|a| a.cancelled && a.what.card() == Some(id)).cloned().collect();
+    for mut a in cancelled {
+        a.cancelled = false;
+        let aid = a.id.clone();
+        p.put_action(a);
+        p.intent(Intent::RunAction { id: aid });
+    }
+}
+
 // `resume <card>`: it picks up where the stop left it (4.13.2).
 fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let mut c = match live(state, id) {
@@ -155,9 +176,14 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let cid = c.id.clone();
     let id = cid.as_str();
     c.paused = false;
-    let waited = c.gates.checks_waiting.take();
-    let rerun = c.failed_job.take().filter(|w| !crate::sandbox::work::remade(&p, &c, w));
-    let rerun = rerun.map(|w| crate::container::clones::rerun(state, &c, w));
+    // The held train job preserves the candidate.
+    let landing = c.stage == Stage::Merging && c.landing.is_some();
+    if c.gates.checks_waiting.take().is_some() && !landing {
+        c.stage = Stage::Checks;
+    }
+    // Checks that waited for a slot may name an older head than the one they are owed on now.
+    c.gates.slot_wait = c.gates.slot_wait.take().filter(|w| !matches!(w, Purpose::Check { .. }));
+    let failed = c.failed_job.take().map(|w| crate::container::clones::rerun(state, &c, w));
     p.put_card(c.clone());
     crate::sandbox::work::resumed(&mut p, &c);
     for k in agents_of(&p, &cid) {
@@ -166,32 +192,20 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
         p.put_agent(a.clone());
         crate::container::resumed(&mut p, &a, ctx);
     }
-    let cancelled: Vec<_> = p.all_actions().filter(|a| a.cancelled && a.what.card() == Some(&cid)).cloned().collect();
-    for mut a in cancelled {
-        a.cancelled = false;
-        let aid = a.id.clone();
-        p.put_action(a);
-        p.intent(Intent::RunAction { id: aid });
-    }
-    let checks_waiting = waited.is_some();
+    revive_actions(&mut p, &cid);
     let blocked = blocked_seats(&p, id);
     asks::close(&mut p, id, &[AskKind::Error, AskKind::Cut, AskKind::Checks, AskKind::Stuck, AskKind::Blocked]);
     wake_blocked(&mut p, &blocked);
-    // The held train job preserves the candidate and the gate job preserves the head it checks.
-    let landing = c.stage == Stage::Merging && c.landing.is_some();
-    if let Some(purpose) = &rerun {
-        crate::queue::members::retry(&mut p, &cid, purpose, ctx);
+    // First what a new head or the clone comes from: the checks wait for a capture, and in a container for the install.
+    if let Some(work) = &failed {
+        rerun(&mut p, &c, work, ctx);
     }
-    // Checks in a container wait for the install that failed before them.
-    let installs = matches!(rerun, Some(Purpose::Install { .. })) && crate::container::clones::owns(&c);
-    if checks_waiting && !landing && (rerun.is_none() || installs) {
-        super::gates::start_checks(&mut p, c.clone(), ctx);
-    }
+    super::gates::owed_checks(&mut p, &cid, ctx);
     if landing {
         crate::queue::train::maintain(&mut p, c.project.as_str(), ctx);
     }
     // A review clone's failure its suite's end cleared, or its suite's held run took the place of, is made again.
-    if !matches!(rerun, Some(Purpose::Clone { .. } | Purpose::Install { .. })) {
+    if !matches!(failed, Some(Purpose::Clone { .. } | Purpose::Install { .. })) {
         crate::reviews::gate::reclone(&mut p, &cid);
     }
     crate::queue::joins::resumed(&mut p, &cid);
@@ -257,9 +271,8 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     c.closed = Some(why.to_owned());
     c.fault = fault;
     c.released = !c.carries.is_empty() && super::carried::closed_on_board(p.state, &cid);
-    crate::queue::candidates::drop_candidate(&mut p, &mut c);
+    crate::queue::members::drop_landing(&mut p, &mut c);
     crate::reviews::triage::withdraw(&mut p, &mut c);
-    c.landing = None;
     let forge = ctx.config.forge_label(&c.project);
     let (pr, run) = (c.pr, c.run);
     p.put_card(c);

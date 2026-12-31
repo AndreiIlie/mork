@@ -1840,7 +1840,9 @@ Example: `mork ctl merge ex-120`
 Stops a card, or one agent: exactly one of `card` and `agent`.
 
 A card: it and its agents pause, every job of it is stopped, its pending actions are cancelled.
+The head its builder's stopped turn leaves is still saved at once, but no checks, review or landing start before `resume`.
 An agent (its key: `ex-120/builder`, `ex-120/builder/dm`; a card's child is `ex-120/researcher-2`, its place `ex-120/researcher-2/dm` not its key): its running turn is stopped and it pauses; one held by a `cut` ask stays cut until its `resume`.
+A message it hasn't read still wakes it after `resume`.
 A card is stopped only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.
 Every other sender is buzzed: no seat stops a card, its own included, and an orchestrator never stops one agent.
 Answers `{"stop": {"card"}}` or `{"stop": {"agent"}}`.
@@ -1854,6 +1856,8 @@ Example: `mork ctl stop --card ex-120`; a builder stops its child with `mork ctl
 Resumes a stopped card, or one agent: exactly one of `card` and `agent`.
 
 A stopped or cut turn runs again with a note saying it was cut off before it finished (check whether its outward steps already happened), except a turn that served only a superseded review round, which is not run again; a failed one's agent is owed a fresh turn instead, as a message would give it: its prompt made from the card as it stands, with the failed turn's news and all since, each read once; a session's first turn run again in that session, as one after a usage limit, and each retry of that one, is asked only to go on with the prompt that began the session when that saved session holds it word for word since any compaction, with a foreman's or builder's standing sections, each unless that prompt sent it as it now stands and no later prompt may have sent it otherwise (all of them through `codex exec`), the reply's reminder and its images' paths, and is sent that whole prompt again otherwise, the reply contract's replacement added when it changed since, its images taken from the latest try holding them; a later turn run again is always sent whole; once any try of a request was cut, each later one keeps that note; cancelled actions run; the card's `error`, `cut`, `checks`, `stuck` and `blocked` asks close, each live seat whose open `blocked` ask closes is woken for a turn when none is already running or owed, and its failed job runs again: a held run of its verification or its merge queue is retried only this way.
+An agent with news it hasn't read is woken for it, once any turn run again has ended.
+A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
 Resuming one agent closes that agent's `cut` asks and no other agent's.
 A card stopped while merging steps out while it is stopped, and is verified again.
@@ -1973,6 +1977,7 @@ Closes a live card's run, with why.
 The default `none` leaves seat outcomes unchanged.
 
 It is stopped, its asks close, its agents go (their sessions end), its head is kept and its clone removed; a PR stays as it is on its forge.
+A landing step not yet started is dropped for good: no later run of the card brings it back.
 A builder's Docker Sandbox goes too, once what it holds is copied out (see `sandbox`, above).
 Its board isn't changed: `card.close` does that.
 Answers `{"close": {"card"}}`.

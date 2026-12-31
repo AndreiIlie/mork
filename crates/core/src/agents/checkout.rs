@@ -2,7 +2,7 @@
 //! captured after the turn.
 
 use mork_types::CardId;
-use mork_types::action::{ActionStatus, ActionWhat};
+use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::reply::Role;
 use mork_types::state::{Agent, Job};
@@ -26,12 +26,23 @@ pub(crate) fn capture_pending(state: &State, card: &CardId) -> bool {
     state.owed_work.values().any(|w| bundle(w, card))
         || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| bundle(w, card)))
         || state.cards.get(card).is_some_and(|c| c.failed_job.as_ref().is_some_and(|w| failed_capture(w, card)))
-        || state.actions.values().any(|a| {
-            !a.cancelled
-                && !a.withdrawn
-                && matches!(a.status, ActionStatus::Pending | ActionStatus::Started | ActionStatus::Held)
-                && matches!(&a.what, ActionWhat::Take { card: id, .. } if id == card)
-        })
+        || state.actions.values().any(|a| taking(a, card))
+}
+
+fn taking(a: &Action, card: &CardId) -> bool {
+    !a.cancelled
+        && !a.withdrawn
+        && matches!(a.status, ActionStatus::Pending | ActionStatus::Started | ActionStatus::Held)
+        && matches!(&a.what, ActionWhat::Take { card: id, .. } if id == card)
+}
+
+/// Whether a stopped turn of the card's builder or its capture, this decision's included, may still bring a newer head.
+pub(crate) fn head_coming(p: &Poster<'_>, card: &CardId) -> bool {
+    let of = |j: &Job| crate::memory::seat_card(p.state, &j.owner).is_some_and(|c| c.id == *card);
+    let stopping = |j: &Job| j.settled.is_none() && j.stop_requested && j.checkout_writer && of(j);
+    p.state.jobs.values().any(stopping)
+        || crate::queue::refresh::pending(p, |w| bundle(w, card))
+        || p.all_actions().any(|a| taking(a, card))
 }
 
 // The card's own builder in its room, past the approval of its plan.

@@ -155,6 +155,10 @@ fn routed(p: &mut Poster<'_>, job: &mork_types::JobId, purpose: &Purpose, end: &
                     }
                     crate::queue::train::maintain(p, c.project.as_str(), ctx);
                 }
+                // Its card was resumed before it ended. At its start it may be a closed run's, so it isn't run again.
+                Some(c) if !c.paused && c.mode == Mode::Full && c.stage != Stage::Starting => {
+                    crate::lifecycle::stops::rerun(p, &c, purpose, ctx);
+                }
                 Some(mut c) if !keeps_held_run(&c, purpose) => {
                     c.failed_job = Some(purpose.clone());
                     p.put_card(c);
