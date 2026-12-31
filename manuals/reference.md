@@ -1714,12 +1714,14 @@ A stopped or cut turn runs again with a note to check whether its outward steps 
 This excludes closing turns and turns that served only a superseded review round.
 Each retry sends the whole stored request without images, even for the first turn of a session.
 Later tries keep the cut note.
-Mork includes the current reply contract if the schema changed. For builders and foremen it also repeats standing sections the session may have lost.
+Mork includes the current reply contract if the schema changed.
+For builders and foremen it also repeats standing sections the session may have lost.
 After a failed turn, the agent gets a fresh turn as it would on receiving a message, with the card as it stands, the failed turn's news and all news since, each read once.
 
 Resuming a card runs cancelled actions and closes its `error`, `cut`, `checks`, `stuck` and `blocked` asks.
 Each live seat whose open `blocked` ask closes wakes for a turn when none is already running or owed.
-The card's failed job runs again. Only `resume` retries a held verification or merge queue run.
+The card's failed job runs again.
+Only `resume` retries a held verification or merge queue run.
 An agent with news it hasn't read is woken for it, once any turn run again has ended.
 A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
