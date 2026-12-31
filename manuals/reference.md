@@ -2949,7 +2949,20 @@ Staging creates a private `0700` temporary folder removed on exit, opens `inputs
 When an installed CLI path on the host is a symlink to a versioned executable, pass the resolved file path (for example from `readlink -f`).
 For Codex, point `binary` at the native executable inside the package rather than its Node wrapper script.
 
-The generated Dockerfile uses a fixed order with no `ARG` instructions: `FROM <base_image>`, optional `project_dockerfile`, `WORKDIR /work/<project>`, `COPY ["inputs/", "/work/<project>/"]`, `RUN ( <deps_command> ) && test -d '/work/<project>/<deps_dir>'`, and last one `COPY` per CLI binary (to `/usr/local/bin/<name>`) and companion in `claude`, `codex`, `agy` order.
+The generated Dockerfile has no `ARG` instructions and uses this order.
+
+1. `FROM <base_image>`
+2. Optional `project_dockerfile`
+3. `WORKDIR /work/<project>`
+4. `RUN --mount=type=bind,source=inputs,target=/mnt/mork-inputs,readonly umask 022 && cp -R --remove-destination /mnt/mork-inputs/. .`
+5. `RUN ( <deps_command> ) && test -d '/work/<project>/<deps_dir>'`
+6. One `COPY` per CLI binary (to `/usr/local/bin/<name>`) and companion in `claude`, `codex`, `agy` order.
+
+The recipe must make `/work/<project>` writable by the image user and provide a `cp` that supports `--remove-destination`.
+The input step mounts only `inputs` read-only and copies its contents as the user set by `base_image` or `project_dockerfile`.
+That user owns the copied files and every folder created for them.
+The files keep their staged modes (`0644` or `0755`) even when they replace existing files.
+
 With `[clis.vibe]`, `FROM` and `project_dockerfile` become a stage that two others start from.
 One of them installs that Vibe release from PyPI with `uv`, as root, in a Python environment of its own at `/opt/mork-vibe`, and sees neither `inputs` nor the installed dependencies.
 The other is the image: the same lines as above, then a copy of that environment and of its `vibe-app-server` to `/usr/local/bin`, and last a start of that program as the image's user, which fails the build when it can't run.

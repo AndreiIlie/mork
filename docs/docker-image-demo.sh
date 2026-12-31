@@ -204,7 +204,7 @@ with_stub "$tmp/recipe.toml" >/dev/null
 diff "$tmp/stub/Dockerfile" - <<EOF || { echo "FAIL: a recipe without Vibe changed its Dockerfile" >&2; exit 1; }
 FROM $mutable_base
 WORKDIR /work/demo
-COPY ["inputs/", "/work/demo/"]
+RUN --mount=type=bind,source=inputs,target=/mnt/mork-inputs,readonly umask 022 && cp -R --remove-destination /mnt/mork-inputs/. .
 RUN ( npm ci --offline --no-audit --no-fund && chown -R 1000:1000 node_modules ) && test -d '/work/demo/node_modules'
 COPY ["clis/claude/binary", "/usr/local/bin/claude"]
 COPY ["clis/codex/binary", "/usr/local/bin/codex"]

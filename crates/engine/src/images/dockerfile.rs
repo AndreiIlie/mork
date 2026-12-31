@@ -25,7 +25,10 @@ pub fn render(recipe: &Recipe) -> String {
         out.push_str("FROM mork-base\n");
     }
     let _ = writeln!(out, "WORKDIR {work_dir}");
-    let _ = writeln!(out, "{}", copy_instruction("inputs/", &format!("{work_dir}/")));
+    out.push_str(
+        "RUN --mount=type=bind,source=inputs,target=/mnt/mork-inputs,readonly \
+         umask 022 && cp -R --remove-destination /mnt/mork-inputs/. .\n",
+    );
     let _ = writeln!(out, "RUN ( {} ) && test -d {}", recipe.deps_command.trim(), door_ssh::quoted(&deps_path));
 
     for (name, payload) in recipe.clis.entries() {
