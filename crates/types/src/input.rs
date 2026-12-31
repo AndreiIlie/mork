@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::Command;
 use crate::catalog::{self, CommandSpec};
 use crate::command::Delivery;
+use crate::target::{self, Cards, Reading};
 
 /// Where the line is typed: the place, its card, who plain text goes to (empty: whoever the
 /// engine gives the place's unaddressed words to).
@@ -39,33 +40,39 @@ pub enum Parsed {
 const NAMES_ITS_CARD: [&str; 1] = ["start"];
 
 /// Reads a line typed in a place.
-pub fn parse(line: &str, ctx: &Context) -> Parsed {
+pub fn parse(line: &str, ctx: &Context, cards: Cards<'_>) -> Parsed {
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return Parsed::Nothing;
     }
     match trimmed.strip_prefix('/') {
-        Some(rest) => slash(rest, ctx),
+        Some(rest) => slash(rest, ctx, cards),
         None => say(trimmed, &[], ctx),
     }
 }
 
 /// Reads a draft: its line and the images pasted into it (fac-31). A plain line carries them,
 /// and so do images alone; a `/` line is read as `parse` reads it, without them.
-pub fn draft(line: &str, images: &[String], ctx: &Context) -> Parsed {
+pub fn draft(line: &str, images: &[String], ctx: &Context, cards: Cards<'_>) -> Parsed {
     let trimmed = line.trim();
     if images.is_empty() || trimmed.starts_with('/') {
-        return parse(line, ctx);
+        return parse(line, ctx, cards);
     }
     say(trimmed, images, ctx)
 }
 
 /// Applies the requested delivery to a draft. A command submitted with Send now stays in the editor.
-pub fn submission(line: &str, images: &[String], ctx: &Context, now: bool) -> Result<Parsed, &'static str> {
+pub fn submission(
+    line: &str,
+    images: &[String],
+    ctx: &Context,
+    now: bool,
+    cards: Cards<'_>,
+) -> Result<Parsed, &'static str> {
     if now && line.trim_start().starts_with('/') {
         return Err("✗ send now sends a message, not a command: nothing sent");
     }
-    let mut parsed = draft(line, images, ctx);
+    let mut parsed = draft(line, images, ctx, cards);
     if now && let Parsed::Send(Command::Say { delivery, .. }) = &mut parsed {
         *delivery = Some(Delivery::Now);
     }
@@ -99,7 +106,7 @@ fn say(text: &str, images: &[String], ctx: &Context) -> Parsed {
     })
 }
 
-fn slash(rest: &str, ctx: &Context) -> Parsed {
+fn slash(rest: &str, ctx: &Context, cards: Cards<'_>) -> Parsed {
     let words = match shell_words(rest) {
         Ok(w) => w,
         Err(e) => return Parsed::Note(format!("✗ {e}: nothing sent")),
@@ -112,7 +119,7 @@ fn slash(rest: &str, ctx: &Context) -> Parsed {
         "usage" if args.is_empty() => return Parsed::Usage(Command::Usage {}),
         "open" => {
             return match args {
-                [card] => Parsed::Open(card.clone()),
+                [card] => open(card, cards),
                 _ => Parsed::Note("✗ /open takes one card: /open ex-550".into()),
             };
         }
@@ -122,10 +129,19 @@ fn slash(rest: &str, ctx: &Context) -> Parsed {
         return Parsed::Note(format!("✗ /{name} is no command: /help lists them"));
     };
     // A start's words go to the shared reader as typed: the card first, then those it carries (fac-563).
-    let args = if NAMES_ITS_CARD.contains(&spec.name) { Ok(args.to_vec()) } else { fill(spec, args, ctx) };
+    let args = if NAMES_ITS_CARD.contains(&spec.name) { Ok(args.to_vec()) } else { fill(spec, args, ctx, cards) };
     match args.and_then(|args| crate::words::command(spec, &args)) {
         Ok(v) => read(&v),
         Err(e) => Parsed::Note(format!("✗ {e}: nothing sent")),
+    }
+}
+
+fn open(card: &str, cards: Cards<'_>) -> Parsed {
+    match target::read(card, cards) {
+        Ok(Reading::Target(id)) => Parsed::Open(id),
+        Ok(Reading::Text) => Parsed::Open(card.to_owned()),
+        Ok(Reading::Malformed) => Parsed::Note(format!("✗ `{card}` is not a card ID: nothing opened")),
+        Err(e) => Parsed::Note(format!("✗ {e}: nothing opened")),
     }
 }
 
@@ -169,28 +185,33 @@ fn shell_words(line: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
-fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Result<Vec<String>, String> {
+fn fill(spec: &CommandSpec, args: &[String], ctx: &Context, cards: Cards<'_>) -> Result<Vec<String>, String> {
     let (mut named, mut positional) = split(spec, args);
+    for (_, value) in named.iter_mut().filter(|(n, _)| matches!(n.as_str(), "card" | "place" | "agent")) {
+        if let Some(v) = value {
+            *v = target::resolved(v, cards)?;
+        }
+    }
     // `/fresh foreman` or `/pick foreman` in a room is its card's foreman; in main, main's own
     // (fac-25, fac-96).
     if (spec.name == "fresh" || spec.name == "pick")
-        && let Some(w) = positional.first_mut().filter(|w| !w.contains('/'))
+        && let Some(w) = positional.first_mut()
     {
-        *w = format!("{}/{w}", ctx.card.as_deref().unwrap_or(&ctx.place));
+        *w = match w.contains('/') {
+            true => target::resolved(w, cards)?,
+            false => format!("{}/{w}", ctx.card.as_deref().unwrap_or(&ctx.place)),
+        };
     }
     let given = |named: &[Named], f: &str| named.iter().any(|(n, _)| n == f);
     let first_required = spec.fields.iter().find(|f| !f.optional).map(|f| f.name);
     let optional_card = spec.fields.iter().any(|f| f.optional && f.name == "card");
-    let target = positional.first();
-    let named_here = target.is_some_and(|w| names_a_place(w));
-    if first_required.or(optional_card.then_some("card")) == Some("card")
-        && !given(&named, "card")
-        && let Some(word) =
-            target.filter(|w| w.split_once('-').is_some_and(|(prefix, _)| prefix.eq_ignore_ascii_case("branch")))
-        && (!named_here || word.contains('/'))
-    {
-        return Err(format!("`{word}` is not a branch-review card ID"));
-    }
+    let field = first_required
+        .or(optional_card.then_some("card"))
+        .filter(|f| matches!(*f, "card" | "place") && !given(&named, f));
+    let named_here = match field {
+        Some(field) => names_target(spec, field, &mut positional, cards)?,
+        None => false,
+    };
     if let Some(first) = first_required {
         let from_here = match first {
             "place" => Some(ctx.place.clone()),
@@ -218,6 +239,33 @@ fn fill(spec: &CommandSpec, args: &[String], ctx: &Context) -> Result<Vec<String
     Ok(out)
 }
 
+// Whether the first word names the command's card or place, which it is then spelled as. One meant as a card ID
+// that isn't one is refused: read as text, it would leave the command to the room's card.
+fn names_target(spec: &CommandSpec, field: &str, positional: &mut [String], cards: Cards<'_>) -> Result<bool, String> {
+    let Some(word) = positional.first_mut() else { return Ok(false) };
+    match target::read(word, cards)? {
+        Reading::Target(id) if field == "place" || !id.contains('/') => {
+            *word = id;
+            Ok(true)
+        }
+        Reading::Target(_) | Reading::Malformed => {
+            Err(format!("`{word}` is not a card ID{}", as_text(spec, field).unwrap_or_default()))
+        }
+        Reading::Text => Ok(false),
+    }
+}
+
+// How the first word is sent as text instead, when the field after the target is free text.
+fn as_text(spec: &CommandSpec, target: &str) -> Option<String> {
+    let free = |f: &&catalog::Field| crate::words::FREE_TEXT.contains(&f.name);
+    let mut rest = spec.fields.iter().filter(|f| f.name != target);
+    let field = match rest.clone().find(|f| !f.optional) {
+        Some(required) => Some(required).filter(free),
+        None => rest.find(free),
+    }?;
+    Some(format!("; to send it as text, use `/{} --{} \"…\"`", spec.name, field.name))
+}
+
 type Named = (String, Option<String>);
 
 fn split(spec: &CommandSpec, args: &[String]) -> (Vec<Named>, Vec<String>) {
@@ -239,7 +287,7 @@ fn split(spec: &CommandSpec, args: &[String]) -> (Vec<Named>, Vec<String>) {
 /// Whether a place is a card's challenge place, its foreman's and planner's exchange: the window opens it nowhere
 /// (fac-633), `history` and `watch` read it.
 pub fn shown_nowhere(place: &str) -> bool {
-    place.split_once('/').is_some_and(|(card, rest)| rest == "challenge" && card != "main" && names_a_place(card))
+    place.split_once('/').is_some_and(|(card, rest)| rest == "challenge" && target::names_a_card(card))
 }
 
 /// Gives the operator the history command for a place that cannot be opened in the dashboard.
@@ -247,30 +295,4 @@ pub fn open_refusal(place: &str) -> Option<String> {
     shown_nowhere(place).then(|| format!(
         "✗ {place} is the foreman's and planner's exchange, which the window shows nowhere: `mork ctl history {place}` reads it"
     ))
-}
-
-/// Whether a word names a place: `main`, a card ID including review cards, or a card's subplace.
-pub fn names_a_place(word: &str) -> bool {
-    if word == "main" {
-        return true;
-    }
-    let card = word.split('/').next().unwrap_or(word);
-    if card.strip_prefix("branch-").is_some_and(names_branch_review) {
-        return true;
-    }
-    let Some((prefix, number)) = card.rsplit_once('-') else { return false };
-    let number_ok =
-        !number.is_empty() && number.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-    let prefix_ok =
-        !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    number_ok && prefix_ok
-}
-
-fn names_branch_review(body: &str) -> bool {
-    // Project names can contain hyphens, so look for a separator within the run of slug characters.
-    body.char_indices()
-        .rev()
-        .take_while(|(_, c)| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
-        .skip(1)
-        .any(|(i, c)| i > 0 && c == '-')
 }

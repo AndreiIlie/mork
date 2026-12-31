@@ -31,7 +31,7 @@ use crate::state::State;
 /// `merge`, or a test slot's command (`test.lease`, `test.resume`, `test.done`), past the buzz.
 pub fn command(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if let Command::Merge { card } = cmd {
-        members::admit(state, &card.as_str().to_lowercase(), ctx)
+        members::admit(state, crate::lifecycle::id_exact_or_lowercase(state, card).as_str(), ctx)
     } else if let Command::TestLease { kind, command } = cmd {
         leases::lease(state, from, kind, command, ctx)
     } else if let Command::TestResume { lease } = cmd {

@@ -18,7 +18,7 @@ const ON: &str = "Visual approval is on";
 
 /// At brief, visual mode asks for the recap again. During an approved build it applies to the next plan.
 pub(super) fn toggle(state: &State, card: &CardId, on: bool, ctx: Ctx<'_>) -> Decision {
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = super::id_exact_or_lowercase(state, card);
     let Some(c) = state.cards.get(&id) else {
         return Decision::refused(format!("no card `{card}` in the state: a started card takes visual mode"));
     };

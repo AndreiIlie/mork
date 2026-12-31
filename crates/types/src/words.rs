@@ -161,7 +161,7 @@ pub fn command(spec: &CommandSpec, args: &[String]) -> Result<Value, String> {
     }
     for (n, f) in required.iter().enumerate() {
         let last = n + 1 == required.len();
-        let raw: Vec<String> = if last && f.ty != FieldType::U64 && !positional.is_empty() {
+        let raw: Vec<String> = if last && !matches!(f.ty, FieldType::U64 | FieldType::Bool) && !positional.is_empty() {
             std::mem::take(&mut positional)
         } else if last && f.ty == FieldType::StrList {
             Vec::new()

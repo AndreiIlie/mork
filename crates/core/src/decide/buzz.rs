@@ -9,14 +9,18 @@ use mork_types::state::Sender;
 use mork_types::{AgentKey, CardId};
 
 use crate::decide::Ctx;
-use crate::lifecycle::card_exact_or_lowercase;
+use crate::lifecycle::{card_exact_or_lowercase, id_exact_or_lowercase};
 use crate::state::State;
 
 /// A buzzed command's decision: its refusal, which the journal records (3.6.4, M3.20).
-pub fn buzzed(from: &Sender, cmd: &Command, e: ErrorBody) -> crate::decide::Decision {
+pub fn buzzed(state: &State, from: &Sender, cmd: &Command, e: ErrorBody) -> crate::decide::Decision {
     let mut d = crate::decide::Decision::default();
-    let card = if let Command::Merge { card } = cmd { Some(card.as_str().to_lowercase()) } else { None };
-    d.journal("buzz", card.as_deref(), serde_json::json!({"command": cmd.name(), "from": from, "words": e.message}));
+    let card = if let Command::Merge { card } = cmd { Some(id_exact_or_lowercase(state, card)) } else { None };
+    d.journal(
+        "buzz",
+        card.as_ref().map(|c| c.as_str()),
+        serde_json::json!({"command": cmd.name(), "from": from, "words": e.message}),
+    );
     d.answer = Some(Err(e));
     d
 }
@@ -126,7 +130,7 @@ fn landing_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Op
     } else {
         return None;
     };
-    if let Some(c) = state.cards.get(&CardId::new(card.as_str().to_lowercase()))
+    if let Some(c) = card_exact_or_lowercase(state, &card)
         && let Some(project) = ctx.config.projects.get(&c.project)
     {
         return merge_buzz(from, c, card.as_str(), project);
@@ -142,7 +146,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
         .or_else(|| spawn_buzz(from, cmd))
-        .or_else(|| preview_buzz(from, cmd))
+        .or_else(|| preview_buzz(state, from, cmd))
         .or_else(|| run_buzz(from, cmd))
         .or_else(|| rereview_buzz(state, from, cmd))
         .or_else(|| rebrief_buzz(state, from, cmd))
@@ -274,9 +278,9 @@ fn spawn_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
 }
 
 // A card's preview runs on the operator's call (fac-222); its own builder may only restart it while it is on (fac-348).
-fn preview_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+fn preview_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let (Command::Preview { card, .. } | Command::Demo { card }) = cmd else { return None };
-    let builder = format!("{}/builder", card.as_str().to_lowercase());
+    let builder = format!("{}/builder", id_exact_or_lowercase(state, card));
     let restart = matches!(cmd, Command::Preview { action: None, .. })
         || matches!(cmd, Command::Preview { action: Some(a), .. } if a == "restart");
     if *from == Sender::Operator || (restart && matches!(from, Sender::Agent(k) if k.as_str() == builder)) {
@@ -309,9 +313,9 @@ fn run_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
 // Sending a card back to brief is the operator's, its builder's (fac-638) or its project's orchestrator's (fac-877).
 fn rebrief_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Brief { card, .. } = cmd else { return None };
-    let card = card.as_str().to_lowercase();
+    let card = id_exact_or_lowercase(state, card);
     let own = matches!(from, Sender::Agent(a) if a.as_str() == format!("{card}/builder"));
-    let project = state.cards.get(card.as_str()).map(|c| &c.project);
+    let project = state.cards.get(&card).map(|c| &c.project);
     let orchestrator = matches!(from, Sender::Orchestrator(p) if Some(p) == project);
     if *from == Sender::Operator || own || orchestrator {
         return None;
@@ -328,7 +332,7 @@ fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<E
     if *from == Sender::Operator {
         return None;
     }
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = id_exact_or_lowercase(state, card);
     let routed = state.cards.get(&id).is_some_and(|c| {
         matches!(from, Sender::Orchestrator(p) if p == &c.project)
             && c.triage.as_ref().is_some_and(|t| {
@@ -349,7 +353,7 @@ fn findings_triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<E
 // Reviewing our card's PR again is its builder's own judgement, the operator's or an orchestrator's (fac-349, fac-352).
 fn rereview_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     let Command::Rereview { card, .. } = cmd else { return None };
-    let id = card_exact_or_lowercase(state, card).map_or_else(|| CardId::new(card.to_lowercase()), |c| c.id.clone());
+    let id = id_exact_or_lowercase(state, card);
     let builder = crate::messages::requests::agent_of(&id, mork_types::reply::Role::Builder).key;
     if *from == Sender::Operator || from.is_orchestrator() || from.label() == builder.as_str() {
         return None;
@@ -458,7 +462,7 @@ fn approve_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody
     if *from == Sender::Operator {
         return None;
     }
-    let id = CardId::new(card.as_str().to_lowercase());
+    let id = id_exact_or_lowercase(state, card);
     let c = state.cards.get(&id);
     let visual = c.is_some_and(|c| c.visual && c.stage == mork_types::card::Stage::Brief);
     if c.is_some_and(|c| crate::lifecycle::brief::given_plan_holder(state, from, c)) {

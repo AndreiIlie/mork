@@ -46,6 +46,7 @@ pub mod sandbox;
 pub mod seen;
 pub mod state;
 pub mod suites;
+pub mod target;
 pub mod time;
 pub mod usage;
 pub mod view;

@@ -96,10 +96,12 @@ impl Wanted {
     fn words(&mut self, state: &State, v: &Value) {
         match v {
             Value::String(s) => {
-                for word in [s.as_str(), s.split('/').next().unwrap_or_default()].map(str::to_lowercase) {
-                    // Most commands read card ids lowercased.
-                    self.card(state, CardId::new(word.as_str()));
-                    if let Some(b) = state.board.get(&CardId::new(word.as_str())) {
+                for word in [s.as_str(), s.split('/').next().unwrap_or_default()] {
+                    // A command finds a card by its exact spelling first, then in lowercase.
+                    self.card(state, CardId::new(word));
+                    let lower = CardId::new(word.to_lowercase());
+                    self.card(state, lower.clone());
+                    if let Some(b) = state.board.get(&lower) {
                         self.notes(state, b);
                     }
                 }
@@ -121,20 +123,6 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
     }
     if let Event::Command { cmd, .. } = event {
         w.words(state, &serde_json::to_value(cmd).unwrap_or_default());
-        if let Command::Close { card, .. }
-        | Command::Stop { card: Some(card), .. }
-        | Command::Resume { card: Some(card), .. }
-        | Command::Done { card }
-        | Command::Reword { card, .. }
-        | Command::Resolve { card, .. }
-        | Command::Answer { card, .. }
-        | Command::Findings { card, .. }
-        | Command::CardShow { card, .. }
-        | Command::Post { card }
-        | Command::Rereview { card, .. } = cmd
-        {
-            w.card(state, card.clone());
-        }
         if let Command::Review { project, pr, .. } | Command::ReviewMerge { project, pr, .. } = cmd {
             w.card(state, crate::reviews::cards::card_id(project.as_str(), *pr));
         }

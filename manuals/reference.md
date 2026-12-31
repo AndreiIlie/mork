@@ -12,6 +12,12 @@ Boolean flags such as `status --jobs` take no value; JSON commands use `true` or
 Arrays preserve spaces, commas and empty items: `mork ctl card.change ex-550 --labels '["Review, then merge","Ready"]'`.
 An argument beginning with `[` is read as an array and rejected if malformed or containing non-string items.
 The same field syntax works in the window's `/` commands.
+A last required `true` or `false` takes one word, and a word after it is refused.
+
+In the window, a `/` command whose first word is a card's ID acts on that card, and one without acts on the room it is typed in.
+An ID typed exactly wins, then the one card that matches in any case; several such cards are named and nothing is sent.
+A first word that looks like a card's ID but isn't one (`pr-`, `branch-` or `lookback-` with the rest wrong, or letters, a hyphen and a digit, as in `utf-8`) is refused.
+To send such a word as text, name the field: `/say --text "utf-8 is wrong"`, `/close --why "utf-8 is fixed"`.
 
 ## Configuration
 
@@ -1488,6 +1494,7 @@ For the orchestrators: every pin, manual or automatic, also points `~/.local/bin
 A completed reload does the same for its target, so terminal commands follow the selected version without another `install --path`.
 `mork install` writes the desktop launcher to use that same shortcut.
 It keeps an existing working shortcut and uses the invoking build to create or repair a missing or dangling shortcut.
+`mork install --help` and `mork live-check --help` print help and do nothing else, and any argument either doesn't take is refused before it acts.
 As with installation, an existing file that is not a link to a Mork build is not replaced: the pin or reload is refused before anything moves.
 The existing pin and reload records finish an interrupted shortcut update at the next start.
 

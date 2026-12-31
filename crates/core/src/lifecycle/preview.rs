@@ -138,8 +138,8 @@ pub(super) fn command(
         Ok(a) => a,
         Err(e) => return Decision::invalid(e),
     };
-    let id = card.as_str().to_lowercase();
-    let mut c = match servable(state, &id, ctx.config, demo, action == Action::Stop) {
+    let id = super::id_exact_or_lowercase(state, card);
+    let mut c = match servable(state, id.as_str(), ctx.config, demo, action == Action::Stop) {
         Ok(c) => c.clone(),
         Err(e) => return Decision::refused(e),
     };
@@ -169,7 +169,7 @@ pub(super) fn command(
         let text = format!("The operator asked for a demo of {id} at {link}. {}", reply_request(&link));
         crate::messages::requests::ask_agent(&mut p, &c.id, Role::Builder, "Prepare a demo", &text);
     }
-    p.journal("preview", Some(&id), json!({"on": c.preview, "demo": demo, "from": from}));
+    p.journal("preview", Some(id.as_str()), json!({"on": c.preview, "demo": demo, "from": from}));
     p.put_card(c);
     let name = if demo { "demo" } else { "preview" };
     let mut d = Decision::ok(json!({ name: {"card": id, "on": action != Action::Stop, "url": link, "log": LOG} }));

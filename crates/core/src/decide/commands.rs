@@ -10,7 +10,7 @@ use crate::state::State;
 /// Every command, the engine's own included, is buzzed before any area decides it (3.6.3, M3.20).
 pub fn decide(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Decision {
     if let Some(e) = buzz::buzz(state, from, cmd, ctx) {
-        return buzz::buzzed(from, cmd, e);
+        return buzz::buzzed(state, from, cmd, e);
     }
     let Some(spec) = cmd.spec() else { return elsewhere(cmd) };
     match spec.area {
