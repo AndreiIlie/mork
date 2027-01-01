@@ -275,6 +275,9 @@ fn writes_second_statements_executable_comments_into_and_locks_inside_reads_are_
         ("SELECT /*! 1 -- unclosed */", "SELECT /*! 1 -- closed\n */"),
         ("SELECT /*! 1 # unclosed */", "SELECT /*! 1 # closed\n */"),
         ("SELECT /*! /*! 1 */ */", "SELECT /*! 1 */"),
+        ("SELECT /*! 1 --\u{1}\n */", "SELECT /*! 1 --\t\n */"),
+        ("SELECT /*! 1 # a\0b\n */", "SELECT /*! 1 # a\tb\r\n */"),
+        ("SELECT /*M! 1 -- a\0b\n */", "SELECT /*M! 1 -- a b\n */"),
         ("WITH c AS (DELETE FROM items) SELECT * FROM c", "WITH c AS (SELECT 1 FROM items) SELECT * FROM c"),
         ("WITH c AS (INSERT INTO items VALUES (1)) SELECT * FROM c", "SELECT INSERT('abc', 1, 1, 'x')"),
         ("SELECT (UPDATE items SET n = 1)", "SELECT items.update FROM items"),
@@ -330,6 +333,7 @@ fn ordinary_sql_reads_keep_literals_and_normalize_comments_and_spacing() {
          AND note = 'it\\'s'"
     );
     assert_sql_ok(&f, "app", "SELECT /* delete update */ 'sys.version'");
+    assert_eq!(assert_sql_ok(&f, "app", "SELECT 'a;b', `c;d`"), "SELECT 'a;b', `c;d`");
     for bad in ["SELECT 'unclosed", "SELECT `unclosed", "SELECT /* unclosed", "SELECT \\q", "SELECT '\0'"] {
         assert_sql_err(&f, "app", bad);
     }
@@ -420,6 +424,7 @@ fn optimizer_hints_cannot_raise_timeout_row_cap_or_session_mode() {
         "SELECT /*+ BKA(items) */ 1",
         "SELECT /*+ SET_VAR(sort_buffer_size=1024) */ 1",
         "EXPLAIN SELECT /*+ MAX_EXECUTION_TIME(1000) */ 1",
+        "SELECT /*+\n  MAX_EXECUTION_TIME(1000)\n  NO_INDEX_MERGE(items)\n*/ 1 FROM items",
         "EXPLAIN FORMAT=JSON SELECT /*+ MAX_EXECUTION_TIME(1000) */ 1",
         "WITH c AS (SELECT /*+ MAX_EXECUTION_TIME(500) */ 1) SELECT /*+ MAX_EXECUTION_TIME(500) */ * FROM c",
         "SELECT 1 UNION ALL SELECT /*+ MAX_EXECUTION_TIME(500) */ 2",
@@ -450,6 +455,12 @@ fn information_schema_and_sys_are_refused_as_target_qualified_or_shown_schemas()
         "SHOW TABLES IN sys",
         "SHOW /* c */ TABLES FROM /* c */ sys",
         "WITH c AS (SELECT * FROM sys.version) SELECT * FROM c",
+        "EXPLAIN ANALYZE FOR DATABASE sys SELECT * FROM version",
+        "EXPLAIN FOR SCHEMA sys SELECT * FROM version",
+        "explain format=json for schema `SYS` select * from version",
+        "DESCRIBE FOR DATABASE 'sys' SELECT * FROM version",
+        "EXPLAIN FOR DATABASE information_schema SELECT * FROM tables",
+        "EXPLAIN FOR SCHEMA \"information_schema\" SELECT * FROM tables",
     ] {
         let err = assert_sql_err(&f, "app", bad);
         assert!(err.contains("use docs/schema.md"), "{bad}: {err}");
@@ -463,9 +474,26 @@ fn information_schema_and_sys_are_refused_as_target_qualified_or_shown_schemas()
         "SELECT 'information_schema', 'sys.version'",
         "SELECT 1 FROM items /* information_schema sys.version */",
         "SHOW TABLES FROM shop",
+        "EXPLAIN ANALYZE FOR DATABASE shop SELECT * FROM version",
+        "EXPLAIN FOR SCHEMA 'shop' SELECT sys FROM items",
     ] {
         assert_sql_ok(&f, "app", ok);
     }
+}
+
+#[test]
+fn explaining_another_connection_is_refused_and_a_column_named_connection_is_not() {
+    let f = targets();
+    for bad in [
+        "EXPLAIN FOR CONNECTION 5",
+        "explain format=json for connection 5",
+        "DESCRIBE FOR CONNECTION 5",
+        "DESC /*! FOR */ CONNECTION 5",
+    ] {
+        let err = assert_sql_err(&f, "app", bad);
+        assert!(err.contains("FOR CONNECTION"), "{bad}: {err}");
+    }
+    assert_sql_ok(&f, "app", "EXPLAIN SELECT SUBSTRING(name FROM 1 FOR connection) FROM items");
 }
 
 #[test]

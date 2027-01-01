@@ -22,17 +22,22 @@ pub const READ_ONLY: &str = "SET SESSION TRANSACTION READ ONLY";
 pub const SESSION_ROOM: usize = 64;
 
 /// Room for what follows the query's output beyond a call's cap, so an output that fits isn't
-/// cut by it: the boundary, and the profile's header and two rows, one the query's first 300 bytes.
+/// cut by it: the boundary, and the profile's header and two rows.
 pub const PROFILE_ROOM: usize = 1024;
 
 // The profile's header, as `SHOW PROFILES` prints it in batch.
 const PROFILE: &str = "Query_ID\tDuration\tQuery\n";
 
 // Profiling, where the server has it: one without it runs the query all the same, unprofiled.
+// `PROFILE_ON` waits until the query is prepared, so the profile never holds the query's hex.
 const PROFILING: &str = "SET @mork_on = IF(@@have_profiling = 'YES', 'SET profiling = 1', 'DO 0'), \
                          @mork_show = IF(@@have_profiling = 'YES', 'SHOW PROFILES', 'DO 0');\n\
-                         PREPARE mork_on FROM @mork_on;\nPREPARE mork_show FROM @mork_show;\n\
-                         EXECUTE mork_on;\n";
+                         PREPARE mork_on FROM @mork_on;\nPREPARE mork_show FROM @mork_show;\n";
+const PROFILE_ON: &str = "EXECUTE mork_on;";
+const PROFILE_SHOW: &str = "EXECUTE mork_show;";
+
+// Runs the prepared query: a PREPARE the server refused leaves it nothing to run.
+const RUN: &str = "EXECUTE mork_query;";
 
 // The column of the one-row result that ends the query's output.
 const END: &str = "mork_end";
@@ -75,7 +80,14 @@ pub fn command(
         format!("--database={database}"),
         "--connect-timeout=10".into(),
     ];
-    let stdin = format!("{FIRST}{PROFILING}{query};\n{};\nEXECUTE mork_show;\n", boundary(end));
+    // The client splits its input by its own reading of SQL; as hex, only the server reads the query,
+    // and PREPARE takes a single statement.
+    let hex: String = query.bytes().map(|b| format!("{b:02x}")).collect();
+    let stdin = format!(
+        "{FIRST}{PROFILING}SET @mork_query = _utf8mb4 X'{hex}';\nPREPARE mork_query FROM @mork_query;\n\
+         {PROFILE_ON}\n{RUN}\n{};\n{PROFILE_SHOW}\n",
+        boundary(end)
+    );
     (argv, stdin.into_bytes())
 }
 
@@ -101,7 +113,7 @@ pub fn answer(mut ran: Ran, script: &[u8], end: &str, max: usize) -> Ran {
     ran.cut_at_cap = (ran.truncated && !ran.timed_out).then_some(true);
     let script = String::from_utf8_lossy(script);
     let mut optional = false;
-    let errors: Vec<&str> = ran
+    let mut errors: Vec<&str> = ran
         .stderr
         .lines()
         .filter(|line| {
@@ -113,6 +125,10 @@ pub fn answer(mut ran: Ran, script: &[u8], end: &str, max: usize) -> Ran {
             }
         })
         .collect();
+    // Alone, a missing statement is the call's only sign of failure, so it stays.
+    if errors.iter().any(|line| !nothing_to_run(line, &script)) {
+        errors.retain(|line| !nothing_to_run(line, &script));
+    }
     let complete = !ran.truncated && !ran.timed_out;
     if complete && !errors.is_empty() {
         ran.stderr = errors.join("\n");
@@ -136,21 +152,27 @@ pub fn answer(mut ran: Ran, script: &[u8], end: &str, max: usize) -> Ran {
 }
 
 fn optional_error(diagnostic: &str, script: &str) -> bool {
-    let Some(error) = diagnostic.strip_prefix("ERROR ") else { return false };
-    let Some((header, _)) = error.split_once(": ") else { return false };
-    let Some((code, at)) = header.split_once(' ') else { return false };
-    let Some(code) = code.parse::<u32>().ok() else { return false };
+    let Some((code, statement)) = failed(diagnostic, script) else { return false };
     // MySQL client codes include transport failures, even when the current statement is optional.
-    if code < 1000 || (2000..3000).contains(&code) {
-        return false;
-    }
-    let Some((state, line)) = at.split_once(" at line ") else { return false };
+    let server = code >= 1000 && !(2000..3000).contains(&code);
+    server && PROFILING.lines().chain([PROFILE_ON, PROFILE_SHOW]).any(|s| s == statement)
+}
+
+// MySQL's 1243, an unknown prepared statement, on the query's own EXECUTE.
+fn nothing_to_run(diagnostic: &str, script: &str) -> bool {
+    failed(diagnostic, script) == Some((1243, RUN))
+}
+
+// The code of a client's `ERROR <code> (<state>) at line <n>: …`, and the script's statement at that line.
+fn failed<'s>(diagnostic: &str, script: &'s str) -> Option<(u32, &'s str)> {
+    let (header, _) = diagnostic.strip_prefix("ERROR ")?.split_once(": ")?;
+    let (code, at) = header.split_once(' ')?;
+    let (state, line) = at.split_once(" at line ")?;
     if state.len() != 7 || !state.starts_with('(') || !state.ends_with(')') {
-        return false;
+        return None;
     }
-    let Some(index) = line.parse::<usize>().ok().and_then(|n| n.checked_sub(1)) else { return false };
-    let Some(statement) = script.lines().nth(index) else { return false };
-    PROFILING.lines().chain(std::iter::once("EXECUTE mork_show;")).any(|s| s == statement)
+    let statement = script.lines().nth(line.parse::<usize>().ok()?.checked_sub(1)?)?;
+    Some((code.parse().ok()?, statement))
 }
 
 /// The session's id, once the client has printed its whole line: a part of it would name another.

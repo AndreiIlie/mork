@@ -9,6 +9,8 @@ use crate::git::mirror;
 use crate::github::parse as gh;
 use crate::secrets::Secrets;
 
+mod door_mysql;
+
 const HEAD: &str = "head2222";
 const OLD_HEAD: &str = "head1111";
 const APPROVER_UUID: &str = "{00000000-0000-0000-0000-0000000000a1}";

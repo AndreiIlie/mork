@@ -129,6 +129,10 @@ fn token(q: &str, i: usize) -> Result<(Tok, usize), String> {
         if sql.contains("/*") || sql.ends_with('/') {
             return Err("a comment inside an executable comment isn't read: the server may end it later".into());
         }
+        // The server ends a line comment at a NUL too, where this reader goes on to the line break.
+        if sql.contains(is_refused_control) {
+            return Err("a control character in an executable comment isn't read: remove it".into());
+        }
         let at = q.len() - tail.len();
         return Ok((Tok::Exec(q[i..at].to_owned()), at));
     }
@@ -188,7 +192,7 @@ fn sym(q: &str, i: usize) -> Result<(Tok, usize), String> {
     }
     let ch = rest.chars().next().unwrap_or(' ');
     if ch == '\\' {
-        return Err("a backslash isn't read: the mysql client would read it as its own command".into());
+        return Err("a backslash outside a string isn't read: remove it".into());
     }
     Err(format!("`{}` isn't read in a query", ch.escape_debug()))
 }
@@ -221,7 +225,7 @@ fn number(q: &str, i: usize) -> (Tok, usize) {
     (Tok::Num(q[i..j].to_owned()), j)
 }
 
-// The connection clears NO_BACKSLASH_ESCAPES and ANSI_QUOTES before the client reads this text.
+// The connection clears NO_BACKSLASH_ESCAPES and ANSI_QUOTES before the server reads this text.
 fn string(q: &str, i: usize) -> Result<(Tok, usize), String> {
     let quote = char::from(q.as_bytes()[i]);
     let mut out = String::new();
@@ -266,8 +270,7 @@ fn quoted(q: &str, i: usize) -> Result<(Tok, usize), String> {
     Err("a name in backticks isn't closed".into())
 }
 
-// A line break or a tab a literal may hold is read; any other control character (a NUL above all,
-// which a C client reads as the string's end) is not.
+// A line break or a tab a literal may hold is read; any other control character is not.
 fn is_refused_control(c: char) -> bool {
     c.is_control() && !matches!(c, '\t' | '\n' | '\r')
 }

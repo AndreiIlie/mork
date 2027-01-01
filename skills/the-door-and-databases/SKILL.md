@@ -31,9 +31,9 @@ JSON
 ```
 
    Every target takes any read its login may run, as written, with no table list, except `information_schema` and the `sys` schema: one `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `DESCRIBE` or `EXPLAIN`, including escaped and multiline strings.
-   The door refuses executable comments with a digit immediately after `/*!` or `/*M!` and checks unnumbered executable comments as SQL.
+   The door refuses executable comments with a digit immediately after `/*!` or `/*M!` and checks unnumbered executable comments as SQL, refusing one that holds a control character other than a tab or line break.
    An optimizer hint (`/*+ ... */`) is allowed only immediately after `SELECT` in any query block, including inside `EXPLAIN`, CTEs and subqueries.
-   A write under `EXPLAIN` stays unmeasured.
+   A write under `EXPLAIN` is refused, and so is `EXPLAIN FOR CONNECTION`.
    When a target sets `schema_hint`, `door.help <target>` and any schema refusal show where its schema is documented and what to inspect instead.
    The session is read-only on the server.
    Backslash escapes and multiline literals use a consistent connection mode; hints cannot change that mode or the row cap, or lift the time limit.

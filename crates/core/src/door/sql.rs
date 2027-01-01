@@ -45,6 +45,10 @@ pub fn read(query: &str) -> Result<Read<'_>, String> {
         for (n, t) in parts.iter().enumerate() {
             refused(t, parts[..n].last(), parts.get(n + 1), plans)?;
             schema(parts, n)?;
+            if word(t, "FOR") && parts.get(n + 1).is_some_and(|c| word(c, "CONNECTION")) && explain_prefix(&parts[..n])
+            {
+                return Err("`EXPLAIN FOR CONNECTION` can't run through the door: EXPLAIN the query itself".into());
+            }
             if t.tok == Tok::Sym(";") {
                 return Err("more than one statement: one read at a time".into());
             }
@@ -236,6 +240,15 @@ fn refused(t: &Token, previous: Option<&Token>, next: Option<&Token>, plans: boo
 // `information_schema` anywhere, or `sys` where it names a schema: before a period, or after FROM/IN
 // of a SHOW (its `sys` views scan information_schema). A column or alias called `sys` passes.
 fn schema(parts: &[Token], n: usize) -> Result<(), String> {
+    // EXPLAIN's FOR DATABASE or FOR SCHEMA names either one, as a string too.
+    if let [.., f, d] = &parts[..n]
+        && word(f, "FOR")
+        && (word(d, "DATABASE") || word(d, "SCHEMA"))
+        && let Tok::Word(s) | Tok::Quoted(s) | Tok::Str(s) = &parts[n].tok
+        && (s.eq_ignore_ascii_case("sys") || s.eq_ignore_ascii_case("information_schema"))
+    {
+        return Err(SCHEMA_REFUSED.into());
+    }
     let (Tok::Word(w) | Tok::Quoted(w)) = &parts[n].tok else { return Ok(()) };
     let word =
         |t: Option<&Token>, k: &str| t.is_some_and(|t| matches!(&t.tok, Tok::Word(x) if x.eq_ignore_ascii_case(k)));
