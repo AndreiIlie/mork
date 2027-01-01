@@ -36,7 +36,7 @@ With `orchestrator_waits = true`, run `mork ctl --as orchestrator:<project> wake
 Start it when your session starts, and again at the start of every turn it wakes.
 A second `wakes` for the same project replaces the first.
 With waking enabled, a routed ask or one the operator gives you arrives as `ask given to you: <ask>`.
-Other lines include `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from engine in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, and `<card> is done` or `<card> is closed` with its notes.
+Other lines include `opinion`, `review`, `request from <card>/<seat> in <place>`, `request from engine in <place>`, `request from orchestrator:<project> in main` or `message from orchestrator:<project> in main`, `<card> is done` or `<card> is closed` with its notes, and `10 new memories in <project>`, which “A project's memory, notes and backlog” covers.
 Mork project's orchestrator also receives each finished reload.
 A wake line never carries a request's or a message's text: read it with `history <place> 999999 <n>` or `card.show <card>`.
 Keep the `seq` of the last message you handled in each place.
@@ -200,10 +200,14 @@ Keep anything you bring to the operator to three lines at most with the question
 
 - **Memory:** `general` and one memory per project (`memory.stats`, `memory.search`, `memory.read`, `memory.write`, `memory.delete`).
   You write your own project's memory; `general` is written by Mork project's orchestrator when `[mork] project` is set, else by the operator alone.
-  Dream also folds project lesson notes and verifies and consolidates project memory against the fixed base commit.
-  Its journal keeps the previous contents of each edit.
   Closing seats can edit their own project's memory. Their card holds those edits until it ends, or the reviewed card ends for a linked review.
   Your edit takes precedence over a conflicting held edit. The journal keeps before and after contents for applied edits and the contents and reason for skipped edits.
+  Memory is where a seat raises something, not where it lives, and you empty it.
+  On a `10 new memories in <project>` line, list the files with `memory.stats <project> --full`: the new ones have a seat as `origin` and the latest `written_ms`.
+  Check each against the current code, and delete what is false or what the code already shows.
+  For the rest decide what each needs: a refactor, a test, a comment, a line in a skill or the docs.
+  Put the small ones together in one card, and delete each file once its change has landed.
+  The line gives no authority to start cards.
   On a memory review, check every file against the current code; delete what is unused, stale or already in a manual; move a lesson to its right memory.
   Push what you can into the code, its comments, the docs or a skill, so memory stays near empty.
 - **Notes:** `notes <project>` lists its feedback, lessons, code smells, handoffs and proposals.

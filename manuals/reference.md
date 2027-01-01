@@ -47,7 +47,7 @@ mode = "scheduled"
 landings = 30
 days = 7
 
-[projects.factory.passes.dream]
+[projects.factory.passes.deep-sweep]
 mode = "auto"
 ```
 
@@ -58,7 +58,7 @@ Every pass's foreman runs at its kind's fixed difficulty from the shipped score 
 Engine-started scheduled and auto passes ask nobody.
 With no open candidate the foreman waits until one opens, on the triggering pool for an auto pass.
 A pass table containing the retired `spare` key fails to load.
-Remove the retired `budget` key from every `[projects.<name>.passes.dream]` table in `mork.toml` before loading the new build.
+So does a retired `[projects.<name>.passes.dream]` table: remove each one from `mork.toml` before loading the new build.
 
 ### Project board and forge
 
@@ -314,9 +314,9 @@ A blind reviewer gets the first alone.
 Except on closing turns, every seat with attachments on its card, reviewers included, also has `/run/mork/attachments`, as `card.attach` says.
 A file that can't be copied holds the turn.
 Links and special files aren't copied into `inputs`, and the prompt names what was left out: 20 of them at most, and with more `/run/mork/inputs.left-out` lists them all.
-A look-back's own inputs, `lookback.json` and for a Dream `corrections.json`, go in first and count once within those limits.
-When one of them is missing, unreadable or past the limits, the seat's turn doesn't start: its error names the file and the reason.
-Put a missing or unreadable file right and `resume` the seat; `close` a run whose inputs can't fit.
+A look-back's own input, `lookback.json`, goes in first and counts once within those limits.
+When it is missing, unreadable or past the limits, the seat's turn doesn't start: its error names the file and the reason.
+Put a missing or unreadable file right and `resume` the seat; `close` a run whose input can't fit.
 
 **Merge candidates.**
 Each commit that Mork makes itself for these cards, the submitted head merged with the base and with the PR's pushed head when it lacks that, is made by Git in a new container for that commit alone, never on the host nor in a seat's container.
@@ -842,7 +842,11 @@ A project with waking enabled has a line Mork writes for each of these:
   A removal held on a failed copy keeps it waiting until it is retried and done, dropped or done by hand.
   The line then names the notes of the card still listed under the card's project, as `notes` lists them, by kind and count (`ex-550 is done, left a feedback and a handoff`, `ex-550 is closed, left 2 code smells`, lessons and proposals counted too), and is the plain line when there are none.
   Mork's notes a seat of another project's card filed are Mork's orchestrator's to find with `notes`, and wake no line.
-  A card live again before it settles is not said to have ended.
+  A card live again before it settles is not said to have ended;
+- every ten files its seats have created in the project's memory since the last such line (`10 new memories in ex`).
+  A file counts when its edit is applied, so one a card still holds doesn't count yet.
+  Rewrites, deletions, files the operator or an orchestrator creates, and `general` don't count, and neither does a new file deleted before the line.
+  Without waking the count starts again at ten all the same, and its line is dropped.
 
 When `[mork] project` is configured, its orchestrator alone is also woken by each finished reload, with the whole announcement the new build says in main once it is said there (`Reloaded to a09d55a (from 5bbc110). It brought:` and its list); a failed reload, or a reload with `[mork] project` unset, wakes nobody.
 What was asked or said is read on the stream or with `history`.
@@ -1206,7 +1210,7 @@ The configured projects, in the order their tables appear in `mork.toml`.
 Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card ID prefix), `local` and `forge`.
 The `passes` rows give each read's mode, last completion (`last`), latest unfinished run since then with what it left `unread` (`unfinished`, or `null`), and running card.
 Scheduled rows include thresholds.
-Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`.
+Auto Pulse rows give the live `score` parts and `total`, and the current `bar`.
 The bar uses the pools that the project's look-back foreman can run on, in its container for a project that has them, and is `null` when none of those gives a spare-quota value.
 An eligible pool with zero spare still gives a numeric bar.
 An auto Deep sweep row gives the completed `pulses` since its latest reset and the `target` of six.
@@ -1219,7 +1223,7 @@ Example: `mork ctl projects`
 
 ### lookback
 
-`mork ctl lookback <project> [--read pulse|deep-sweep|dream]` starts a report.
+`mork ctl lookback <project> [--read pulse|deep-sweep]` starts a report.
 The default read is `pulse`.
 Its foreman runs at the read's fixed difficulty from the shipped score table, reading its `builder.reasoning` rows, and the engine chooses its model and effort at the command (see `pick`); the command names no model, effort or CLI.
 Only the operator may start a pass by command.
@@ -1235,12 +1239,10 @@ With no ended-card cursor, Pulse reads the past seven days of ends.
 Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, risks and wording.
 Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
-Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
-Its input file names a corrections file outside the clone at `/run/mork/inputs/corrections.json`, listing the operator's corrections on each card landed since the last completed Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
 
 A pass's foreman ends its report with `unread`, a list of what the run was given and nobody has read yet.
 An empty list completes the run, even one that changed or proposed nothing.
-Anything listed ends the run unfinished: its report and edits stay, the last completed run stays the last, and an unfinished Pulse doesn't count toward a Deep sweep.
+Anything listed ends the run unfinished: its report stays, the last completed run stays the last, and an unfinished Pulse doesn't count toward a Deep sweep.
 The next run of that read starts from the same commit and cutoffs, a first run's seven-day ones included, and reads up to its own fixed commit.
 Its input file's `unfinished` lists each unfinished run since the last completed one with its card, times, range and `unread`, so that reading that still holds isn't repeated.
 Mork takes the foreman's word for what was read.
@@ -1250,13 +1252,10 @@ Landings count landed cards, edits count committed project memory writes and del
 Days count from the last baseline.
 On first configuration, counts start at the first check and days start from the last completed read if there is one.
 A reported run, completed or unfinished, records its starting counts and the end time, so the next waits for new activity.
-Dream excludes its own edits from the next trigger.
 Ending an engine-started run early with `done` or `close` resets the thresholds the same way and preserves the previous completed read's date and range.
 
 Auto Pulse scores landings since its baseline as `100 * x / (x + 20)` and requires at least 20 landings.
 Landings count the engine's recorded card and PR landings.
-Auto Dream uses `100 * x / (x + half)` for each signal and adds the parts, with halves of 20 memory edits and 5 lesson notes.
-Dream requires at least five points.
 Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
 A reported sweep in any mode, completed or unfinished, or an engine-started sweep ended early resets the Pulse count.
@@ -1269,9 +1268,9 @@ A missing or expired five-hour reading counts as zero use.
 A reached current window, a five-hour share above 88%, `skip` stance, a Claude pool whose sign-in is not ready, a `vibe` pool without verified `ready` Pro and PAYG-off status, a usable derived monthly rate from a verified allowance and supported currency (`USD` or `EUR`) and a fresh unexpired monthly reading (which `burn` never waives), or an unusable weekly reading outside `burn` (including Codex and agy weekly readings older than ten minutes) closes that pool.
 An unread week or a missing Fable row on a signed-in Claude pool leaves that window open.
 A missing five-hour share permits a run unless the limit is reached.
-Using the highest spare among the open pools for its project, Pulse and Dream must reach their activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
-The first eligible auto Deep sweep in project order starts before Pulse or Dream.
-Among eligible Pulse and Dream passes, the one furthest above its effective target starts, with ties in project then pass order.
+Using the highest spare among the open pools for its project, Pulse must reach its activity minimum and exceed the quota bar of `100` minus that spare when it exceeds the minimum.
+The first eligible auto Deep sweep in project order starts before any Pulse.
+Among eligible Pulses, the one furthest above its effective target starts, with ties in project order.
 Each project can have one live look-back, and only one auto pass can be live across all projects.
 An eligible auto pass can start and take turns while other cards have turns running or owed.
 Scheduled and auto passes seat their foreman at the read's fixed difficulty and journal `card.start` with `trigger` (and the bar's `pool` and `spare` on auto passes, never a model pair).
@@ -2551,8 +2550,7 @@ Example: `mork ctl visual ex-550`, `mork ctl visual ex-550 --off`
 ### memory.read
 
 A memory file's text: the memory is `general` or a project's name, the file one of its names.
-A Dream seat's read leaves the usage tallies unchanged.
-Any other seat's read is counted, and is the file's last read; an orchestrator's or the operator's answers the text and counts nothing.
+A seat's read is counted, and is the file's last read; an orchestrator's or the operator's answers the text and counts nothing.
 
 Answers `{"memory.read": {"memory", "name", "description", "writer", "origin", "written_ms", "text"}}`, `writer` being who wrote it last and `origin` who created it.
 Refused for an unknown memory or file.
@@ -2589,16 +2587,11 @@ Each applied write counts in the memory's `written`.
 Answers `{"memory.write": {"memory", "name", "rewrote", "staged"?}}`.
 A held write returns `staged: true`.
 
-A live Dream foreman can edit its own project's memory immediately.
-In its room it can do so until the report ends, between its turns too, as from a script in its container, and after `report-ready` while a manual run waits for `done`.
-Its researchers and its direct-message seat can't.
-The engine refuses a name another writer changed or deleted during the run.
-Each applied edit records its previous and new contents in the card journal.
-
 The operator can edit any memory.
 An orchestrator can edit its project's memory.
 The configured Mork project's orchestrator can also edit `general`.
 Any card seat can edit its own project memory during its closing turn, until a new round supersedes that turn.
+No seat can edit memory outside that turn.
 During active work, file a lesson with `notes.add lesson`.
 While the card is live, it holds these edits.
 A linked review holds them on the reviewed card.
@@ -2682,8 +2675,7 @@ Example: `mork ctl --as orchestrator:example.com notes example.com`
 
 Deletes for good only the named notes of the project.
 The operator and orchestrators may delete notes.
-A live Dream foreman may delete only its project's lesson notes, for as long as it may edit memory immediately (`memory.write`).
-A mixed selection is refused in full.
+Every seat is refused.
 `ids` is a non-empty list of ids as strings, separated by spaces or commas in the CLI.
 An id the project doesn't hold refuses the whole deletion.
 So does a handoff whose card id is cited as a whole word, in any letter case, in the title, description or notes of any live card in any project (its stage is neither `done` nor `closed`).
@@ -2692,7 +2684,6 @@ No note is deleted or file removed on refusal.
 Once no live card cites it, a handoff's note takes its copied files with it.
 Answers `{"notes.delete": {"project", "deleted"}}`, counting distinct ids deleted.
 Journaled as `notes.deleted` with who sent it.
-A Dream deletion also records each lesson's ID and text on its card.
 
 Example: `mork ctl --as orchestrator:example.com notes.delete example.com 12 15`
 

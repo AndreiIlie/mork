@@ -64,13 +64,11 @@ A command sent from the container leaves the same rows as its seat's own `mork c
 A pass’s `card.start` row carries its `trigger`.
 A scheduled start includes the `threshold` met.
 An auto start records the unlocking quota reading's `pool` and `spare`.
-Pulse and Dream record the activity `score` parts and `total`, and the effective target in `bar`.
+Pulse records the activity `score` parts and `total`, and the effective target in `bar`.
 Deep sweep records completed `pulses` since its latest reset and the `target` of six.
 `lookback.done` records the completed pass's `cursor`.
 `lookback.dismissed` records the `project` and `read` when an engine-started Deep sweep ends early and consumes its unlock.
 It also records every pass that ended unfinished, with the `unread` list from its report.
-A Dream foreman's `memory.write` and `memory.delete` rows carry the contents before and after the edit.
-Its `notes.deleted` row keeps the deleted lessons’ text keyed by note ID.
 
 ## Rows and order
 

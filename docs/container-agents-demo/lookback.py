@@ -1,5 +1,5 @@
-"""The look-backs' scenario of docs/container-agents-demo.sh: Pulse, Deep Sweep and Dream, and the spare
-quota by which an auto pass starts.
+"""The look-backs' scenario of docs/container-agents-demo.sh: Pulse and Deep Sweep, and the spare quota
+by which an auto pass starts.
 
 usage: lookback.py <scratch folder> <image> <the other build's commit>, as common.py says.
 """
@@ -18,36 +18,19 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from builder import CLONE, begun, there, work
 from common import (
-    BIN, HOME, PLACES, ROOT, SOLO_PROJECT, agent, background, check, cleaned, container, ctl, did,
+    BIN, HOME, PLACES, ROOT, SOLO_PROJECT, agent, check, cleaned, container, ctl, did,
     docker, entities, environment, git, held_with, idle, inside, kill_main, lay_out, line, log, messages,
     other_project, play, prompts, resume, rows, scene, sign_in, start, tell, turns, wait, within, write,
 )
 from review import a_day_passes
 
-SWEEP, PULSE, DREAM, NEXT, AUTO = (f"lookback-demo-{n}" for n in range(1, 6))
-INPUTS, FILE, CORRECTIONS = "/run/mork/inputs", "lookback.json", "corrections.json"
+SWEEP, PULSE, NEXT, AUTO = (f"lookback-demo-{n}" for n in range(1, 5))
+INPUTS, FILE = "/run/mork/inputs", "lookback.json"
 BIG = [f"big-{n}.txt" for n in range(1, 4)]  # Together past what one command may carry.
 DAY = 86_400_000
 READ_ALL = {"unread": []}
 LIMIT = 256 << 20
 AGY = '[pools."agy gemini"]\nmonthly = 20\n'
-# It deletes each lesson that begins with "Late", for as long as Mork lets it, and logs each attempt.
-DELETER = r"""
-const fs = require('fs')
-const { spawnSync } = require('child_process')
-const ctl = (...words) => spawnSync('mork', ['ctl', ...words], { encoding: 'utf8' })
-const timer = setInterval(() => {
-  const said = ctl('notes', 'demo')
-  if (said.status !== 0) return
-  for (const n of JSON.parse(said.stdout).notes.notes) {
-    if (n.kind !== 'lesson' || !n.text.startsWith('Late')) continue
-    const tried = ctl('notes.delete', 'demo', String(n.id))
-    const out = (tried.stdout + tried.stderr).trim()
-    fs.appendFileSync('deleter.log', JSON.stringify({ id: String(n.id), code: tried.status, out }) + '\n')
-    if (tried.status !== 0) return clearInterval(timer)
-  }
-}, 200)
-"""
 laid = ""  # The configuration without a pass.
 
 
@@ -66,11 +49,11 @@ def card(of):
     return next(c for c in entities("card") if c["id"] == of)
 
 
-def handed(seat, name=FILE):
-    """What the seat reads of that input, and its digest."""
-    code, text = inside(seat, "cat", f"{INPUTS}/{name}")
+def handed(seat):
+    """What the seat reads of its input, and its digest."""
+    code, text = inside(seat, "cat", f"{INPUTS}/{FILE}")
     if code:
-        raise RuntimeError(f"{seat} can't read {name}: {text}")
+        raise RuntimeError(f"{seat} can't read {FILE}: {text}")
     return json.loads(text), hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -97,59 +80,6 @@ def notes(kind, project="demo"):
 def lesson(text, project="demo"):
     """Files it as the operator would, and returns its number."""
     return str(json.loads(did_ctl("notes.add", "lesson", text, "--project", project))["notes.add"]["id"])
-
-
-def lessons():
-    return {str(n["id"]) for n in notes("lesson")}
-
-
-def deleter_tried(seat, note):
-    code, text = inside(seat, "sh", "-c", 'cat "$HOME/deleter.log"')
-    if code != 0:
-        return []
-    found = []
-    for raw in text.splitlines():
-        try:
-            row = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-        if row["id"] == note:
-            found.append(row)
-    return found
-
-
-def buzzed(row):
-    try:
-        return row["code"] != 0 and json.loads(row["out"]).get("err", {}).get("code") == "buzz"
-    except json.JSONDecodeError:
-        return False
-
-
-def end_refuses_deleter(name, seat, what, trigger, label):
-    """Ends a Dream pass whose foreman earned a closing turn, verifies its already-running background script is refused
-    once the card leaves Stage::Report, then lets the closing turn and clean-up finish."""
-    late = None
-
-    def ends():
-        nonlocal late
-        trigger()
-        wait(f"{seat}'s closing turn", lambda: log(seat, "step", "closing"))
-        late = lesson(f"Late, after {name} ended.")
-        tried = wait(f"{seat}'s script to be refused", lambda: deleter_tried(seat, late))
-        check(label,
-              card(name)["stage"] == "done" and late in lessons()
-              and any(buzzed(t) for t in tried)
-              and any(e["command"] == "notes.delete" and e["from"] == {"agent": seat} for e in journal("buzz")),
-              (card(name)["stage"], tried))
-        code, out = inside(seat, "sh", "-c", 'touch "$HOME/demo/end-closing"')
-        return code == 0, out
-
-    cleaned(what, ends)
-    did_ctl("notes.delete", "demo", late)
-
-
-def memory(name):
-    return did_ctl("memory.read", "demo", name)
 
 
 def cursor(project, read):
@@ -204,8 +134,6 @@ def history(first, tip):
     for name in ("demo-1", "demo-2"):
         did_ctl("start", name, "--mode", "report", "--difficulty", "2.0")
         begun(foreman(name))
-    did_ctl("say", "demo-1", "--text", "Keep the names short.")
-    idle(foreman("demo-1"))
     for name in ("demo-1", "demo-2"):
         did_ctl("done", name)
     wait("both to end", lambda: not entities("container"))
@@ -418,56 +346,8 @@ def pulsing(first, tip):
     did_ctl("notes.delete", "demo", ",".join(filed))
 
 
-def dreaming():
-    scene("7. Dream reads the corrections, and its foreman alone edits memory and lessons while the report is open")
-    did_ctl("memory.write", "demo", "naming", "How this project names things", "Names are long.")
-    kept = [lesson(f"Dream lesson {n}.") for n in range(3)]
-    f, r, dm = foreman(DREAM), f"{DREAM}/researcher-1", f"{DREAM}/foreman/dm"
-    did_ctl("lookback", "demo", "--read", "dream")
-    begun(f)
-    said, words = handed(f)[0], handed(f, CORRECTIONS)[0]
-    check("its inputs name the corrections where the seat reads them: the operator's words on the card that landed",
-          said["corrections_file"] == f"{INPUTS}/{CORRECTIONS}" and [c["card"] for c in words] == ["demo-1"]
-          and "Keep the names short." in [s["text"] for s in words[0]["said"]], words)
-    elsewhere = inside(f, "find", CLONE, "-name", CORRECTIONS)
-    check("they aren't in its clone", elsewhere == (0, ""), elsewhere)
-    write_as = lambda text: f"mork ctl memory.write demo naming 'How this project names things' '{text}'"
-    drop = lambda note: f"mork ctl notes.delete demo {note}"
-    by = lambda seat, text, note: [inside(seat, "sh", "-c", c) for c in (write_as(text), drop(note))]
-    did_it = steps(f, "fold", write_as("Names are short."), drop(kept[0]),
-                   f"mork ctl spawn {DREAM} researcher 'Check a fact.' --difficulty code=2.0", tool="Read")
-    check("in its turn it rewrites a memory and deletes a lesson, both at once",
-          not [s for s in did_it if s[0]] and "Names are short." in memory("naming") and kept[0] not in lessons(),
-          did_it)
-    begun(r)
-    steps(dm, "aside", "true")
-    for who, seat in (("a researcher", r), ("the foreman's DM", dm)):
-        tried = by(seat, "Names are odd.", kept[1])
-        check(f"{who} may do neither", all(code != 0 for code, _ in tried) and kept[1] in lessons()
-              and "Names are odd." not in memory("naming"), tried)
-    quiet(DREAM)
-    before = len(turns(f))
-    between = by(f, "Names are brief.", kept[1])
-    check("the foreman may between its turns", not [b for b in between if b[0]] and kept[1] not in lessons()
-          and "Names are brief." in memory("naming") and len(turns(f)) == before, between)
-    tell(f, "ready", outcome="report-ready", reply=READ_ALL,
-         then={"name": "closing", "until": "end-closing", "reply": {"feedback": "nothing"}})
-    did(f, "ready")
-    after = by(f, "Names are few.", kept[2])
-    check("and after `report-ready`, until `done`", card(DREAM)["stage"] == "report" and not [a for a in after if a[0]]
-          and "Names are few." in memory("naming") and kept[2] not in lessons(), after)
-    inside(f, "sh", "-c", 'cat > "$HOME/deleter.js"', stdin=DELETER)
-    background(f, "node deleter.js")
-    early = lesson("Late, but before the end.")
-    check("a script that it left running deletes a lesson too", within("the lesson to go", lambda: early not in lessons()))
-    end_refuses_deleter(
-        DREAM, f, "`done`", lambda: did_ctl("done", DREAM),
-        "but once `done` ends the report, the running script is refused",
-    )
-
-
 def screen():
-    """Each project's auto Dream as the operator's screen shows it."""
+    """Each project's auto Pulse as the operator's screen shows it."""
     r = subprocess.Popen([BIN, "ctl", "watch", "screen"], env=environment(), stdout=subprocess.PIPE, text=True)
     stop = threading.Timer(20, r.kill)
     stop.start()
@@ -475,7 +355,7 @@ def screen():
         for text in r.stdout:
             shown = json.loads(text).get("event", {}).get("screen", {}).get("projects")
             if shown:
-                return {p["project"]: row.get("auto") for p in shown for row in p["rows"] if row["read"] == "dream"}
+                return {p["project"]: row.get("auto") for p in shown for row in p["rows"] if row["read"] == "pulse"}
     finally:
         stop.cancel()
         r.kill()
@@ -485,67 +365,71 @@ def screen():
 
 def bars():
     listed = json.loads(did_ctl("projects"))["projects"]["projects"]
-    return {p["name"]: row.get("bar") for p in listed for row in p["passes"] if row["read"] == "dream"}
+    return {p["name"]: row.get("bar") for p in listed for row in p["passes"] if row["read"] == "pulse"}
+
+
+def landed(project, count):
+    """Has Mork count that many more landings of the project, as if they had just happened."""
+    kill_main()
+    db = sqlite3.connect(f"{HOME}/state.db")
+    row = db.execute("select data from entities where kind = 'landings' and id = ?", (project,)).fetchone()
+    before = json.loads(row[0])[1] if row else 0
+    db.execute("insert or replace into entities (kind, id, data) values ('landings', ?, ?)",
+               (project, json.dumps([project, before + count])))
+    db.commit()
+    db.close()
+    start()
 
 
 def sparing():
-    scene("8. An auto pass starts by the spare quota of the pools its foreman can run on")
-    configured(f"{laid}{AGY}", "dream", 'mode = "auto"', ["demo", "solo"])
+    scene("7. An auto pass starts by the spare quota of the pools its foreman can run on")
+    configured(f"{laid}{AGY}", "pulse", 'mode = "auto"', ["demo", "solo"])
     did_ctl("stance", "agy gemini", "burn")
     did_ctl("stance", "claude main", "save")
     shown, bar = screen(), bars()
     check("agy's spare lowers the bar of both projects",
-          (shown["solo"]["target"], bar["solo"]) == (5, 5) and (shown["demo"]["target"], bar["demo"]) == (5, 5)
+          (shown["solo"]["target"], bar["solo"]) == (50, 50) and (shown["demo"]["target"], bar["demo"]) == (50, 50)
           and shown["demo"]["waiting"] == "below target", (shown, bar))
     started = lambda: [c["id"] for c in entities("card") if c.get("lookback") and c["stage"] not in ("done", "closed")]
     check("so nothing started", not within("a look-back", started, patience=5), started())
-    lesson("Solo lesson.", "solo")
-    other = wait("the other project's Dream", started, losing=True)
+    landed("solo", 20)
+    other = wait("the other project's Pulse", started, losing=True)
     began = journal("card.start", other[0])[0]
-    check("one lesson starts the other project's, on agy", (other, began["pool"]) == (["lookback-solo-1"], "agy gemini"),
-          began)
+    check("twenty landings start the other project's, on agy",
+          (other, began["pool"]) == (["lookback-solo-1"], "agy gemini"), began)
     did_ctl("close", other[0], "only its start was wanted")
     did_ctl("stance", "agy gemini", "save")
-    for n in range(6):
-        lesson(f"Demo lesson {n}.")
     did_ctl("stance", "claude main", "burn")
-    ours = wait("the first project's Dream", started, losing=True)
+    landed("demo", 20)
+    ours = wait("the first project's Pulse", started, losing=True)
     began = journal("card.start", ours[0])[0]
     check("with Claude's spare the first project's starts on it",
           (ours, began["pool"]) == ([NEXT], "claude main"), began)
     begun(foreman(NEXT))
     check("it runs Claude in a container", agent(foreman(NEXT))["choice"]["cli"] == "claude"
-          and handed(foreman(NEXT))[0]["read"] == "dream", agent(foreman(NEXT))["choice"])
+          and handed(foreman(NEXT))[0]["read"] == "pulse", agent(foreman(NEXT))["choice"])
     cleaned("`close`", lambda: ctl("close", NEXT, "only its start was wanted"))
-    check("a closed pass moves no last run", cursor("demo", "dream").get("started_ms") == card(DREAM)["started_ms"],
-          cursor("demo", "dream"))
-    trigger = lesson("One more lesson for auto Dream.")
-    auto = wait("a second auto Dream", started, losing=True)
-    check("another lesson starts another auto Dream",
+    check("a closed pass moves no last run", cursor("demo", "pulse").get("started_ms") == card(PULSE)["started_ms"],
+          cursor("demo", "pulse"))
+    landed("demo", 20)
+    auto = wait("a second auto Pulse", started, losing=True)
+    check("twenty more landings start another auto Pulse",
           (auto, journal("card.start", auto[0])[0]["pool"]) == ([AUTO], "claude main"), auto)
     fa = foreman(AUTO)
     begun(fa)
-    did_ctl("stance", "claude main", "save")
-    steps(fa, "fold", "true", tool="Read")
-    quiet(AUTO)
-    inside(fa, "sh", "-c", 'cat > "$HOME/deleter.js"', stdin=DELETER)
-    background(fa, "node deleter.js")
-    early = lesson("Late, before auto end.")
-    check("a script in an auto Dream deletes a lesson while the report is open",
-          within("the lesson to go", lambda: early not in lessons()))
-    end_refuses_deleter(
-        AUTO, fa, "the auto Dream's own end",
-        lambda: tell(fa, "auto-ready", outcome="report-ready", reply=READ_ALL,
-                     then={"name": "closing", "until": "end-closing", "reply": {"feedback": "nothing"}}),
-        "once automatic completion ends the report, the running script is refused",
-    )
-    check("an automatically completed Dream advances its last run",
-          cursor("demo", "dream").get("started_ms") == card(AUTO)["started_ms"], cursor("demo", "dream"))
-    did_ctl("notes.delete", "demo", trigger)
+
+    def ends():
+        ready(fa, "auto-ready")
+        wait("the auto Pulse to end", lambda: card(AUTO)["stage"] == "done")
+        return True, card(AUTO)["stage"]
+
+    cleaned("the auto Pulse's own end", ends)
+    check("an automatically completed Pulse advances its last run",
+          cursor("demo", "pulse").get("started_ms") == card(AUTO)["started_ms"], cursor("demo", "pulse"))
 
 
 def ending():
-    scene("9. Nothing is left")
+    scene("8. Nothing is left")
     a_day_passes()
     left = lambda: [f"{d}/{n}" for d in ("clones", "work", "containers") if os.path.isdir(f"{HOME}/{d}")
                     for n in os.listdir(f"{HOME}/{d}") if n.startswith("lookback-") or d == "containers"]
@@ -563,7 +447,6 @@ def run():
     required(seen)
     swept(tip)
     pulsing(first, tip)
-    dreaming()
     sparing()
     ending()
 

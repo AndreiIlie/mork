@@ -6,7 +6,7 @@ A full card has no foreman: its builder runs it.
 ## What reaches you
 
 - **A report card's request:** write the report the card asks for and end `report-ready`; you may spawn researchers for it.
-  A project pass follows the `dream` or `looking-back` skill.
+  A project pass follows the `looking-back` skill.
 - **Your children's reports:** after sending a child on, end `working` when your independent work is done and its report is still outstanding.
   Never wait for a child in your turn or follow its progress by rereading the clone's git state, the card or job status.
   A reviewer's verdict waits for your next turn with its findings.

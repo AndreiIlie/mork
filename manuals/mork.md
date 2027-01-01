@@ -258,11 +258,12 @@ New builder and researcher sessions list every committed file by memory, name an
 
 - **Search before you start work:** `mork ctl memory.search <words>` lists the files of `general` and your card's project that match; read one with `mork ctl memory.read <memory> <name>`.
 - **During card work** file lessons as notes for triage.
-  A Dream foreman verifies project memory, updates stale entries, merges true duplicates, and deletes contradicted or obsolete entries.
-  It keeps valid lessons regardless of use, folds verified project lessons and deletes handled notes, and flags lessons that belong in code comments, docs, or deterministic checks.
-  Its edits apply immediately and its card journal keeps the changes.
+  No seat edits memory then.
 - **During a closing turn** any card seat may create, rewrite or delete files in its project's memory with `memory.write` and `memory.delete`.
   Use notes for lessons intended for `general`.
+  Memory is how you raise a trap you found in code your card doesn't change: say what goes wrong, where, and how you saw it.
+  Don't widen your card to fix the trap or to comment it.
+  The project's orchestrator checks new files against the code, decides what each needs and empties the memory.
   Your card holds the edits until it lands, closes or finishes.
   A linked review holds them on the reviewed card.
   Closing edits after the holding card ends apply immediately.

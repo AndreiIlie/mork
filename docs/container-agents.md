@@ -348,7 +348,7 @@ DEMO_LOOKBACK=1 MORK_BIN=target/demo/mork docs/container-agents-demo.sh
 ```
 
 Its host, its stand-ins, its folder and its clean-up are those of the runs above, and it needs no internet.
-The landings, the failed tools and the quota stances that the look-backs read are made up in the scratch folder.
+The landings and their counts, the failed tools and the quota stances that the look-backs read are made up in the scratch folder.
 
 [lookback.py](container-agents-demo/lookback.py) covers:
 
@@ -361,10 +361,7 @@ The landings, the failed tools and the quota stances that the look-backs read ar
 - `done` records the commit that was read, not the newer base.
 - A scheduled Pulse starts by its threshold and reads from the last landing of more than a week ago, with the ended cards and the failed tools since.
   An open question holds its end, and it records itself once that is answered.
-- Dream reads the operator's words on the card that landed.
-  Its foreman edits the project's memory and deletes lessons at once, in its turns, between them and after `report-ready`, and a script it left running is refused while its container stays live past manual `done` or automatic completion.
-  Its researcher and its foreman's direct-message seat are refused both.
-- Spare quota for agy lowers the threshold for both projects and starts an automatic Dream for `solo`. Claude's spare starts one for `demo`.
+- Spare quota for agy lowers the threshold for both projects and starts an automatic Pulse for `solo` once it has twenty new landings. Claude's spare starts one for `demo` in the same way.
 - After the daily clean-up no clone, inputs or container folder of a look-back is left.
 
 ## The self-build's run

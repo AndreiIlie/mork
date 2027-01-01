@@ -96,5 +96,5 @@ Existing kept reviewers are neither re-rated nor replaced; this applies to our b
 ## Caps and fixed difficulties
 
 - Reviewer, performance: capped at 3.9.
-- Foreman of a look-back pass: Pulse 4.0, Deep Sweep 4.0, Dream 4.0.
+- Foreman of a look-back pass: Pulse 4.0, Deep Sweep 4.0.
 - Foreman of an automatic PR review: 3.0.
