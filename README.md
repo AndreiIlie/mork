@@ -115,7 +115,7 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists; Claude takes the pool: ./mork login claude <name>
 ```
 
-Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run Claude, Codex, agy or Vibe, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `./mork manual reference`.
+Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run Claude, Codex, agy or Vibe, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting Mork, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `./mork manual reference`.
 
 Run `./mork` to start the engine and open the dashboard. On your first visit, run `./mork web` in a second terminal and open the link it prints. `./mork --no-browser` starts the engine alone.
 
@@ -131,10 +131,11 @@ cargo build --release -p mork-app
 ./target/release/mork init /path/to/repo --image <image>
 # For Claude, first add a [pools.<name>] entry with cli = "claude" to mork.toml
 ./target/release/mork login codex  # Use each CLI name printed by init; Claude takes the pool: login claude <name>
+# Set the pool prices in mork.toml as above before starting Mork
 ./target/release/mork
 ```
 
-Set the pool prices and connect as above, with `./target/release/mork web`. Cards can also be driven from the CLI:
+Connect as above, with `./target/release/mork web`. Cards can also be driven from the CLI:
 
 ```bash
 ./target/release/mork ctl card.create my-app "Short title" "Problem statement and evidence"
