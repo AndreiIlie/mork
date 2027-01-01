@@ -5,7 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 97 holds no Dream look-back: `DREAM_GONE`'s upgrade step converts what is stored.
+/// Raise it before storing anything that an older build can't read. Owed work is keyed by its own JSON: dropping or renaming
+/// a field of `Purpose` needs a step in `upgrade` too, or the old row is owed again at every start.
 pub const NEWEST: u32 = 97;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.

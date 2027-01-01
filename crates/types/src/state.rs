@@ -383,6 +383,8 @@ pub struct Job {
     /// The live context prefixed to this request. A retry gets its own current prefix.
     #[serde(default)]
     pub specification_bytes: usize,
+    /// The text files it was launched with. Its result may be read after a reload: read them here, never from today's
+    /// settings or the seat's clone.
     pub io_files: BTreeMap<String, String>,
     pub status: JobStatus,
     pub settled: Option<Settlement>,

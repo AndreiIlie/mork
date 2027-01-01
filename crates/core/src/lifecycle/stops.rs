@@ -262,6 +262,8 @@ pub(super) fn close(state: &State, id: &str, why: &str, fault: mork_types::routi
     stop_in(&mut p, c.clone(), ctx);
     let mut c = p.card(&cid).unwrap_or(c);
     super::lookback::dismissed(&mut p, &c);
+    // A report card also ends in `done` and, for a look-back that finishes itself, in `replies::report_ready`: what every
+    // ending has to do goes in all three.
     c.stage = Stage::Closed;
     c.closed = Some(why.to_owned());
     c.fault = fault;

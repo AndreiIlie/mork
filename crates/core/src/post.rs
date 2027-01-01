@@ -22,6 +22,7 @@ use crate::state::{Change, State};
 
 /// What one decision posts and wakes.
 pub struct Poster<'a> {
+    /// The state from before this decision: what the decision has changed so far is read through the methods below.
     pub state: &'a State,
     pub now: i64,
     /// The decision's context: its config, clock and configured Claude accounts.

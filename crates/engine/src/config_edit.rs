@@ -27,6 +27,7 @@ fn locate<'a>(v: &'a ConfigView, change: &ConfigChange) -> Result<&'a ConfigSect
         .ok_or_else(|| "Unknown settings section.".into())
 }
 
+// Values are compared, not versions: a page left open through a reload, or while another setting changed, can still save.
 fn compared<'a>(section: &'a ConfigSection, key: &str, update: &FieldChange) -> Result<&'a ConfigField> {
     let Some(field) = section.fields.iter().find(|f| f.key == key) else {
         let switched = (key == "checks" && section.fields.iter().any(|f| f.key.starts_with("checks.")))

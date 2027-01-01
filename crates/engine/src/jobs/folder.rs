@@ -12,7 +12,8 @@ use crate::files;
 /// What a turn's `end` file says when the turn is asked to end because it has reported.
 pub const REPORTED: &str = "reported";
 
-/// The files of a job folder.
+/// The files of a job folder, which goes three days after its job settled. Whatever still needs one of them by then has to
+/// be named in `runtime::upkeep::jobs_in_use`.
 #[derive(Debug, Clone)]
 pub struct JobDir {
     pub dir: PathBuf,

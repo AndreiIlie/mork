@@ -423,7 +423,7 @@ pub fn recorded(state: &State, job: &Job) -> Decision {
     let mut d = Decision::default();
     d.journal("job.intent", None, json!({"job": job.id.as_str(), "kind": job.kind.as_str()}));
     d.changes.push(Change::PutJob(Box::new(job.clone())));
-    // Recorded: no longer owed (M3.9).
+    // Recorded: no longer owed (M3.9), so the same work can be asked for again while this job runs.
     if let Some(key) =
         job.purpose.as_ref().map(mork_types::work::Purpose::key).filter(|k| state.owed_work.contains_key(k))
     {

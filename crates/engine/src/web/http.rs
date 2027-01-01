@@ -110,7 +110,8 @@ fn parse_head(bytes: &[u8]) -> Option<Head> {
     Some(Head { method, path, query, version, headers })
 }
 
-/// Extracts the bridge key from the `key` query parameter or `Authorization: Bearer <key>`.
+/// Extracts the bridge key from the `key` query parameter or `Authorization: Bearer <key>`. Never from a cookie: a browser
+/// sends a host's cookies to every port of it, so any other server on this machine could read the key.
 pub fn extract_key(head: &Head) -> Option<String> {
     if let Some(q) = &head.query {
         for pair in q.split('&') {

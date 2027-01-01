@@ -318,6 +318,8 @@ fn after_select(toks: &[Token], n: usize, parts: &[Token]) -> bool {
     }
 }
 
+// `read` refuses on a match (`FOR CONNECTION`) and `after_select` allows on one (a hint): a change made for one of them
+// also changes what the other lets through.
 fn explain_prefix(mut rest: &[Token]) -> bool {
     if !rest.first().is_some_and(|t| ["EXPLAIN", "DESCRIBE", "DESC"].iter().any(|k| word(t, k))) {
         return false;

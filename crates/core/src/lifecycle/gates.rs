@@ -100,6 +100,8 @@ fn built(p: &mut Poster<'_>, mut card: Card, moved: bool, take: Option<&Taken>, 
         && let Some(tip) = take.map(|t| &t.base_tip)
         && card.fork.as_ref() != Some(tip)
     {
+        // A card that leaves its checks early clears both: whatever its stage, a run still under way could pass
+        // it, and one still waiting could start.
         card.gates.checking = None;
         card.gates.slot_wait = None;
         let why = crate::queue::joins::BEFORE_CHECKS;

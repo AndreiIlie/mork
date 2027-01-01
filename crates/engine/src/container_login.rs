@@ -156,6 +156,8 @@ impl Login {
         let user = text("chatgpt_user_id").or_else(|| text("user_id"))?;
         let shown = json!({"chatgpt_account_id": account, "chatgpt_user_id": user,
             "chatgpt_plan_type": own.get("chatgpt_plan_type")});
+        // Without `last_refresh` or `refresh_token`, Codex sends its requests with no login and reports no error (seen on
+        // 0.177.3). An empty refresh token is enough.
         let handed = json!({
             "auth_mode": "chatgpt",
             "tokens": {"id_token": unsigned(&json!({CLAIMS: shown})), "access_token": access, "account_id": account,

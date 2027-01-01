@@ -28,6 +28,7 @@ impl Engine {
             self.reload_failed(&format!("pin.next couldn't be written: {e}"));
             return;
         }
+        // The exec ends every thread mid-work: work that has to last needs an end step of its own here, one that never waits.
         self.end_limits_read();
         self.hooks_settle();
         self.previews_end();

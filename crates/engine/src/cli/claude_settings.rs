@@ -10,7 +10,8 @@ pub const LOGIN_DIR: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
 // keeps no notes of its own (fac-25); its privacy plugin off: it refuses commands naming staff addresses (fac-912).
 const SETTINGS: &str = r#"{"attribution":{"commit":"","pr":"","sessionUrl":false},"autoMemoryEnabled":false,"enabledPlugins":{"cc-plugin-privacy@builtin":false}}"#;
 
-// Every other way Claude can sign in, or reach a provider.
+// Every other way Claude can sign in, or reach a provider. Recheck it on each Claude upgrade: through a new one left out, a
+// home's own settings outrank the login that the seat was handed.
 const BLANKED: [&str; 18] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",

@@ -162,8 +162,8 @@ pub(super) fn project_previous(dir: &Path, rp: &RebasePrevious) -> Option<serde_
     Some(json!({"status": "projected", "conflicted": conflicted, "conflicts": conflicts, "merged_only": merged_only}))
 }
 
-// The files the merge of the base changed that the card's own changes since the round leave alone: none when
-// either diff fails, so no file is wrongly labelled. Conflicts are excluded even if the resolution matches the projection.
+// The files that only the merge of the base changed: none when either diff fails. Conflicts are dropped by name, as Git keeps
+// the changed side of a modify/delete one whole, with no markers: resolved to that side, it shows in the first diff alone.
 fn merged_only(dir: &Path, prev_ref: &str, projected: &str, conflicts: &[String]) -> Vec<String> {
     let names = |from: &str, to: &str| {
         let out = git_no_hooks(dir, &["diff", "--no-renames", "--name-only", "-z", from, to]).ok()?;

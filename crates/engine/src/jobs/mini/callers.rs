@@ -19,9 +19,10 @@ use crate::jobs::docker_attach::rootless;
 use crate::lock::Lock;
 use crate::relay::is_request_id;
 
-// How many requests of one container are open at once.
+// How many requests of one container are open at once: each holds one of the 1024 files that this process may have open.
 const MOST: usize = 64;
-// How many of its connections to the host's ports are, or to its card's preview.
+// How many of its connections to the host's ports are, or to its card's preview. Each holds two files: with the requests
+// and `preview::MOST`, 832 in all.
 const MOST_PORTS: usize = 256;
 // How long a caller has to send its line, and to take each answer.
 const PATIENCE: Duration = Duration::from_secs(30);

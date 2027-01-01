@@ -18,7 +18,8 @@ use crate::lifecycle::card_exact_or_lowercase;
 /// The stored records the state doesn't hold, as far as new ids and dedup need them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Unloaded {
-    /// The ended cards whose records the state doesn't hold, with known projects for read scope.
+    /// The ended cards whose history the state doesn't hold, with known projects for read scope. One that still holds the
+    /// cards it carried is in `State.cards` all the same: its presence there doesn't mean its history is loaded.
     pub cards: BTreeMap<CardId, Option<ProjectId>>,
     /// Each action the state doesn't hold, by its natural key: its id and status, done or dropped.
     pub actions: BTreeMap<String, (ActionId, ActionStatus)>,

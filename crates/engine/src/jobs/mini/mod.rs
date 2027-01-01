@@ -193,6 +193,7 @@ impl Folder {
         }
         std::fs::write(self.agent().join(MARK), b"")?;
         if self.binary().exists() {
+            // Never replaced: a fix to what a Mini-Mork runs reaches only the containers made after it.
             return Ok(());
         }
         let part = self.dir.join("bin/.mork");

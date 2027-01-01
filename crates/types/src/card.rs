@@ -152,7 +152,8 @@ pub struct Card {
     #[serde(default)]
     pub fault: crate::routing::Fault,
     pub started_ms: i64,
-    /// A job of the card's that failed, was stopped or cut: `resume` runs it again (4.13.2).
+    /// A job of the card's that failed, was stopped or cut: `resume` runs it again (4.13.2). One slot: of
+    /// two jobs that fail, the later replaces the earlier, and `resume` runs that one alone.
     pub failed_job: Option<crate::work::Purpose>,
     /// Cut jobs in a row (1.4.6.5).
     pub job_cuts: u32,
