@@ -35,7 +35,7 @@ impl Read {
             Self::Pulse => (
                 "pulse",
                 "Look back: pulse",
-                "Reads what landed and the cards that ended since its last run, with the docs and open cards they touch. Run it weekly.",
+                "Reads what landed and the cards that ended since its last completed run, with the docs and open cards they touch. Run it weekly.",
             ),
             Self::DeepSweep => (
                 "deep-sweep",
