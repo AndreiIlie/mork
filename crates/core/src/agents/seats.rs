@@ -45,18 +45,12 @@ fn stopping_job<'a>(state: &'a State, key: &AgentKey) -> Option<&'a Job> {
     state.jobs.values().find(|j| &j.owner == key && j.settled.is_none() && j.stop_requested)
 }
 
-/// `stop` with an agent: its running turn is stopped (4.13.7).
+/// `stop` with an agent: its running turn is stopped (4.13.7). With none running it only pauses, and keeps the turn
+/// it is owed, its status and its earliest start for a `resume` or a message.
 pub fn stop(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(key) else { return Decision::refused(format!("no agent `{key}`")) };
     let mut d = Decision::ok(json!({"stop": {"agent": key.as_str()}}));
     let mut a = agent.clone();
-    // What it hasn't read still wakes it after its `resume`.
-    a.wake_after |= matches!(a.owed, Some(Owed::Wake));
-    if let Some(of) = super::ends::owed_correction(&a) {
-        a.wake_after |= super::ends::give_back(state, &mut a, &of);
-    }
-    a.owed = None;
-    a.not_before = None;
     if let Some(id) = running_job(state, key) {
         if let Some(job) = state.jobs.get(&id) {
             let mut j = job.clone();
@@ -65,11 +59,13 @@ pub fn stop(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
             d.intents.push(Intent::StopJob { id: id.clone() });
             d.journal("stop", None, json!({"agent": key.as_str(), "job": id.as_str()}));
         }
-    } else {
-        // A cut seat stays cut: as a stopped one, a message would start it and its turn would never be replayed.
-        if !matches!(a.status, AgentStatus::Cut) {
-            a.status = AgentStatus::Stopped;
+        // What it hasn't read still wakes it after its `resume`.
+        a.wake_after |= matches!(a.owed, Some(Owed::Wake));
+        if let Some(of) = super::ends::owed_correction(&a) {
+            a.wake_after |= super::ends::give_back(state, &mut a, &of);
         }
+        (a.owed, a.not_before) = (None, None);
+    } else {
         d.journal("stop", None, json!({"agent": key.as_str()}));
     }
     a.paused = true;
@@ -80,12 +76,15 @@ pub fn stop(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     d
 }
 
-/// `resume` with an agent: its cut or stopped turn runs again with the cut note (4.13.7), except a turn that served
-/// only a superseded review round; a failed one's agent is owed a fresh turn (fac-509).
+/// `resume` with an agent: a cut or stopped turn runs again with the cut note (4.13.7) unless it served only a
+/// superseded review round, a failed one's agent is owed a fresh turn (fac-509), and a stopped wait goes on.
 pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     let Some(agent) = state.agents.get(key) else { return Decision::refused(format!("no agent `{key}`")) };
     let mut a = agent.clone();
     resumed(state, &mut a);
+    if agent.paused && agent.owed.is_some() && matches!(agent.status, AgentStatus::Waiting { .. }) {
+        (a.status, a.not_before) = (agent.status.clone(), agent.not_before);
+    }
     if matches!(agent.status, AgentStatus::Error { .. }) {
         super::expiry::released(&mut a);
     }
@@ -95,8 +94,11 @@ pub fn resume(state: &State, key: &AgentKey, ctx: Ctx<'_>) -> Decision {
     let mut p = Poster::for_ctx(state, ctx);
     p.put_agent(a.clone());
     crate::container::resumed(&mut p, &a, ctx);
-    // Left open, it would swallow the next loss: an open ask isn't raised twice in the same words.
-    crate::messages::asks::close_of_agent(&mut p, key, &[AskKind::Cut]);
+    // Left open, one would swallow the next loss or error: an open ask isn't raised twice in the same words. A lost
+    // container's error ask closes only once the container is replaced, by the call above.
+    let gone = crate::container::gone(state, &a);
+    let answered: &[AskKind] = if gone { &[AskKind::Cut] } else { &[AskKind::Cut, AskKind::Error] };
+    crate::messages::asks::close_of_agent(&mut p, key, answered);
     p.finish(&mut d);
     d
 }

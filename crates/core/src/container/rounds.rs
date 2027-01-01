@@ -63,10 +63,14 @@ pub(super) fn asks(p: &Poster<'_>, card: &CardId, a: &Agent) -> bool {
 /// A round was opened. Its request waits for the foreman's clone, so a foreman whose turn failed or was stopped is
 /// started for that.
 pub(crate) fn opened(p: &mut Poster<'_>, rc: &Card) {
-    let stopped = |a: &Agent| a.paused && matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped);
+    let stopped = |a: &Agent| a.paused && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut);
     let Some(mut a) = p.agent(&foreman(&rc.id)).filter(|a| waits(rc) && stopped(a)) else { return };
     if !super::gone(p.state, &a) {
-        (a.status, a.paused) = (AgentStatus::Idle, false);
+        a.paused = false;
+        // One stopped while it waited for a limit keeps that wait.
+        if !matches!(a.status, AgentStatus::Waiting { .. }) {
+            a.status = AgentStatus::Idle;
+        }
         p.put_agent(a);
     }
 }

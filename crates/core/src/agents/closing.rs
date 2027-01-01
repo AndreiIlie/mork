@@ -287,11 +287,10 @@ pub(crate) fn settled(p: &mut Poster<'_>, mut a: Agent, how: &Settlement) {
     if a.retiring.take().is_some_and(|r| r.remove) {
         removed(p, &a);
     } else {
-        // A request its closing turn held is owed now unless its card ended (fac-146); a seat stopped in
-        // it, or on a card stopped meanwhile, which no stop reaches while it closes, stays held.
+        // A request its closing turn held is owed now unless its card ended (fac-146); a seat stopped
+        // in it or before it ran, or on a card stopped meanwhile, which no stop reaches while it closes, stays held.
         let card = crate::messages::places::card_of(p.state, &a.place).and_then(|c| p.card(&c));
-        let stopped = matches!(a.status, AgentStatus::Stopped);
-        a.paused = (stopped && a.paused) || card.as_ref().is_some_and(|c| c.paused);
+        a.paused |= card.as_ref().is_some_and(|c| c.paused);
         a.owed = (a.wake_after && card.is_none_or(|c| c.stage.is_live())).then_some(Owed::Wake);
         // A stopped closing turn is over, never retried on resume (fac-670).
         a.status = AgentStatus::Idle;

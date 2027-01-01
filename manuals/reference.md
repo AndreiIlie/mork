@@ -1426,6 +1426,9 @@ Builders and foremen raise work questions and blockers in a flagged hand for the
 Children raise them to their parent.
 An agent's plain words in main, and a `to` or `@name` of `operator`, `room`, `runner` or `mork`, are refused, saying so.
 The message is a request: the agent is owed a turn, an error or stopped agent is retried, and a paused card's agents wait for its `resume`.
+An agent stopped while it waited for a limit or a sign-in is restarted too, but its turn still waits for that.
+A retry or a corrected reply that an agent stopped between turns still owed joins the message in one fresh turn, which gives the earlier news again.
+A retry with a note that steps may already have run, a continuation after agy's access ended, and a retry or a corrected reply that an agent in error still owes run first, and the message follows.
 An agent held by a red `cut` ask isn't retried: the message waits, the ask stays open, and the agent reads it after its or its card's `resume`, once its cut turn has run again.
 Only the operator and an orchestrator outside a container send images: an agent's `say` with one is refused.
 The agent isn't shown them: it is told how many the message carried, and the window shows them.
@@ -1706,6 +1709,8 @@ Stops a card, or one agent: exactly one of `card` and `agent`.
 A card: it and its agents pause, every job of it is stopped, its pending actions are cancelled.
 The head its builder's stopped turn leaves is still saved at once, but no checks, review or landing start before `resume`.
 An agent (its key: `ex-120/builder`, `ex-120/builder/dm`; a card's child is `ex-120/researcher-2`, its place `ex-120/researcher-2/dm` not its key): its running turn is stopped and it pauses; one held by a `cut` ask stays cut until its `resume`.
+An agent with no turn running only pauses and keeps what it owes: a wake, a retry, a corrected reply, a failed turn's news, or its wait for a limit.
+While it is stopped nothing of it starts by itself, when a limit resets or a retry comes due; its `resume` or a message starts it again.
 A message it hasn't read still wakes it after `resume`.
 A card is stopped only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.
 Every other sender is buzzed: no seat stops a card, its own included, and an orchestrator never stops one agent.
@@ -1734,7 +1739,9 @@ Only `resume` retries a held verification or merge queue run.
 An agent with news it hasn't read is woken for it, once any turn run again has ended.
 A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
-Resuming one agent closes that agent's `cut` asks and its `error` asks that say its container can't be used, and no other agent's.
+Resuming one agent closes that agent's `cut` and `error` asks, and no other agent's.
+While its container is gone from Docker and can't be replaced yet, its `error` asks stay open.
+An agent stopped while it waited for a limit or a sign-in waits on after `resume --agent` if that still stands; resuming its card, or an agent that waits without being stopped, ends the wait.
 A card stopped while merging steps out while it is stopped, and is verified again.
 A cut verification or merge-queue run resumes on the same candidate commit in a fresh clone.
 A card is resumed only by the operator or an orchestrator, any orchestrator on any card; an agent only by the operator or the seat that spawned it.

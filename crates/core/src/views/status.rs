@@ -93,11 +93,15 @@ fn error_words(a: &mork_types::state::Agent) -> String {
 pub fn agent_light(state: &State, agent: &AgentKey) -> AgentLight {
     use mork_types::state::AgentStatus;
     let Some(a) = state.agents.get(agent) else { return AgentLight::Idle };
+    // A seat stopped alone goes on only once resumed or messaged, whatever it waits for or is owed.
+    let card = crate::messages::places::card_of(state, &a.place).and_then(|c| state.cards.get(&c));
+    let stopped = a.paused && !card.is_some_and(|c| c.paused);
     let asking = state.asks.values().any(|k| k.open && k.agent.as_ref() == Some(agent));
     match &a.status {
         AgentStatus::Error { .. } | AgentStatus::Cut => AgentLight::Error,
         _ if asking => AgentLight::Asking,
         AgentStatus::Working { .. } => AgentLight::Working,
+        _ if stopped => AgentLight::Idle,
         AgentStatus::Waiting { .. } => AgentLight::Waiting,
         AgentStatus::Idle | AgentStatus::Stopped if a.owed.is_some() => AgentLight::Waiting,
         AgentStatus::Idle | AgentStatus::Stopped => AgentLight::Idle,
