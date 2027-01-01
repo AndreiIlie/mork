@@ -1,6 +1,6 @@
 # What independent review caught after the tests were green
 
-This page backs one claim in the [README](../README.md): when an agent builds a branch and runs its own tests, a fresh reviewer from another model family still finds real problems in close to half of the branches. It uses one data set only: the cards of this repository's own development (card ids `fac-N`), built with Mork by one person, me, between 2026-10-19 and 2026-11-29 UTC.
+This page holds the counts and the bugs from this repository's own reviews. A branch sent back is one with findings, not proof of a real bug. The page uses one data set only: the cards of this repository's own development (card ids `fac-N`), built with Mork by one person, me, between 2026-10-19 and 2026-11-29 UTC.
 
 The numbers come from my local engine journal, which is not part of the repository. Nothing here is a benchmark and nobody else can rerun it without that journal. The method is listed at the end so the counting rules are checkable, and the caught bugs are cited by card, file and line so each can be read against the code.
 

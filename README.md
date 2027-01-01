@@ -9,9 +9,9 @@
 
 Website: [https://mork.sh](https://mork.sh) · [Architecture](ARCHITECTURE.md) · [Security Model](SECURITY.md) · [What review caught](docs/review-evidence.md) · [One card from spec to merge](docs/walkthrough-fac-806.md)
 
-When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
+Mork runs coding agents on your Linux machine. One agent builds the change. Others get the spec and a clean copy of the code, without seeing the builder's conversation or each other's verdicts. If a reviewer spots a problem, it has to show where and prove it.
 
-Mork is a local Linux app that runs coding CLIs (Claude Code, Codex, Antigravity and Mistral Vibe) so that every change gets that review. Each piece of work is a card on a project's board. A builder writes the change and fresh reviewers check it, each in a private Git clone in a rootless Docker container. After checks and tests pass, the change lands through a merge queue or goes to GitHub or Bitbucket as a pull request. A deterministic Rust state machine moves each card from stage to stage. Mork is about 104.3k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
+It runs the Claude Code, Codex, Antigravity and Mistral Vibe CLIs. Each piece of work is a card on a project's board, and each agent works in a private Git clone in a rootless Docker container. After checks and tests pass, the change lands through a merge queue or goes to GitHub or Bitbucket as a pull request. A deterministic Rust state machine moves each card from stage to stage. Mork is about 104.6k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript.
 
 > This repository is published primarily as working documentation of my own workflow, not as a supported product. You are welcome to read through the design, lift ideas, fork it, or try it as-is on Linux.
 
@@ -66,11 +66,13 @@ Visual outlines and plans are always approved by the operator. Settled decisions
 ![Mork Card Room](docs/screenshots/card-room.png)
 ![Mork Usage and Quotas](docs/screenshots/usage.png)
 
-## Evidence from Mork's own cards
+## What a fresh reviewer caught
 
-Over 41 days (2026-10-19 to 2026-11-29), 494 branches of this repository went through blind review after the builder's own tests passed. **221 of them (44.7%) failed the first round.** Each counted branch is one card's change whose review card returned at least one verdict; report cards, colleague reviews, cards that never reached review, and 13 early cards whose reviews stored no findings are left out. Reviewers raised 788 findings (3.55 per branch that failed any round); 773 (98.1%) were fixed before merge and 15 were declined.
+A test was supposed to check that Mork picked the right account. A reviewer removed the account filter and ran the test again. It still passed.
 
-These figures come from my local journal: a report, not a benchmark. [What review caught](docs/review-evidence.md) has the counting rules, the caveats, a split by builder family and the bugs found. [One card from spec to merge](docs/walkthrough-fac-806.md) follows one card through five rounds of plan objections, ten review findings and its landing.
+The test accounts were called `live` and `old`. Alphabetical order put the expected account first either way. The filter itself was correct, but no test would have noticed it breaking. The fix was to run the test with only the wrong account available.
+
+There are [more examples](docs/review-evidence.md#bugs-it-caught), and you can [follow one change from spec to merge](docs/walkthrough-fac-806.md).
 
 ## Architecture
 
