@@ -26,17 +26,26 @@ fn settle_finding(e: &mut Engine, declined: bool) {
 }
 
 #[test]
-fn a_new_commit_reuses_review_only_for_approved_file_contents() {
-    for (file, needs_review) in [(HEAD, false), ("changed", true)] {
+fn a_new_commit_reuses_review_only_for_approved_contents_with_no_open_finding() {
+    for (file, needs_review, open_finding) in [(HEAD, false, false), ("changed", true, false), (HEAD, true, true)] {
         let mut e = Engine::local().with_suite();
         e.verify(CARD, HEAD, BASE);
         e.review(CARD, HEAD, None);
         e.suite(CARD, HEAD, HEAD, IMAGE, 1);
         e.import(BASE);
+        if open_finding {
+            e.verify(CARD, "other", BASE);
+            e.review(CARD, "other", Some(ISSUE));
+            e.suite(CARD, "other", "other", IMAGE, 0);
+            e.import(BASE);
+        }
         e.verify_file(CARD, "amended", BASE, file);
         e.suite(CARD, "amended", file, IMAGE, 0);
         if needs_review {
             assert!(e.landings().is_empty());
+            if open_finding {
+                settle_finding(&mut e, false);
+            }
             e.review(CARD, "amended", None);
         }
         e.expect_move(CARD, BASE, "amended");

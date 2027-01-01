@@ -309,7 +309,8 @@ impl Engine {
 
     fn import(&mut self, tip: &str) {
         assert!(matches!(self.work(CARD), Purpose::Bundle {base_in:Some(at), pushed:false, ..} if at == tip));
-        self.answer(CARD, json!({"branch":CARD, "head":HEAD, "clean":true, "dirty":[], "bundle":true}));
+        let head = self.state.cards[CARD].head.clone().unwrap_or_else(|| HEAD.into());
+        self.answer(CARD, json!({"branch":CARD, "head":head, "clean":true, "dirty":[], "bundle":true}));
     }
 
     fn check(&mut self, card: &str, head: &str, exit: i32) {
