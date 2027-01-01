@@ -37,6 +37,7 @@ const OUTLINE: &str = "this `brief-ready` recaps the outline: give what the firs
 /// does nothing.
 pub(crate) fn fields(p: &Poster<'_>, who: &Who, r: &Reply, job: &Job) -> Result<Submission, String> {
     fix_rating(p, who, r)?;
+    super::lookback::unread_given(p, who, r)?;
     if outlines(p, who, r) {
         let next = if r.review.is_none() { handed(r, OUTLINE)? } else { return Err(OUTLINE.into()) };
         return Ok(Submission { review: None, rollover: Some(next) });

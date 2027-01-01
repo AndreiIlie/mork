@@ -28,6 +28,7 @@ SWEEP, PULSE, DREAM, NEXT, AUTO = (f"lookback-demo-{n}" for n in range(1, 6))
 INPUTS, FILE, CORRECTIONS = "/run/mork/inputs", "lookback.json", "corrections.json"
 BIG = [f"big-{n}.txt" for n in range(1, 4)]  # Together past what one command may carry.
 DAY = 86_400_000
+READ_ALL = {"unread": []}
 LIMIT = 256 << 20
 AGY = '[pools."agy gemini"]\nmonthly = 20\n'
 # It deletes each lesson that begins with "Late", for as long as Mork lets it, and logs each attempt.
@@ -156,7 +157,7 @@ def cursor(project, read):
 
 
 def ready(seat, step, **hand):
-    tell(seat, step, outcome="report-ready", hand=hand)
+    tell(seat, step, outcome="report-ready", hand=hand, reply=READ_ALL)
 
 
 def quiet(of):
@@ -406,7 +407,7 @@ def pulsing(first, tip):
 
     def ends():
         did_ctl("say", PULSE, "--to", "foreman", "--ask", asked, "--text",
-                f"Yes, go on.\n{line(f, 'ends', outcome='report-ready')}")
+                f"Yes, go on.\n{line(f, 'ends', outcome='report-ready', reply=READ_ALL)}")
         wait("the Pulse to end", lambda: card(PULSE)["stage"] == "done")
         return True, card(PULSE)["stage"]
 
@@ -449,7 +450,7 @@ def dreaming():
     between = by(f, "Names are brief.", kept[1])
     check("the foreman may between its turns", not [b for b in between if b[0]] and kept[1] not in lessons()
           and "Names are brief." in memory("naming") and len(turns(f)) == before, between)
-    tell(f, "ready", outcome="report-ready",
+    tell(f, "ready", outcome="report-ready", reply=READ_ALL,
          then={"name": "closing", "until": "end-closing", "reply": {"feedback": "nothing"}})
     did(f, "ready")
     after = by(f, "Names are few.", kept[2])
@@ -534,7 +535,7 @@ def sparing():
           within("the lesson to go", lambda: early not in lessons()))
     end_refuses_deleter(
         AUTO, fa, "the auto Dream's own end",
-        lambda: tell(fa, "auto-ready", outcome="report-ready",
+        lambda: tell(fa, "auto-ready", outcome="report-ready", reply=READ_ALL,
                      then={"name": "closing", "until": "end-closing", "reply": {"feedback": "nothing"}}),
         "once automatic completion ends the report, the running script is refused",
     )

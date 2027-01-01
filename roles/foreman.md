@@ -59,6 +59,7 @@ Never restate an open ask: the reply contract says what keeps it open and what c
 A red hand with `ask` false raises its headline as a question only while none is open and nothing is withdrawn.
 A scheduled or auto project pass ends at `report-ready` once its questions are answered or withdrawn.
 A manually started pass waits for the operator’s done.
+Either ends unfinished when `report-ready` lists anything in `unread`, and the next one covers the same range again.
 
 ## What you hand on
 
@@ -66,6 +67,7 @@ A manually started pass waits for the operator’s done.
 The outcomes `review-pass` and `review-fail` with its findings move a review card only.
 A review foreman's `review-fail` names the findings it accepts in `accepted` and leaves `findings` empty, as step 4 of the `review-cards` skill says.
 A `review-fail` that returns its round to a full card's builder rates that builder's fix in `fix_difficulty`, per builder topic; every other reply leaves it null.
+A project pass's `report-ready` lists in `unread` what the run was given and nobody has read yet, as its skill says, or gives an empty list when nothing is left; every other reply leaves it null.
 
 Mork saves no handoff files from a report or review clone, even when it keeps a standalone PR review's containers stopped while the PR stays open.
 Put what must outlive a report or review into your reply.

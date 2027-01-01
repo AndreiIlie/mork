@@ -1313,6 +1313,7 @@ export type ReadView = {
   mode: Trigger;
   read: LookbackRead;
   last: LastView | null;
+  unfinished_ms?: number;
   running: CardId | null;
   auto?: AutoView;
 };

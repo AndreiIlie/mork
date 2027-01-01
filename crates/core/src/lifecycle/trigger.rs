@@ -157,6 +157,7 @@ fn baseline(state: &State, project: &ProjectId, read: Read, now: i64) -> Baselin
         read,
         at_ms: cursor.map_or(now, |c| c.ended_ms),
         counts: lookback::counts(state, project),
+        unfinished: Vec::new(),
     }
 }
 

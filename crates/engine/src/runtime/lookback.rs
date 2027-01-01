@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use mork_core::agents::closing;
 use mork_core::decide::Event;
-use mork_core::lifecycle::lookback::{unprepared, withdrawals};
+use mork_core::lifecycle::lookback::{unfinished, unprepared, withdrawals};
 use mork_core::messages::places::card_of;
 use mork_types::card::Card;
 use mork_types::lookback::{Read, Run};
@@ -53,6 +53,7 @@ impl Engine {
         corrections: &Path,
     ) -> Result<Option<Sha>, String> {
         let mut inputs = json!({"read": run.read, "through": at, "started_ms": card.started_ms});
+        inputs["unfinished"] = json!(unfinished(&self.state, &card.project, run.read));
         if run.read == Read::Dream {
             inputs["last"] = json!(self.state.lookbacks.get(&card.project).and_then(|m| m.get(&Read::Dream)));
             let since = run.since_ms.ok_or("dream has no starting time for landed cards")?;

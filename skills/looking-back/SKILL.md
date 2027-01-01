@@ -25,6 +25,18 @@ Change no code and write no card.
   Remove scratch files before the final report.
   Nothing in `.git/mork/handoff/` becomes a note or reaches another seat, so put what others need into your report or a message.
 
+## Earlier attempts
+
+The input file's `unfinished` lists the runs of this read since the last completed one that left something unread, oldest first.
+Each entry has its `card`, `started_ms`, fixed commit `through` and `unread`, and its report is in that card's room (`mork ctl history <card>`).
+This run covers the same range again, but reading that still holds needn't be repeated.
+The last entry's `unread` is what remained when it ended, so read that first.
+
+- In a Pulse the other commits up to its `through` count as read while that commit is an ancestor of this run's, and so do the other cards that ended before its `started_ms`.
+- In a Deep Sweep any other module counts as read if `git diff --stat <through> <this run's commit> -- <module>` shows no change.
+
+Read everything else in full.
+
 ## Pulse
 
 - Enumerate every commit in `<from>..<through>` with `git log --topo-order --reverse --format='%H %P %s' <from>..<through> --`.
@@ -89,5 +101,10 @@ Do not file smell or feedback notes during a look-back.
 Give a short report listing the proposal titles and any gaps, or say that the read found nothing.
 Mention weaker finds beyond the seven in one line of the report.
 End with `report-ready`.
+List in `unread`, one item each, every commit, ended card, module or pass the run was given that has not been read, by this run or by an earlier attempt whose reading still counts.
+A commit seen only by its subject or stats, or a module seen only by its file names, is unread.
+Give an empty list when nothing is left, even if the read found nothing.
 A scheduled or auto run ends at `report-ready` once its questions are answered or withdrawn.
-The operator's `done` records a manually started run.
+The operator's `done` ends a manually started run.
+An empty list completes the run.
+Anything listed ends it unfinished, and the next run covers the same range again.

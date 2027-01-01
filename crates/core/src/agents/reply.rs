@@ -26,7 +26,11 @@ pub(super) fn check(role: Role, r: &Reply, job: &Job) -> Result<(), String> {
 /// A seat's reply schema, the same at every turn of its session, its closing turn included (fac-872).
 pub fn schema_of(state: &State, a: &Agent, cli: Cli, with_mork: bool) -> Value {
     let (child, accepts) = (super::children::is_child(a), crate::reviews::registry::accepts(state, a));
-    mork_types::reply::schema_for(a.role, Offered { child, cli, with_mork, accepts })
+    let looks_back = a.role == Role::Foreman
+        && crate::messages::places::card_of(state, &a.place)
+            .and_then(|id| state.cards.get(&id))
+            .is_some_and(|c| c.lookback.is_some());
+    mork_types::reply::schema_for(a.role, Offered { child, cli, with_mork, accepts, looks_back })
 }
 
 /// The outcomes an agent's turn may end with now: its role's, a builder's `built` only in a writing turn, and its
@@ -107,7 +111,9 @@ fn clean(r: &mut Reply) {
     for s in h.options.iter_mut().chain(&mut h.changes).chain(&mut h.code_shape) {
         *s = scrub(s);
     }
-    for s in r.handoff.iter_mut().chain(&mut r.fix_difficulty).chain(&mut r.accepted) {
+    for s in
+        r.handoff.iter_mut().chain(&mut r.fix_difficulty).chain(&mut r.accepted).chain(r.unread.iter_mut().flatten())
+    {
         *s = scrub(s);
     }
     // Only a closing turn's feedback is read, from its raw reply: an ordinary turn's is dropped, never stored.

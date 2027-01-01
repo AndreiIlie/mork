@@ -166,12 +166,17 @@ pub(crate) fn outcome(p: &mut Poster<'_>, who: &Who, r: &Reply, job: &Job, sent:
     }
 }
 
-fn report_ready(p: &mut Poster<'_>, card: Card, who: &Who, r: &Reply, ctx: Ctx<'_>) {
+fn report_ready(p: &mut Poster<'_>, mut card: Card, who: &Who, r: &Reply, ctx: Ctx<'_>) {
+    // Kept on the card: a run started by hand ends at a later `done`, which reads what this report left.
+    if let Some(run) = card.lookback.as_mut() {
+        run.unread = r.unread.clone().unwrap_or_default();
+        p.put_card(card.clone());
+    }
     if super::lookback::self_finishes(&card) {
         // The reply already applied its hand, so check asks with this reply's changes included.
         let waiting = p.all_asks().any(|a| a.open && a.kind == AskKind::Answer && a.card.as_ref() == Some(&card.id));
         if !waiting {
-            super::lookback::completed(p, &card);
+            super::lookback::reported(p, &card);
             super::stops::ended(p, card, ctx);
         }
         return;
