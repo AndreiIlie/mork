@@ -12,7 +12,7 @@ import { Entries, Field, Group, Labelled, MultilineField, SaveBar, Setting, With
 const description = "Save writes these to mork.toml and applies them to the running engine.";
 
 const passes = [
-  ["pulse", "Pulse", "Reads what landed and the cards that ended since its last run."],
+  ["pulse", "Pulse", "Reads what landed and the cards that ended since its last completed run."],
   ["deep-sweep", "Deep sweep", "Reads the whole code for dead code, dead tests, risks and wording."],
   ["dream", "Dream", "Consolidates this project's memory and folds its lesson notes."],
 ] as const;

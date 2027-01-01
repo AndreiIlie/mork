@@ -33,11 +33,13 @@ fn project_view(
                     .map(|(_, count)| *count);
                 last_view(c.ended_ms, outside.tz_offset_min, commits)
             });
+            let unfinished_ms =
+                crate::lifecycle::lookback::unfinished(state, project, read).last().map(|attempt| attempt.ended_ms);
             let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id.clone());
             let mode = ctx.config.projects[project].passes.get(&read).map(|p| p.mode).unwrap_or_default();
             let auto = (mode == Trigger::Auto && running.is_none())
                 .then(|| trigger::auto_view(state, project, read, quota, ctx));
-            ReadView { read, last, running, mode, auto }
+            ReadView { read, last, unfinished_ms, running, mode, auto }
         })
         .collect();
     ProjectView { project: project.clone(), rows }

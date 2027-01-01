@@ -323,7 +323,7 @@ pub(super) fn done(state: &State, from: &Sender, id: &str, ctx: Ctx<'_>) -> Deci
         p.act(what);
     }
     if p.all_asks().any(|a| a.open && a.kind == mork_types::ask::AskKind::Done && a.card.as_ref() == Some(&c.id)) {
-        super::lookback::completed(&mut p, &c);
+        super::lookback::reported(&mut p, &c);
     } else {
         super::lookback::dismissed(&mut p, &c);
     }

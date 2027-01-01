@@ -68,6 +68,7 @@ Pulse and Dream record the activity `score` parts and `total`, and the effective
 Deep sweep records completed `pulses` since its latest reset and the `target` of six.
 `lookback.done` records the completed pass's `cursor`.
 `lookback.dismissed` records the `project` and `read` when an engine-started Deep sweep ends early and consumes its unlock.
+It also records every pass that ended unfinished, with the `unread` list from its report.
 A Dream foreman's `memory.write` and `memory.delete` rows carry the contents before and after the edit.
 Its `notes.deleted` row keeps the deleted lessons’ text keyed by note ID.
 

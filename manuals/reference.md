@@ -803,6 +803,7 @@ Schema 11 keeps a seat's schema the same for its whole session: it offers every 
 Schema 12 adds a review card's foreman's `fix_difficulty`, its rating of the builder's fix per builder topic (`backend=3.5`, never one bare number), set on a `review-fail` that returns its round to a full card's builder and `null` otherwise; missing, malformed or misplaced, it is refused for one correction.
 Schema 13 removes `next_difficulty` from a builder's reply, since `deliverables` carries each deliverable's rating; `handoff` remains set on the outline recap's `brief-ready` and on a `built` that finishes a deliverable another follows, and `null` otherwise.
 Schema 14 gives a review foreman `accepted` for the findings its `review-fail` accepts, each by its number or as `new/<name>`, and an empty list on every other reply.
+Schema 15 gives a look-back's foreman `unread`, a list on `report-ready` of what the run was given and nobody has read yet, empty when nothing is left, and `null` otherwise; a `report-ready` without the list, or with a blank item in it, is refused for one correction.
 A message carrying an open ask names its ID in `open_ask`.
 Each open hand links back through `seq` and `message_place` and carries the message's headline.
 A `screen` event's `hands` carry `cold_at_ms` while their waiting seat's prompt cache is idle, `projects` carries each project's look-back state, and `top.resources` carries the machine's sampled CPU and RAM.
@@ -1203,7 +1204,7 @@ Example: `mork ctl stance codex save --until-reset`
 The configured projects, in the order their tables appear in `mork.toml`.
 
 Each entry in `projects.projects` has `name`, `base`, `prefix` (the board's card ID prefix), `local` and `forge`.
-The `passes` rows give each read's mode, last completion and running card.
+The `passes` rows give each read's mode, last completion (`last`), latest unfinished run since then with what it left `unread` (`unfinished`, or `null`), and running card.
 Scheduled rows include thresholds.
 Auto Pulse and Dream rows give the live `score` parts and `total`, and the current `bar`.
 The bar uses the pools that the project's look-back foreman can run on, in its container for a project that has them, and is `null` when none of those gives a spare-quota value.
@@ -1228,20 +1229,27 @@ Answers `{"lookback": {"card"}}`.
 The engine starts the report on a new card, `lookback-<project>-<n>`, with a fixed commit and a file of inputs named in its description.
 Its seats run in containers, each with a clone of its own at that commit, as "A report card's clones" under `### container` says.
 The engine writes its inputs once, before the first turn of any of its seats, into the card's `work/` folder, and every seat reads them under `/run/mork/inputs/`.
-Pulse covers commits since its last run, ended cards since that run started, and the instructions and open cards touched by the landed changes.
+Pulse covers commits since its last completed run, ended cards since that run started, and the instructions and open cards touched by the landed changes.
 With no saved commit, Pulse looks for the last recorded base tip before the seven-day cutoff; the skill gives the fallback if that tip is unavailable.
 With no ended-card cursor, Pulse reads the past seven days of ends.
 Deep Sweep reads the whole code at the fixed commit for dead code, dead tests, risks and wording.
 Its input file includes reachable landings to trace proposals to the card that introduced the lines.
 Both reads receive the open board cards and group their findings into proposal notes.
 Dream verifies and consolidates project memory at the fixed commit and folds handled lesson notes.
-Its input file names a corrections file outside the clone at `/run/mork/inputs/corrections.json`, listing the operator's corrections on each card landed since the previous Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
+Its input file names a corrections file outside the clone at `/run/mork/inputs/corrections.json`, listing the operator's corrections on each card landed since the last completed Dream started, or in the past seven days: withdrawn decisions, findings he declined in triage and his words in the card's room.
+
+A pass's foreman ends its report with `unread`, a list of what the run was given and nobody has read yet.
+An empty list completes the run, even one that changed or proposed nothing.
+Anything listed ends the run unfinished: its report and edits stay, the last completed run stays the last, and an unfinished Pulse doesn't count toward a Deep sweep.
+The next run of that read starts from the same commit and cutoffs, a first run's seven-day ones included, and reads up to its own fixed commit.
+Its input file's `unfinished` lists each unfinished run since the last completed one with its card, times, range and `unread`, so that reading that still holds isn't repeated.
+Mork takes the foreman's word for what was read.
 
 Scheduled passes start when any threshold is met.
 Landings count landed cards, edits count committed project memory writes and deletes, and notes count outstanding project lessons filed since the baseline.
 Days count from the last baseline.
 On first configuration, counts start at the first check and days start from the last completed read if there is one.
-Completion records the run's starting counts and the end time.
+A reported run, completed or unfinished, records its starting counts and the end time, so the next waits for new activity.
 Dream excludes its own edits from the next trigger.
 Ending an engine-started run early with `done` or `close` resets the thresholds the same way and preserves the previous completed read's date and range.
 
@@ -1251,7 +1259,7 @@ Auto Dream uses `100 * x / (x + half)` for each signal and adds the parts, with 
 Dream requires at least five points.
 Six completed Pulses in any mode unlock one auto Deep sweep for the project.
 If a Deep sweep has completed before, at least seven days must have passed since that completion.
-A completed sweep in any mode or an engine-started sweep ended early resets the Pulse count.
+A reported sweep in any mode, completed or unfinished, or an engine-started sweep ended early resets the Pulse count.
 
 To check auto-pass quota, the engine inspects every open, priced pool that holds a `builder.reasoning` row of the shipped score table, the rows a look-back foreman reads, computing each pool's spare (weekly spare, or monthly spare on `vibe`: percent projected unused at reset times the elapsed fraction of that window; 50 when Codex or agy freshly reads zero use with no future reset; 0 on an expired Claude weekly window until a new reading arrives, on a signed-in Claude pool with no weekly reading, and for a Fable candidate on a signed-in pool with no Fable row; 100 under `burn` and 0 under `save`).
 Each configured Claude pool is inspected on its own.
@@ -1271,12 +1279,13 @@ The engine chooses the foreman's pair and keeps its first turn owed when no cand
 For an auto pass, the engine chooses pairs for its foreman and researchers only on the pool whose spare set the bar, even if its stance changes.
 Owed turns wait while that pool is closed.
 The pass foreman rates any researcher it spawns, as `spawn` says.
-A scheduled or auto run records its cursor and ends at `report-ready` once its questions are answered or withdrawn.
+A scheduled or auto run ends at `report-ready` once its questions are answered or withdrawn, recording its cursor if it left nothing unread.
 
-For a manually started pass, `done <card>` records the last run for its read once the report is ready, advancing its cursor to its fixed commit.
+For a manually started pass, `done <card>` ends the run once the report is ready, recording it as the last run for its read and advancing the cursor to its fixed commit if it left nothing unread.
 An earlier `done` or `close` ends the card without recording a run.
 Each Project Look back row shows the pass name and mode, with the mode linking to the project's settings.
-Idle rows show the last run's age (or `none yet`) and, when known, the number of commits since its fixed commit.
+Idle rows show the last completed run's age (or `none yet`) and, when known, the number of commits since its fixed commit.
+After an unfinished run they show that run's age marked `unfinished` first, then the last completed run or `none completed yet`.
 Idle auto rows also show progress against the target and a waiting reason, using completed Pulses for Deep sweep.
 Without a target, an idle auto row shows only its score and waiting reason below the last-run line.
 During a run its row shows `running` and links to the card, and the other passes' buttons are hidden for that project.

@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use mork_types::card::{Card, Mode};
+use mork_types::card::{Card, Mode, Stage};
 use mork_types::decisions::is_withdrawal;
-use mork_types::lookback::{Baseline, Counts, Cursor, Read, Run, Trigger};
+use mork_types::lookback::{Attempt, Baseline, Counts, Cursor, Read, Run, Trigger};
+use mork_types::reply::{Outcome, Reply, Role};
 use mork_types::{CardId, ProjectId, Sha};
 use serde_json::json;
 
@@ -13,6 +14,7 @@ use crate::agents::foremen;
 use crate::board::notes::split;
 use crate::board::writes::written_note;
 use crate::decide::{Ctx, Decision};
+use crate::messages::places::{self, Who};
 use crate::post::Poster;
 use crate::state::{Change, State};
 use mork_types::choice::{Difficulty, Unrated};
@@ -21,7 +23,7 @@ const WEEK_MS: i64 = 7 * 86_400_000;
 
 /// The journal kind of a completed look-back.
 pub const DONE_EVENT: &str = "lookback.done";
-/// The journal kind of a dismissed look-back that consumes a Deep sweep unlock.
+/// The journal kind of a look-back that ended unfinished, or was dismissed and consumed a Deep sweep unlock.
 pub const DISMISSED_EVENT: &str = "lookback.dismissed";
 
 pub(crate) fn automatic(card: &Card) -> bool {
@@ -126,6 +128,11 @@ fn previous<'a>(state: &'a State, project: &ProjectId, read: Read) -> Option<&'a
     state.lookbacks.get(project)?.get(&read)
 }
 
+/// The pass's reported runs since its last completed one that left something unread, oldest first.
+pub fn unfinished<'a>(state: &'a State, project: &ProjectId, read: Read) -> &'a [Attempt] {
+    state.baselines.get(&(project.clone(), read)).map_or(&[], |b| &b.unfinished)
+}
+
 pub(super) fn counts(state: &State, project: &ProjectId) -> Counts {
     Counts {
         landings: state.landings.get(project).copied().unwrap_or_default(),
@@ -147,7 +154,14 @@ fn window(state: &State, project: &ProjectId, read: Read, trigger: Trigger, now:
         at_start: Some(counts(state, project)),
         own_edits: 0,
         changed: Default::default(),
+        unread: Vec::new(),
     };
+    // Before a first completion the cutoffs count back from now, so only the first attempt still holds the range.
+    if let Some(first) = unfinished(state, project, read).first() {
+        run.from = first.from.clone();
+        (run.since_ms, run.ended_since_ms) = (first.since_ms, first.ended_since_ms);
+        return run;
+    }
     if read == Read::Pulse {
         let last = previous(state, project, read);
         let week_ago = now.saturating_sub(WEEK_MS);
@@ -206,28 +220,71 @@ pub(crate) fn prepared(state: &State, card: &CardId, from: Option<&Sha>, inputs:
     d
 }
 
+/// Checks that a `report-ready` that can end a look-back says what was left unread.
+pub(crate) fn unread_given(p: &Poster<'_>, who: &Who, r: &Reply) -> Result<(), String> {
+    let card = places::card_of(p.state, &who.place).and_then(|c| p.card(&c));
+    let reports = who.role == Role::Foreman && r.outcome == Outcome::ReportReady;
+    if !reports || !card.is_some_and(|c| c.stage == Stage::Report && c.lookback.is_some()) {
+        return Ok(());
+    }
+    match &r.unread {
+        None => Err("a look-back's `report-ready` lists in `unread` what the run was given and nobody has read yet, \
+                     or gives an empty list when nothing is left"
+            .into()),
+        Some(left) if left.iter().any(String::is_empty) => {
+            Err("an item of `unread` is blank: name what was left, or give an empty list when nothing is".into())
+        }
+        Some(_) => Ok(()),
+    }
+}
+
+/// A look-back ended before its report: an engine-started one resets what starts it.
 pub(super) fn dismissed(p: &mut Poster<'_>, card: &Card) {
     if let Some(run) = card.lookback.as_ref().filter(|r| r.trigger != Trigger::Manual) {
-        rearm(p, card, run);
+        rearm(p, card, run, unfinished(p.state, &card.project, run.read).to_vec());
         if update_sweep_progress(p, &card.project, DISMISSED_EVENT, run.read) {
             p.journal(DISMISSED_EVENT, Some(card.id.as_str()), json!({"project": card.project, "read": run.read}));
         }
     }
 }
 
+/// A reported look-back ends: it completes only when its foreman left nothing unread.
+pub(super) fn reported(p: &mut Poster<'_>, card: &Card) {
+    let Some(run) = card.lookback.as_ref() else { return };
+    if run.unread.is_empty() {
+        completed(p, card, run);
+        return;
+    }
+    let mut attempts = unfinished(p.state, &card.project, run.read).to_vec();
+    attempts.push(Attempt {
+        card: card.id.clone(),
+        started_ms: card.started_ms,
+        ended_ms: p.now,
+        from: run.from.clone(),
+        since_ms: run.since_ms,
+        ended_since_ms: run.ended_since_ms,
+        through: run.through.clone(),
+        unread: run.unread.clone(),
+    });
+    rearm(p, card, run, attempts);
+    update_sweep_progress(p, &card.project, DISMISSED_EVENT, run.read);
+    let data = json!({"project": card.project, "read": run.read, "unread": run.unread});
+    p.journal(DISMISSED_EVENT, Some(card.id.as_str()), data);
+}
+
 pub(crate) fn self_finishes(card: &Card) -> bool {
     card.lookback.as_ref().is_some_and(|run| run.trigger != Trigger::Manual)
 }
 
-fn rearm(p: &mut Poster<'_>, card: &Card, run: &Run) {
+fn rearm(p: &mut Poster<'_>, card: &Card, run: &Run, unfinished: Vec<Attempt>) {
     let mut counts = run.at_start.unwrap_or_else(|| counts(p.state, &card.project));
     counts.memory_edits += run.own_edits;
-    p.other.push(Change::PutBaseline(Baseline { project: card.project.clone(), read: run.read, at_ms: p.now, counts }));
+    let (project, read, at_ms) = (card.project.clone(), run.read, p.now);
+    p.other.push(Change::PutBaseline(Baseline { project, read, at_ms, counts, unfinished }));
 }
 
-pub(super) fn completed(p: &mut Poster<'_>, card: &Card) {
-    let Some(run) = card.lookback.as_ref() else { return };
-    rearm(p, card, run);
+fn completed(p: &mut Poster<'_>, card: &Card, run: &Run) {
+    rearm(p, card, run, Vec::new());
     update_sweep_progress(p, &card.project, DONE_EVENT, run.read);
     let commit = run.through.clone().or_else(|| previous(p.state, &card.project, run.read)?.commit.clone());
     let cursor = Cursor {
@@ -286,12 +343,15 @@ fn description(run: &Run, started_ms: i64) -> String {
         )
     };
     let end = if run.trigger == Trigger::Manual {
-        "The operator's `done` records the run once the report is ready."
+        "The operator's `done` ends the run once the report is ready."
     } else {
-        "The engine records and ends this run at `report-ready` once its questions are answered or withdrawn."
+        "The engine ends this run at `report-ready` once its questions are answered or withdrawn."
     };
-    format!("{scope}{inputs}\n\nThe commit is fixed for this run. {recipe} End with `report-ready`. {end}")
+    format!("{scope}{inputs}\n\nThe commit is fixed for this run. {recipe} {READY} {end} {UNREAD}")
 }
+
+const READY: &str = "End with `report-ready`, listing in `unread` what the run was given and nobody has read yet.";
+const UNREAD: &str = "An empty list records it as completed. Anything listed ends it unfinished, and the next run covers the same range again.";
 
 fn merged_scope(run: &Run, through: &str) -> String {
     match &run.from {

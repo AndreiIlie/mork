@@ -9,7 +9,7 @@ use crate::card::Sketch;
 use crate::config::Cli;
 
 /// The reply schemas' version, sent in each reply (3.5) and listed in a build's manifest.
-pub const SCHEMA_VERSION: u32 = 14;
+pub const SCHEMA_VERSION: u32 = 15;
 
 /// What a seat does (3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -264,6 +264,9 @@ pub struct Reply {
     /// A review card's foreman's `review-fail` of a round a full card fixes: that builder's fix difficulty, per topic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix_difficulty: Option<String>,
+    /// A look-back foreman's `report-ready`: what its run was given and nobody has read yet, empty when nothing is left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Vec<String>>,
     /// A closing turn's feedback about the seat's project; read on that turn alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback: Option<String>,
@@ -300,11 +303,13 @@ pub struct Offered {
     pub with_mork: bool,
     /// Its verdicts name the findings they accept.
     pub accepts: bool,
+    /// It runs a look-back, whose report says what was left unread.
+    pub looks_back: bool,
 }
 
 /// The reply schema of a seat (3.5), the same for its whole session so a resumed turn keeps its CLI's prompt cache
 /// (fac-872): all its role's outcomes, a child's fewer fields, and `mork_feedback` only when `with_mork`.
-pub fn schema_for(role: Role, Offered { child, cli, with_mork, accepts }: Offered) -> Value {
+pub fn schema_for(role: Role, Offered { child, cli, with_mork, accepts, looks_back }: Offered) -> Value {
     let outcomes: Vec<&str> = role.outcomes().iter().map(|o| o.as_str()).collect();
     let kinds: Vec<&str> = Intent::ALL.iter().map(|k| k.as_str()).collect();
     let mut message = object(json!({
@@ -340,6 +345,9 @@ pub fn schema_for(role: Role, Offered { child, cli, with_mork, accepts }: Offere
     }
     if accepts {
         fields["accepted"] = array_of(string());
+    }
+    if looks_back {
+        fields["unread"] = nullable(array_of(string()));
     }
     object(fields)
 }

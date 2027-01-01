@@ -35,7 +35,7 @@ impl Read {
             Self::Pulse => (
                 "pulse",
                 "Look back: pulse",
-                "Reads what landed and the cards that ended since its last run, with the docs and open cards they touch. Run it weekly.",
+                "Reads what landed and the cards that ended since its last completed run, with the docs and open cards they touch. Run it weekly.",
             ),
             Self::DeepSweep => (
                 "deep-sweep",
@@ -89,12 +89,28 @@ pub struct Counts {
     pub note: u64,
 }
 
+/// Where a pass's trigger counts from, with its unfinished runs since the last completed one, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Baseline {
     pub project: ProjectId,
     pub read: Read,
     pub at_ms: i64,
     pub counts: Counts,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfinished: Vec<Attempt>,
+}
+
+/// A reported run that left something unread: the bounds the next run reads again, and what was left at `through`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attempt {
+    pub card: CardId,
+    pub started_ms: i64,
+    pub ended_ms: i64,
+    pub from: Option<Sha>,
+    pub since_ms: Option<i64>,
+    pub ended_since_ms: Option<i64>,
+    pub through: Option<Sha>,
+    pub unread: Vec<String>,
 }
 
 /// A report's fixed read window; `through` is filled when its clone's commit is selected.
@@ -118,6 +134,9 @@ pub struct Run {
     pub own_edits: u64,
     #[serde(default)]
     pub changed: std::collections::BTreeSet<String>,
+    /// What its foreman's last accepted report says nobody has read yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 /// One configured project's look-back in main, whether or not it has run before.
@@ -127,12 +146,15 @@ pub struct ProjectView {
     pub rows: Vec<ReadView>,
 }
 
-/// A row's last completion and, for the active read, its live card.
+/// A row's last completion, a later run that ended unfinished and, for the active read, its live card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadView {
     pub mode: Trigger,
     pub read: Read,
     pub last: Option<LastView>,
+    /// When the latest unfinished run since the last completion ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unfinished_ms: Option<i64>,
     pub running: Option<CardId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoView>,

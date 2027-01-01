@@ -172,14 +172,15 @@ pub(super) fn projects(state: &State, ctx: Ctx<'_>) -> Decision {
             let passes = mork_types::lookback::Read::ALL.map(|read| {
                 let config = p.passes.get(&read).cloned().unwrap_or_default();
                 let last = state.lookbacks.get(name).and_then(|rows| rows.get(&read));
+                let unfinished = crate::lifecycle::lookback::unfinished(state, name, read).last();
                 let running = live.filter(|(_, active)| *active == read).map(|(id, _)| id);
                 if config.mode == mork_types::lookback::Trigger::Auto {
-                    let mut row = json!({"read": read, "mode": config.mode, "last": last, "running": running});
+                    let mut row = json!({"read": read, "mode": config.mode, "last": last, "unfinished": unfinished, "running": running});
                     crate::lifecycle::trigger::progress(state, name, read, ctx).record(&mut row, spare);
                     return row;
                 }
                 json!({"read": read, "mode": config.mode, "landings": config.landings, "edits": config.edits,
-                    "notes": config.notes, "days": config.days, "last": last, "running": running})
+                    "notes": config.notes, "days": config.days, "last": last, "unfinished": unfinished, "running": running})
             });
             json!({"passes": passes, "name": name, "base": p.base, "prefix": prefix, "local": !p.forge.hosted(), "forge": p.forge.project_view()})
         })

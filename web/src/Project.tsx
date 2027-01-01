@@ -4,7 +4,7 @@ import { duration, plural, shortAge } from "./format";
 import { ChevronIcon } from "./icons";
 import { RefusalLine, useHandOffers } from "./offers";
 import { PageLink, cardPath, settingsProjectPath } from "./route";
-import type { AutoView, BoardGroup, BoardRow, BoardView, LookbackRead, MergeQueue, PlaceView, ProjectView, ReadView } from "./types";
+import type { AutoView, BoardGroup, BoardRow, BoardView, LastView, LookbackRead, MergeQueue, PlaceView, ProjectView, ReadView } from "./types";
 import { Button } from "./ui/Button";
 import { List, Row } from "./ui/List";
 import { PageHeader, PageScroll } from "./ui/Page";
@@ -50,11 +50,17 @@ function MergeQueueSection({ queue, nowMs }: { queue: MergeQueue; nowMs: number 
   );
 }
 
+function completedText(last: LastView, nowMs: number): string {
+  const age = shortAge(nowMs - last.ended_ms);
+  if (last.commits === null) return age;
+  return `${age}, ${last.commits} ${plural(last.commits, "commit", "commits")} since`;
+}
+
 function lastRunText(row: ReadView, nowMs: number): string {
-  if (row.last === null) return "none yet";
-  const age = shortAge(nowMs - row.last.ended_ms);
-  if (row.last.commits === null) return age;
-  return `${age}, ${row.last.commits} ${plural(row.last.commits, "commit", "commits")} since`;
+  const completed = row.last === null ? null : completedText(row.last, nowMs);
+  if (row.unfinished_ms === undefined) return completed ?? "none yet";
+  const before = completed === null ? "none completed yet" : `completed ${completed}`;
+  return `${shortAge(nowMs - row.unfinished_ms)}, unfinished · ${before}`;
 }
 
 function autoPercent(auto: AutoView): number {
