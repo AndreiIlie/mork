@@ -11,7 +11,7 @@ Website: [https://mork.sh](https://mork.sh) Â· [Architecture](ARCHITECTURE.md) Â
 
 When a coding agent builds a change and its own tests pass, a second agent reading the same change cold still finds real problems in close to half of them. In Mork's own development, 221 of 494 reviewed branches (44.7%) failed their first independent review round after the builder's tests were green.
 
-Mork is a local Linux app that runs coding CLIs (Claude Code, Codex, Antigravity and Mistral Vibe) so that every change gets that review. Each piece of work is a card on a project's board. A builder writes the change and fresh reviewers check it, each in a private Git clone in a rootless Docker container. After checks and tests pass, the change lands through a merge queue or goes to GitHub or Bitbucket as a pull request. A deterministic Rust state machine moves each card from stage to stage. Mork is about 99.5k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
+Mork is a local Linux app that runs coding CLIs (Claude Code, Codex, Antigravity and Mistral Vibe) so that every change gets that review. Each piece of work is a card on a project's board. A builder writes the change and fresh reviewers check it, each in a private Git clone in a rootless Docker container. After checks and tests pass, the change lands through a merge queue or goes to GitHub or Bitbucket as a pull request. A deterministic Rust state machine moves each card from stage to stage. Mork is about 103.4k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript, and the numbers below come from its own cards.
 
 > This repository is published primarily as working documentation of my own workflow, not as a supported product. You are welcome to read through the design, lift ideas, fork it, or try it as-is on Linux.
 
@@ -157,7 +157,7 @@ cargo xtask check      # generated web types, rustfmt, comments, clippy, crate g
 cargo test --locked -p mork-core
 ```
 
-The [tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge, who may send the reserved commands covered there, and how stops, cuts, failures, messages and quota limits keep work and messages from being lost or repeated. They run in memory in CI and locally. They leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver or who is behind a connection.
+The [tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge, who may send the reserved commands covered there, the door's rules for reads and approvals, and how stops, cuts, failures, messages and quota limits keep work and messages from being lost or repeated. They run in memory in CI and locally. They leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver or who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
 
 Built by [Andrei Ilie](https://github.com/AndreiIlie).

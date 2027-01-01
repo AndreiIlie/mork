@@ -1,6 +1,6 @@
 # Mork Architecture
 
-Mork is a local Linux orchestrator (about 99.5k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
+Mork is a local Linux orchestrator (about 103.4k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
 
 Line counts use `wc -l` over tracked files, including blank lines and comments. The Rust figure covers all six crates, including tests. The TypeScript figure excludes `web/src/types.ts`, generated from the Rust wire types (9.7k lines with it).
 
@@ -105,7 +105,7 @@ The door (`crates/engine/src/door/`) uses host credentials to run permitted oper
 
 ## 6. Checks & Automated Tests
 
-Run `cargo test --locked -p mork-core` for the landing, permission, stop, message and quota tests. CI runs them alongside the checks. One library test binary contains the stories in [`crates/core/src/tests/`](crates/core/src/tests/). Their shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory.
+Run `cargo test --locked -p mork-core` for the landing, permission, stop, message and quota tests, and the door's rules for reads and approvals. CI runs them alongside the checks. One library test binary contains the stories in [`crates/core/src/tests/`](crates/core/src/tests/). Their shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory.
 
 The tests leave out Docker, Git, forges, SQLite, the browser and how the engine identifies the approver or who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.

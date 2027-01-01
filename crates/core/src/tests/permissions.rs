@@ -194,10 +194,7 @@ fn set_idle(e: &mut Engine, owner: &str) {
 }
 
 fn attach_working_job(e: &mut Engine, owner: &str, head: &str, seen: u64) {
-    // Advance clock so each attached turn gets its own job ID instead of overwriting the previous one.
-    e.now += 1;
     let mut job = e.job(owner, JobKind::Turn, None);
-    assert!(!e.state.jobs.contains_key(&job.id), "duplicate job id {}", job.id);
     job.head = Some(Sha::new(head));
     job.seen = Some(seen);
     let jid = job.id.clone();
@@ -211,7 +208,6 @@ fn raise_work_question(e: &mut Engine, owner: &str) -> AskId {
     let mut a = e.state.agents[owner].clone();
     a.owed = Some(Owed::Wake);
     e.state.commit(&[Change::PutAgent(a)]);
-    e.now += 1;
     let job = e.job(owner, JobKind::Turn, None);
     let id = job.id.clone();
     e.send(Event::TurnPrepared { job, session: None });

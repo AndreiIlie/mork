@@ -1,3 +1,4 @@
+mod door;
 mod gates;
 mod messages;
 mod permissions;
@@ -6,6 +7,7 @@ mod queue;
 mod quota;
 mod stops;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
@@ -44,6 +46,7 @@ struct Engine {
     now: i64,
     journal: Vec<Journal>,
     accounts: BTreeMap<String, ClaudeAccountStatus>,
+    next_job: Cell<u64>,
 }
 
 fn clone_engine(e: &Engine) -> Engine {
@@ -54,6 +57,7 @@ fn clone_engine(e: &Engine) -> Engine {
         now: e.now,
         journal: e.journal.clone(),
         accounts: e.accounts.clone(),
+        next_job: Cell::new(e.next_job.get()),
     }
 }
 
@@ -122,6 +126,7 @@ impl Engine {
             now: 1000,
             journal: vec![],
             accounts: BTreeMap::new(),
+            next_job: Cell::new(0),
         }
     }
 
@@ -205,7 +210,9 @@ impl Engine {
     }
 
     fn job(&self, owner: &str, kind: JobKind, purpose: Option<Purpose>) -> Box<Job> {
-        let id = format!("job-{}", self.now);
+        let n = self.next_job.get();
+        self.next_job.set(n + 1);
+        let id = format!("job-{}-{n}", self.now);
         serde_json::from_value(json!({
             "id":id, "kind":kind, "owner":owner, "purpose":purpose, "status":"launching",
             "spec":{"id":id, "kind":kind, "owner":owner, "format":1, "argv":[], "cwd":"",

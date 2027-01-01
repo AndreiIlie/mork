@@ -189,3 +189,122 @@ fn a_suite_retried_in_a_different_image_needs_fresh_checks() {
         e.expect_merge(HEAD, BASE);
     }
 }
+
+fn finished_colleague(merge_asked: bool) -> Engine {
+    let mut e = Engine::pr_candidate();
+    e.candidate_checks(PR, HEAD, HEAD, IMAGE, 0);
+    e.review(PR, HEAD, None);
+    e.suite(PR, HEAD, HEAD, IMAGE, 0);
+    assert_eq!(only(e.records("entry.finished"))["failed"], false);
+    if merge_asked {
+        let mut c = e.state.cards[PR].clone();
+        c.review.as_deref_mut().unwrap().merge = true;
+        e.state.commit(&[Change::PutCard(Box::new(c))]);
+    }
+    e
+}
+
+fn call_colleague(e: &mut Engine, seen: PrSeen) {
+    let card = e.state.cards[PR].clone();
+    let d = e.with_ctx(|ctx| {
+        let mut p = crate::post::Poster::for_ctx(&e.state, ctx);
+        crate::queue::approval::colleague(&mut p, &card, &seen, ctx);
+        let mut d = Decision::default();
+        p.finish(&mut d);
+        d
+    });
+    e.state.commit(&d.changes);
+    e.journal.extend(d.journal);
+}
+
+fn operator_notes(e: &Engine, needle: &str) -> usize {
+    e.state.messages_in(PR).filter(|m| m.to.as_deref() == Some("operator") && m.text.contains(needle)).count()
+}
+
+#[test]
+fn a_colleagues_pr_merges_only_when_every_approval_and_run_condition_holds() {
+    let mut base_ok = finished_colleague(false);
+    base_ok.read(PR, open(HEAD, true));
+    base_ok.expect_merge(HEAD, BASE);
+    base_ok.read(PR, open(HEAD, true));
+    base_ok.expect_merge(HEAD, BASE);
+
+    let mut asked_ok = finished_colleague(true);
+    let release = PrSeen { dest: Some("release".into()), ..open(HEAD, true) };
+    asked_ok.read(PR, release);
+    assert!(matches!(asked_ok.landings().as_slice(),
+        [ActionWhat::Merge {pr:7, head:h, base:b, dest:Some(d), ..}]
+        if h == HEAD && b == BASE && d == "release"));
+
+    let mut e = finished_colleague(false);
+    let mut unapproved = clone_engine(&e);
+    unapproved.read(PR, open(HEAD, false));
+    assert!(unapproved.landings().is_empty());
+
+    let mut unwatched = clone_engine(&e);
+    unwatched.read(PR, PrSeen { dest: Some("release".into()), ..open(HEAD, true) });
+    assert!(unwatched.landings().is_empty());
+
+    let mut no_dest = finished_colleague(true);
+    no_dest.read(PR, PrSeen { dest: None, ..open(HEAD, true) });
+    assert!(no_dest.landings().is_empty());
+
+    let mut manual = clone_engine(&e);
+    if let ForgeConfig::Bitbucket { merge, .. } = &mut manual.config.projects.get_mut("app").unwrap().forge {
+        *merge = MergeMode::Manual;
+    }
+    manual.read(PR, open(HEAD, true));
+    assert!(manual.landings().is_empty());
+
+    let mut paused = clone_engine(&e);
+    paused.state.cards.get_mut(PR).unwrap().paused = true;
+    paused.read(PR, open(HEAD, true));
+    assert!(paused.landings().is_empty());
+
+    let mut wrong_pr = clone_engine(&e);
+    wrong_pr.state.cards.get_mut(PR).unwrap().pr = Some(8);
+    wrong_pr.read(PR, open(HEAD, true));
+    assert!(wrong_pr.landings().is_empty());
+
+    // Call colleague directly so queue::pr::pr_read does not shadow its own state guard.
+    let mut closed = clone_engine(&e);
+    call_colleague(&mut closed, PrSeen { state: PrState::Declined, ..open(HEAD, true) });
+    assert!(closed.landings().is_empty());
+
+    let mut owned = clone_engine(&e);
+    let mut ours = put_card(&mut owned, CARD, "app", Mode::Full, Stage::Merging);
+    ours.pr = Some(7);
+    owned.state.commit(&[Change::PutCard(Box::new(ours))]);
+    owned.read(PR, open(HEAD, true));
+    assert!(owned.landings().is_empty());
+
+    let mut unfinished = clone_engine(&e);
+    unfinished.state.cards.get_mut(PR).unwrap().review.as_deref_mut().unwrap().finished = None;
+    unfinished.read(PR, open(HEAD, true));
+    assert!(unfinished.landings().is_empty());
+
+    let mut wrong_head = clone_engine(&e);
+    wrong_head.read(PR, open("other", true));
+    assert!(wrong_head.landings().is_empty());
+
+    let mut failed = clone_engine(&e);
+    failed.state.cards.get_mut(PR).unwrap().review.as_deref_mut().unwrap().finished.as_mut().unwrap().failed = true;
+    failed.read(PR, open(HEAD, true));
+    failed.read(PR, open(HEAD, true));
+    assert!(failed.landings().is_empty());
+    assert_eq!(operator_notes(&failed, "conflicted or failed"), 1);
+
+    let mut not_entry = clone_engine(&e);
+    not_entry.state.cards.get_mut(PR).unwrap().review.as_deref_mut().unwrap().of = Some(CARD.into());
+    not_entry.read(PR, open(HEAD, true));
+    assert!(not_entry.landings().is_empty());
+
+    e.state.cards.get_mut(PR).unwrap().landing = Some(mork_types::card::Landing::Approval {
+        tree: Some(HEAD.into()),
+        base: BASE.into(),
+        commit: Some(HEAD.into()),
+        verified: true,
+    });
+    e.read(PR, open(HEAD, true));
+    assert!(e.landings().is_empty());
+}
