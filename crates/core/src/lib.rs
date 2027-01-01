@@ -22,4 +22,6 @@ pub mod reviews;
 pub mod routing;
 mod search_text;
 pub mod state;
+#[cfg(test)]
+mod tests;
 pub mod views;

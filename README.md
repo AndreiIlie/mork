@@ -76,7 +76,7 @@ These figures come from my local journal: a report, not a benchmark. [What revie
 
 `cargo xtask check` enforces the crate graph and boundary rules (`crates/xtask/src/graph.rs`). [ARCHITECTURE.md](ARCHITECTURE.md) has the design.
 
-Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure covers all six crates (Mork's own automated tests were removed in `fac-1015`, redesign deferred), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.7k lines with it).
+Line counts use `wc -l` over tracked files, including blank lines and comments. The Rust figure covers all six crates, including tests. The TypeScript figure excludes `web/src/types.ts`, generated from the Rust wire types (9.7k lines with it).
 
 | Path | Role |
 | --- | --- |
@@ -154,9 +154,11 @@ To disable the request, set `update_check_url = ""` under `[mork]` in `mork.toml
 ```bash
 cargo xtask web        # web UI: install, class checks, typecheck and production build
 cargo xtask check      # generated web types, rustfmt, comments, clippy, crate graph, size caps and web checks
+cargo test --locked -p mork-core
 ```
 
-Mork's own automated tests were removed in `fac-1015`. Their redesign is deferred.
+The [landing tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge. They run in memory in CI and locally. They leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver.
+The forge controls what happens between Mork's last read and the actual merge.
 
 Built by [Andrei Ilie](https://github.com/AndreiIlie).
 

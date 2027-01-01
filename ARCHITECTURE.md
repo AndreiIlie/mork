@@ -2,7 +2,7 @@
 
 Mork is a local Linux orchestrator (about 99.5k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
 
-Line counts are `wc -l` over the repository's tracked files, blank and comment lines included: the Rust figure covers all six crates (Mork's own automated tests were removed in `fac-1015`, redesign deferred), and the TypeScript figure leaves out `web/src/types.ts`, which is generated from the Rust wire types (9.7k lines with it).
+Line counts use `wc -l` over tracked files, including blank lines and comments. The Rust figure covers all six crates, including tests. The TypeScript figure excludes `web/src/types.ts`, generated from the Rust wire types (9.7k lines with it).
 
 ## 1. Crate Dependency Graph
 
@@ -29,7 +29,7 @@ Every lifecycle transition (card start, spec brief, approval, deliverable rollov
 (State, Event) -> (NewState, Vec<Effect>)
 ```
 
-Because `core` has no I/O, decisions execute purely in memory without git, SQLite, or subprocesses (Mork's own automated tests were removed in `fac-1015`; redesign deferred). `crates/engine/src/runtime/` persists events to the SQLite journal (`crates/engine/src/store/`), executes the returned effects, and feeds completion events back into `decide`.
+Because `core` has no I/O, decisions execute purely in memory without Git, SQLite or subprocesses. `crates/engine/src/runtime/` persists events to the SQLite journal (`crates/engine/src/store/`), executes the returned effects, and feeds completion events back into `decide`.
 
 ## 3. Card Lifecycle & Cross-Vendor Separation
 
@@ -105,7 +105,12 @@ The door (`crates/engine/src/door/`) uses host credentials to run permitted oper
 
 ## 6. Checks & Automated Tests
 
-Mork's own automated tests were removed in `fac-1015` and their redesign is deferred. Verification here runs the checks and review round alone. `cargo xtask test` and `cargo xtask hygiene` exit with the usage error.
+Run `cargo test --locked -p mork-core` for the landing tests. CI runs them alongside the checks. One library test binary contains the stories in [`crates/core/src/tests/`](crates/core/src/tests/). Their shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory.
+
+The tests leave out Docker, Git, forges, SQLite, the browser and how the engine identifies the approver.
+The forge controls what happens between Mork's last read and the actual merge.
+
+`cargo xtask test` and `cargo xtask hygiene` exit with the usage error.
 
 Builders run `cargo xtask checks` directly in the clone. It checks generated web types, doc paths at `HEAD`, `rustfmt`, comment rules, `clippy`, workspace audits and `web/` (class checks, typecheck and build).
 
