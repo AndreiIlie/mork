@@ -157,7 +157,7 @@ cargo xtask check      # generated web types, rustfmt, comments, clippy, crate g
 cargo test --locked -p mork-core
 ```
 
-The [landing and permission tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge, and who may send each reserved command. They run in memory in CI and locally. They leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver or who is behind a connection.
+The [landing and permission tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge, and who may send the reserved commands covered there (excluding operator-only commands such as `visual`, `give`, `opinion` and `orchestrator.review`). They run in memory in CI and locally. They leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver or who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
 
 Built by [Andrei Ilie](https://github.com/AndreiIlie).

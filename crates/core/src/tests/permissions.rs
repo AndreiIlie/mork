@@ -221,14 +221,42 @@ fn raised(n: u32, round: u32, by: &str, comment: Option<u64>) -> Raised {
     }
 }
 
+fn set_idle(e: &mut Engine, owner: &str) {
+    let mut a = e.state.agents[owner].clone();
+    a.status = AgentStatus::Idle;
+    e.state.commit(&[Change::PutAgent(a)]);
+}
+
 fn attach_working_job(e: &mut Engine, owner: &str, head: &str, seen: u64) {
+    // Advance clock so each attached turn gets its own job ID instead of overwriting the previous one.
+    e.now += 1;
     let mut job = e.job(owner, JobKind::Turn, None);
+    assert!(!e.state.jobs.contains_key(&job.id), "duplicate job id {}", job.id);
     job.head = Some(Sha::new(head));
     job.seen = Some(seen);
     let jid = job.id.clone();
     let mut a = e.state.agents[owner].clone();
     a.status = AgentStatus::Working { job: jid };
     e.state.commit(&[Change::PutJob(job), Change::PutAgent(a)]);
+}
+
+fn raise_work_question(e: &mut Engine, owner: &str) -> AskId {
+    e.container(CARD, "builder", Some(BASE));
+    let mut a = e.state.agents[owner].clone();
+    a.owed = Some(Owed::Wake);
+    e.state.commit(&[Change::PutAgent(a)]);
+    e.now += 1;
+    let job = e.job(owner, JobKind::Turn, None);
+    let id = job.id.clone();
+    e.send(Event::TurnPrepared { job, session: None });
+    e.send(Event::JobRunning { id: id.clone() });
+    let reply = json!({
+        "schema": SCHEMA_VERSION, "outcome": "working", "messages": [], "findings": [], "risks": [],
+        "hand": {"color": "yellow", "headline": "question", "message": "which option?", "ask": true},
+        "review": null,
+    });
+    e.finish(id, reply, vec![]);
+    only(e.state.asks.values().filter(|a| a.open && a.kind == AskKind::Answer)).id.clone()
 }
 
 fn finding_engine(rev: &str, of: Option<&str>, pr: Option<u64>) -> Engine {
@@ -259,6 +287,12 @@ fn finding_engine(rev: &str, of: Option<&str>, pr: Option<u64>) -> Engine {
     attach_working_job(&mut e, &foreman, "c2", 11);
     attach_working_job(&mut e, &r1, "c2", 11);
     attach_working_job(&mut e, &r2, "c2", 11);
+    for key in [&foreman, &r1, &r2] {
+        let AgentStatus::Working { job } = &e.state.agents[key.as_str()].status else {
+            panic!("{key} should be working");
+        };
+        assert_eq!(e.state.jobs[job].owner.as_str(), key);
+    }
     e
 }
 
@@ -313,7 +347,7 @@ fn approved_full_card(e: &mut Engine, preview: bool) {
 #[test]
 fn only_the_operator_answers_a_door_ask_and_an_approval_covers_that_call_once() {
     let (mut e, action_id, ask_id, verdict) = door_engine("plan-a", "n1");
-    let (_, second_ask, _) = raise_door(&mut e, "plan-b", "{\"b\":1}", "n2");
+    let (second_action, second_ask, _) = raise_door(&mut e, "plan-b", "{\"b\":1}", "n2");
     for from in [app_orch(), other_orch(), agent("app-1/builder"), Sender::Pa] {
         for cmd in [
             Command::DoorOnce { ask: ask_id.clone() },
@@ -326,28 +360,36 @@ fn only_the_operator_answers_a_door_ask_and_an_approval_covers_that_call_once() 
         }
     }
 
-    // Operator cannot retry a door call or mark an unrun call done.
+    // Operator cannot retry a door call or mark an unrun call done, but can drop it.
     e.assert_refused(op(), Command::ActionRetry { action: action_id.clone() });
     e.assert_refused(op(), Command::ActionDone { action: action_id.clone(), note: "done".into() });
+    let mut dropped_copy = clone_engine(&e);
+    dropped_copy.assert_ok(op(), Command::ActionDrop { action: action_id.clone() });
+    assert_eq!(dropped_copy.state.actions[action_id.as_str()].status, ActionStatus::Dropped);
+    assert_eq!(dropped_copy.state.actions[action_id.as_str()].door.as_ref().unwrap().phase, Phase::Refused);
+    assert!(!dropped_copy.state.asks[ask_id.as_str()].open);
+    assert_eq!(dropped_copy.state.actions[second_action.as_str()].status, ActionStatus::Held);
+    assert!(dropped_copy.state.asks[second_ask.as_str()].open);
 
     let mut refused_copy = clone_engine(&e);
-    refused_copy.assert_ok(op(), Command::DoorNo { ask: second_ask });
-    assert_eq!(
-        refused_copy.state.actions
-            [&refused_copy.state.asks[&AskId::new(format!("{CARD}/door/2"))].action.clone().unwrap()]
-            .door
-            .as_ref()
-            .unwrap()
-            .phase,
-        Phase::Refused
-    );
-    assert!(!refused_copy.state.asks[&AskId::new(format!("{CARD}/door/2"))].open);
+    refused_copy.assert_ok(op(), Command::DoorNo { ask: second_ask.clone() });
+    assert_eq!(refused_copy.state.actions[second_action.as_str()].status, ActionStatus::Dropped);
+    assert_eq!(refused_copy.state.actions[second_action.as_str()].door.as_ref().unwrap().phase, Phase::Refused);
+    assert!(!refused_copy.state.asks[second_ask.as_str()].open);
+    assert_eq!(refused_copy.state.actions[action_id.as_str()].status, ActionStatus::Held);
+    assert!(refused_copy.state.asks[ask_id.as_str()].open);
 
     let d = e.send(Event::Command { from: op(), cmd: Command::DoorOnce { ask: ask_id.clone() } });
     assert!(d.answer.unwrap().is_ok());
+    assert_eq!(d.intents.iter().filter(|i| matches!(i, Intent::RunAction { .. })).count(), 1);
     assert!(d.intents.contains(&Intent::RunAction { id: action_id.clone() }));
     assert!(!e.state.asks[ask_id.as_str()].open);
+    assert_eq!(e.state.actions[action_id.as_str()].door.as_ref().unwrap().phase, Phase::Approved);
     assert_eq!(e.state.actions[action_id.as_str()].door.as_ref().unwrap().approval.as_ref().unwrap().consumed_ms, None);
+    assert_eq!(e.state.actions[second_action.as_str()].status, ActionStatus::Held);
+    assert_eq!(e.state.actions[second_action.as_str()].door.as_ref().unwrap().phase, Phase::Asked);
+    assert!(e.state.actions[second_action.as_str()].door.as_ref().unwrap().approval.is_none());
+    assert!(e.state.asks[second_ask.as_str()].open);
     e.assert_refused(op(), Command::DoorOnce { ask: ask_id });
 
     let wrong_verdict = Verdict::new("outside", "changed allowlist");
@@ -510,9 +552,11 @@ fn words_in_a_room_never_approve_anything() {
 
 #[test]
 fn an_open_work_question_is_closed_only_by_the_operator_or_its_projects_orchestrator() {
-    let (mut e, _) = brief_engine(false, false);
-    let q = AskId::new(format!("{CARD}/answer/1"));
-    put_ask(&mut e, q.as_str(), CARD, Some(CARD), AskKind::Answer, Color::Yellow, Some("app-1/builder"));
+    let (mut e, approve_ask) = brief_engine(false, false);
+    let q = raise_work_question(&mut e, "app-1/builder");
+    assert!(!e.state.asks[approve_ask.as_str()].open);
+    assert!(e.state.cards[CARD].draft.is_none());
+    assert!(e.state.asks[q.as_str()].given);
     let answer = |ask: Option<AskId>, kind| Command::Say {
         place: CARD.into(),
         to: Some("builder".into()),
@@ -847,9 +891,28 @@ fn triage_and_finding_resolutions_stay_within_their_senders() {
         copy.assert_ok(from, fixed(REV, 1));
     }
 
+    // Outside the current round turn, otherwise authorized seats are refused without effects.
+    let mut idle_r1 = clone_engine(&branch);
+    set_idle(&mut idle_r1, &format!("{REV}/reviewer-1"));
+    idle_r1.assert_refused(agent(&format!("{REV}/reviewer-1")), fixed(REV, 1));
+    let mut wrong_head = clone_engine(&branch);
+    attach_working_job(&mut wrong_head, &format!("{REV}/reviewer-1"), "c1", 11);
+    wrong_head.assert_refused(agent(&format!("{REV}/reviewer-1")), fixed(REV, 1));
+    let mut stale_seen = clone_engine(&branch);
+    attach_working_job(&mut stale_seen, &format!("{REV}/reviewer-1"), "c2", 10);
+    stale_seen.assert_refused(agent(&format!("{REV}/reviewer-1")), fixed(REV, 1));
+    let mut no_open_round = clone_engine(&branch);
+    let mut rc = no_open_round.state.cards[REV].clone();
+    rc.review.as_deref_mut().unwrap().rounds.pop();
+    no_open_round.state.commit(&[Change::PutCard(Box::new(rc))]);
+    no_open_round.assert_refused(agent(&format!("{REV}/reviewer-1")), fixed(REV, 1));
+
     // Branch foreman drops only a reviewer's earlier-round finding; PR foreman and builder cannot.
     branch.assert_buzzed(agent(&format!("{REV}/foreman")), drop(REV, 2));
     branch.assert_buzzed(agent("app-1/builder"), drop(REV, 1));
+    let mut idle_foreman = clone_engine(&branch);
+    set_idle(&mut idle_foreman, &format!("{REV}/foreman"));
+    idle_foreman.assert_refused(agent(&format!("{REV}/foreman")), drop(REV, 1));
     let mut drop_ok = clone_engine(&branch);
     drop_ok.assert_ok(agent(&format!("{REV}/foreman")), drop(REV, 1));
 
@@ -865,6 +928,9 @@ fn triage_and_finding_resolutions_stay_within_their_senders() {
     for from in [agent(&format!("{PR_REV}/reviewer-2")), agent(&format!("{PR_REV}/foreman")), agent("app-1/builder")] {
         pr.assert_buzzed(from, answer.clone());
     }
+    let mut idle_pr_r1 = clone_engine(&pr);
+    set_idle(&mut idle_pr_r1, &format!("{PR_REV}/reviewer-1"));
+    idle_pr_r1.assert_refused(agent(&format!("{PR_REV}/reviewer-1")), answer.clone());
     for from in [op(), app_orch(), other_orch(), agent(&format!("{PR_REV}/reviewer-1"))] {
         let mut copy = clone_engine(&pr);
         copy.assert_ok(from, answer.clone());
