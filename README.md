@@ -104,7 +104,7 @@ Line counts use `wc -l` over tracked files, including blank lines and comments. 
 Each release has the `mork` binary (built on Ubuntu 24.04), the dashboard in `web/dist` and an example config. Its release notes say which versions it upgrades from. [GitHub Releases](https://github.com/AndreiIlie/mork/releases)
 
 ```bash
-tag="v0.2.1"
+tag="v0.3.0"
 bundle="mork-${tag}-linux-x86_64"
 curl -fLO "https://github.com/AndreiIlie/mork/releases/download/$tag/$bundle.tar.gz"
 mkdir -p ~/.local/opt
@@ -115,7 +115,7 @@ cd ~/.local/opt/"$bundle"
 ./mork login codex  # Repeat for each CLI that init lists; Claude takes the pool: ./mork login claude <name>
 ```
 
-Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run Claude, Codex, agy or Vibe, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `mork manual reference`.
+Init writes `~/.config/mork/mork.toml` with the project's `[projects.<name>.container]` section (`image = "<image>"`) and creates its board. It never pulls, builds or checks Docker; container seats run Claude, Codex, agy or Vibe, signed in on the host and present in the image (see [docs/container-agents.md](docs/container-agents.md)). It uses `cargo test` or an npm test script; pass `--test 'your test command'` otherwise, and set `install` for dependencies (init sets `npm ci` for a root `package-lock.json`). Before starting a card, give each pool its price as `monthly` in `[pools.<name>]`: the engine never chooses a pool without one, and init writes none. See `mork.example.toml` and `./mork manual reference`.
 
 Run `./mork` to start the engine and open the dashboard. On your first visit, run `./mork web` in a second terminal and open the link it prints. `./mork --no-browser` starts the engine alone.
 
@@ -137,10 +137,10 @@ cargo build --release -p mork-app
 Set the pool prices and connect as above, with `./target/release/mork web`. Cards can also be driven from the CLI:
 
 ```bash
-mork ctl card.create my-app "Short title" "Problem statement and evidence"
-mork ctl start <card-id> --difficulty 3.5
-mork ctl search <query>
-mork status
+./target/release/mork ctl card.create my-app "Short title" "Problem statement and evidence"
+./target/release/mork ctl start <card-id> --difficulty 3.5
+./target/release/mork ctl search <query>
+./target/release/mork status
 ```
 
 ### Update checks
