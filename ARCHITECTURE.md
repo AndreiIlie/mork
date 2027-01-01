@@ -1,6 +1,6 @@
 # Mork Architecture
 
-Mork is a local Linux orchestrator (about 104.0k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
+Mork is a local Linux orchestrator (about 104.3k lines of Rust, in 6 crates, and 8.0k lines of hand-written React/TypeScript) built around one design rule: **separate pure orchestration logic from impure OS/CLI boundaries, and enforce that separation in CI (`cargo xtask check`).**
 
 Line counts use `wc -l` over tracked files, including blank lines and comments. The Rust figure covers all six crates, including tests. The TypeScript figure excludes `web/src/types.ts`, generated from the Rust wire types (9.7k lines with it).
 
