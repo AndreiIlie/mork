@@ -501,3 +501,17 @@ fn vibe_confirming_refuses_bad_replies_and_corrects_once_with_cued_update() {
     assert_eq!(rpc_id(&r4).0, 13);
     assert_eq!(c.reply(&exp, &read_reply(13, VIBE_SESSION, VIBE_MODEL, "high")), Step::Confirmed(VIBE_MODEL.into()));
 }
+
+#[test]
+fn each_seats_score_rows_stand_together_from_the_highest_elo_down() {
+    let table: Value = serde_json::from_str(include_str!("../choice/scores.json")).unwrap();
+    let rows: Vec<_> =
+        table["scores"].as_array().unwrap().iter().map(|r| (&r["seat"], r["elo"].as_f64().unwrap())).collect();
+    let seats: std::collections::BTreeSet<_> = rows.iter().map(|(seat, _)| seat.as_str().unwrap()).collect();
+    // The first of two rows that tie is chosen, so a row out of place changes which model a seat gets.
+    let blocks: Vec<_> = rows.chunk_by(|a, b| a.0 == b.0).collect();
+    assert_eq!(blocks.len(), seats.len(), "a seat's rows are split");
+    for block in blocks {
+        assert!(block.is_sorted_by(|a, b| a.1 >= b.1), "{} rises in Elo", block[0].0);
+    }
+}

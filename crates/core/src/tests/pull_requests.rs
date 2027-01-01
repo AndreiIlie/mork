@@ -308,3 +308,36 @@ fn a_colleagues_pr_merges_only_when_every_approval_and_run_condition_holds() {
     e.read(PR, open(HEAD, true));
     assert!(e.landings().is_empty());
 }
+
+#[test]
+fn a_reopened_review_card_keeps_its_foreman_and_session() {
+    let foreman = format!("{PR}/foreman");
+    for closed in [false, true] {
+        let mut e = if closed { Engine::pr_candidate() } else { finished_colleague(false) }.with_scores();
+        let mut a = e.state.agents[foreman.as_str()].clone();
+        a.session = Some("review-session".into());
+        // Enough turns to be owed a closing turn: without one, a closed card's seat is removed at once.
+        a.session_started = true;
+        a.ran.turns = 3;
+        a.ran.tools = true;
+        a.last_turn_ms = Some(e.now);
+        e.state.commit(&[Change::PutAgent(a)]);
+        e.set_pair(&foreman, Cli::Codex, None, 0);
+        if closed {
+            e.operator(Command::Close { card: PR.into(), why: "later".into(), fault: Default::default() });
+            assert!(e.state.agents[foreman.as_str()].retiring.as_ref().is_some_and(|r| r.remove));
+        } else {
+            let posted = e.start_action(
+                |w| matches!(w, ActionWhat::Comment { body, .. } if body == crate::reviews::results::NO_FINDINGS),
+            );
+            e.done(posted, json!({"id":1}));
+        }
+        assert!(!e.state.cards[PR].stage.is_live());
+
+        e.operator(Command::Review { project: "app".into(), pr: 7, difficulty: "2.0".into() });
+        assert!(e.state.cards[PR].run == 2 && e.state.cards[PR].stage.is_live());
+        let seat = only(e.state.agents.values().filter(|a| a.place == PR));
+        assert_eq!((seat.key.as_str(), seat.session.as_deref()), (foreman.as_str(), Some("review-session")));
+        assert!(seat.retiring.as_ref().is_none_or(|r| !r.remove), "the closing turn would remove the reopened foreman");
+    }
+}
