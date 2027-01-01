@@ -87,7 +87,20 @@ fn alike_done<'a>(actions: impl Iterator<Item = &'a Action>, action: &Action) ->
             .filter(|a| matches!(&a.what, ActionWhat::OpenPr { project: p, branch: b, .. } if p == project && b == branch))
             .map(|a| result(a, "pr"))
             .collect(),
-        _ => Vec::new(),
+        ActionWhat::Fetch { .. }
+        | ActionWhat::Take { .. }
+        | ActionWhat::TakeJoin { .. }
+        | ActionWhat::Push { .. }
+        | ActionWhat::BackupPush { .. }
+        | ActionWhat::ReplyComment { .. }
+        | ActionWhat::ResolveComment { .. }
+        | ActionWhat::Merge { .. }
+        | ActionWhat::MoveBase { .. }
+        | ActionWhat::CreateBoardCard { .. }
+        | ActionWhat::ChangeBoardCard { .. }
+        | ActionWhat::RemoveClone { .. }
+        | ActionWhat::RemoveContainer { .. }
+        | ActionWhat::Door(_) => Vec::new(),
     }
 }
 

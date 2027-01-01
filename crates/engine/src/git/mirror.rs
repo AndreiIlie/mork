@@ -77,7 +77,7 @@ pub fn merge_base(home: &Home, mirror: &Path, a: &str, b: &str) -> Result<String
 /// The files `head` changes against `fork`, as git names them, unquoted, and how many lines: a rename is a deletion
 /// and an addition, and a binary file counts none.
 pub fn changed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(Vec<String>, u64), GitError> {
-    let out = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", fork, head], FETCH)?;
+    let out = git(home, mirror, &["diff", "--numstat", "-z", "--no-renames", "--end-of-options", fork, head], FETCH)?;
     let (mut files, mut lines) = (Vec::new(), 0u64);
     // Each entry is `added<TAB>removed<TAB>path`, a binary file's counts `-`.
     for entry in out.split('\0').filter(|e| !e.is_empty()) {
@@ -94,14 +94,19 @@ pub fn changed(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<(Ve
 /// The paths `to` changes against `from`, as git names them, unquoted; a rename is a deletion and
 /// an addition (fac-159).
 pub fn paths_changed(home: &Home, mirror: &Path, from: &str, to: &str) -> Result<Vec<String>, GitError> {
-    let out = git(home, mirror, &["diff", "--name-only", "-z", "--no-renames", from, to], FETCH)?;
+    let out = git(home, mirror, &["diff", "--name-only", "-z", "--no-renames", "--end-of-options", from, to], FETCH)?;
     Ok(out.split('\0').filter(|p| !p.is_empty()).map(str::to_owned).collect())
 }
 
 /// What `head` makes of each file it changes against `fork`: its mode and blob, a deleted file's
 /// zeros; a rename is a deletion and an addition (fac-95). Its paths are as git names them, unquoted.
 pub fn contents(home: &Home, mirror: &Path, fork: &str, head: &str) -> Result<Contents, GitError> {
-    let raw = git(home, mirror, &["diff", "--raw", "-z", "--no-renames", "--no-abbrev", fork, head], FETCH)?;
+    let raw = git(
+        home,
+        mirror,
+        &["diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--end-of-options", fork, head],
+        FETCH,
+    )?;
     let mut parts = raw.split('\0');
     let mut out = Contents::new();
     while let (Some(meta), Some(path)) = (parts.next(), parts.next()) {
@@ -300,7 +305,7 @@ pub fn added_secret(
     log.push(&range);
     let mut diff = vec!["diff"];
     diff.extend(flags);
-    diff.extend([from, to]);
+    diff.extend(["--end-of-options", from, to]);
     for args in [log, diff] {
         let patch = git(home, mirror, &args, FETCH).map_err(|e| secrets.mask(&e.to_string()))?;
         if let Some(hit) = patch_secret(&patch, to, secrets) {
