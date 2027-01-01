@@ -15,7 +15,6 @@ use crate::post::Poster;
 use crate::state::{Change, State};
 
 const PULSE_FLOOR: u32 = 50;
-const DREAM_FLOOR: u32 = 5;
 const SWEEP_PULSES: u32 = 6;
 const SWEEP_COOLDOWN_MS: i64 = 7 * 86_400_000;
 
@@ -192,7 +191,6 @@ fn read_label(read: Read) -> &'static str {
     match read {
         Read::Pulse => "Pulse",
         Read::DeepSweep => "Deep sweep",
-        Read::Dream => "Dream",
     }
 }
 
@@ -246,14 +244,14 @@ pub(crate) fn auto_view(
 }
 
 pub(crate) enum Progress {
-    Scored { score: Score, floor: u32 },
+    Scored { score: Score },
     Sweep { pulses: u32, cooling_down: bool },
 }
 
 impl Progress {
     fn target_for_spare(&self, spare: u32) -> u32 {
         match self {
-            Self::Scored { floor, .. } => (100 - spare).max(*floor),
+            Self::Scored { .. } => (100 - spare).max(PULSE_FLOOR),
             Self::Sweep { .. } => SWEEP_PULSES,
         }
     }
@@ -268,23 +266,23 @@ impl Progress {
     fn displayed(&self) -> u32 {
         match self {
             // Truncate so a fractional score below target cannot display as equal.
-            Self::Scored { score, .. } => score.total as u32,
+            Self::Scored { score } => score.total as u32,
             Self::Sweep { pulses, .. } => *pulses,
         }
     }
 
     fn active(&self) -> bool {
         match self {
-            Self::Scored { score, floor } => score.total >= f64::from(*floor),
+            Self::Scored { score } => score.total >= f64::from(PULSE_FLOOR),
             Self::Sweep { .. } => self.blocking(SWEEP_PULSES).is_none(),
         }
     }
 
     fn blocking(&self, target: u32) -> Option<&'static str> {
         match self {
-            Self::Scored { score, floor } => {
+            Self::Scored { score } => {
                 let margin = score.total - f64::from(target);
-                (margin < 0.0 || (margin == 0.0 && target > *floor)).then_some("below target")
+                (margin < 0.0 || (margin == 0.0 && target > PULSE_FLOOR)).then_some("below target")
             }
             Self::Sweep { pulses, .. } if *pulses < SWEEP_PULSES => Some("waiting for completed Pulses"),
             Self::Sweep { cooling_down, .. } => cooling_down.then_some("waiting for seven days since last Deep sweep"),
@@ -293,7 +291,7 @@ impl Progress {
 
     fn priority(&self, target: u32) -> f64 {
         match self {
-            Self::Scored { score, .. } => score.total - f64::from(target),
+            Self::Scored { score } => score.total - f64::from(target),
             // A due sweep wins over scored passes without assigning it a churn score.
             Self::Sweep { .. } => f64::INFINITY,
         }
@@ -302,7 +300,7 @@ impl Progress {
     pub(crate) fn record(&self, data: &mut Value, spare: Option<u32>) {
         let target = self.target(spare);
         match self {
-            Self::Scored { score, .. } => {
+            Self::Scored { score } => {
                 data["score"] = json!(score);
                 data["bar"] = json!(target);
             }
@@ -316,26 +314,18 @@ impl Progress {
 
 #[derive(Serialize)]
 pub(crate) struct Score {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    landings: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    edits: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    notes: Option<f64>,
+    landings: f64,
     total: f64,
 }
 
 pub(crate) fn progress(state: &State, project: &ProjectId, read: Read, ctx: Ctx<'_>) -> Progress {
     let base = baseline(state, project, read, ctx.now);
     let counts = lookback::counts(state, project);
-    let part = |x: u64, half| 100.0 * x as f64 / (x as f64 + half);
     match read {
         Read::Pulse => {
-            let total = part(counts.landings.saturating_sub(base.counts.landings), 20.0);
-            Progress::Scored {
-                score: Score { landings: Some(total), edits: None, notes: None, total },
-                floor: PULSE_FLOOR,
-            }
+            let landings = counts.landings.saturating_sub(base.counts.landings) as f64;
+            let total = 100.0 * landings / (landings + 20.0);
+            Progress::Scored { score: Score { landings: total, total } }
         }
         Read::DeepSweep => {
             let pulses = state.deep_sweep_pulses.get(project).copied().unwrap_or_default();
@@ -345,12 +335,6 @@ pub(crate) fn progress(state: &State, project: &ProjectId, read: Read, ctx: Ctx<
                 .and_then(|reads| reads.get(&Read::DeepSweep))
                 .is_some_and(|c| ctx.now.saturating_sub(c.ended_ms) < SWEEP_COOLDOWN_MS);
             Progress::Sweep { pulses, cooling_down }
-        }
-        Read::Dream => {
-            let edits = part(counts.memory_edits.saturating_sub(base.counts.memory_edits), 20.0);
-            let lessons = part(notes(state, &base, ctx).count() as u64, 5.0);
-            let score = Score { landings: None, edits: Some(edits), notes: Some(lessons), total: edits + lessons };
-            Progress::Scored { score, floor: DREAM_FLOOR }
         }
     }
 }

@@ -263,18 +263,16 @@ pub struct Deciding {
 pub enum Unrated {
     Pulse,
     DeepSweep,
-    Dream,
     PrReview,
 }
 
 impl Unrated {
-    pub const ALL: [Self; 4] = [Self::Pulse, Self::DeepSweep, Self::Dream, Self::PrReview];
+    pub const ALL: [Self; 3] = [Self::Pulse, Self::DeepSweep, Self::PrReview];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pulse => "pulse",
             Self::DeepSweep => "deep-sweep",
-            Self::Dream => "dream",
             Self::PrReview => "pr-review",
         }
     }
@@ -427,7 +425,7 @@ impl Scores {
 fn fixed(given: &BTreeMap<String, Rating>) -> Result<BTreeMap<Unrated, Rating>, String> {
     let known: BTreeSet<&str> = Unrated::ALL.iter().map(|k| k.as_str()).collect();
     if let Some(k) = given.keys().find(|k| !known.contains(k.as_str())) {
-        return Err(format!("`fixed` has `{k}`: its kinds are pulse, deep-sweep, dream and pr-review"));
+        return Err(format!("`fixed` has `{k}`: its kinds are pulse, deep-sweep and pr-review"));
     }
     Unrated::ALL
         .into_iter()

@@ -1,5 +1,7 @@
 mod door;
 mod gates;
+mod lookbacks;
+mod memories;
 mod messages;
 mod permissions;
 mod pull_requests;
@@ -470,7 +472,7 @@ impl Engine {
             .map(|seat| json!({"seat":seat, "cli":m.cli, "model":m.model, "effort":effort, "elo":1, "price":1}))
             .collect();
         self.scores = Scores::parse(
-            &json!({"demand":{"default":[1,1,1,1,1]}, "fixed":{"pulse":1, "deep-sweep":1, "dream":1, "pr-review":1}, "scores":rows})
+            &json!({"demand":{"default":[1,1,1,1,1]}, "fixed":{"pulse":1, "deep-sweep":1, "pr-review":1}, "scores":rows})
                 .to_string(),
         )
         .unwrap();

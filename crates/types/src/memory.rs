@@ -70,6 +70,9 @@ pub struct Tally {
     /// When the operator last sent the memory to review (fac-610); none until a send.
     #[serde(default)]
     pub reviewed_ms: Option<i64>,
+    /// The files seats created since the last wake line that counted them, less those deleted since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_files: Vec<String>,
 }
 
 /// A memory’s counts and files, as returned by `memory.stats`.

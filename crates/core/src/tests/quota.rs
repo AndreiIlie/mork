@@ -31,7 +31,7 @@ fn quota_engine(rows: &[(Cli, usize, f64, f64)]) -> Engine {
         })
         .collect();
     e.scores = Scores::parse(
-        &json!({"demand": {"default": [13, 13, 13, 13, 13]}, "fixed": {"pulse": 1, "deep-sweep": 1, "dream": 1, "pr-review": 1}, "scores": scored})
+        &json!({"demand": {"default": [13, 13, 13, 13, 13]}, "fixed": {"pulse": 1, "deep-sweep": 1, "pr-review": 1}, "scores": scored})
             .to_string(),
     )
     .unwrap();

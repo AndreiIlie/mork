@@ -103,7 +103,7 @@ fn restart(e: &mut Engine) {
     e.state.commit(&[Change::PutStance(Held { pool, stance: Stance::Burn, until_ms: None })]);
     e.scores = Scores::parse(
         &json!({
-            "demand":{"default":[1,1,1,1,1]}, "fixed":{"pulse":1, "deep-sweep":1, "dream":1, "pr-review":1},
+            "demand":{"default":[1,1,1,1,1]}, "fixed":{"pulse":1, "deep-sweep":1, "pr-review":1},
             "scores":[{"seat":"builder.reasoning", "cli":m.cli, "model":m.model, "effort":m.cli.efforts(&m.model)[0],
                        "elo":1, "price":1}]
         })

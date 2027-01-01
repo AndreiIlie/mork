@@ -10,7 +10,6 @@ use crate::{CardId, ProjectId, Sha};
 pub enum Read {
     Pulse,
     DeepSweep,
-    Dream,
 }
 
 /// The words shared by the command, card and Projects tab.
@@ -22,7 +21,7 @@ pub struct ReadSpec {
 
 impl Read {
     /// The order of reads in the Projects tab.
-    pub const ALL: [Self; 3] = [Self::Pulse, Self::DeepSweep, Self::Dream];
+    pub const ALL: [Self; 2] = [Self::Pulse, Self::DeepSweep];
 
     /// Finds a read by its command name.
     pub fn named(name: &str) -> Option<Self> {
@@ -41,11 +40,6 @@ impl Read {
                 "deep-sweep",
                 "Look back: deep sweep",
                 "Reads the whole code for dead code, dead tests, risks and wording. Run it monthly.",
-            ),
-            Self::Dream => (
-                "dream",
-                "Look back: dream",
-                "Consolidates project memory against the current code and folds lesson notes.",
             ),
         };
         ReadSpec { name, button, detail }
@@ -130,10 +124,6 @@ pub struct Run {
     pub pool: Option<String>,
     #[serde(default)]
     pub at_start: Option<Counts>,
-    #[serde(default)]
-    pub own_edits: u64,
-    #[serde(default)]
-    pub changed: std::collections::BTreeSet<String>,
     /// What its foreman's last accepted report says nobody has read yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,

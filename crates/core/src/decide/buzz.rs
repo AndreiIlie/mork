@@ -144,7 +144,7 @@ fn other_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opti
         return Some(ErrorBody::new(ErrorCode::Buzz, "Only the operator or an orchestrator may use `post`."));
     }
     orchestrator_buzz(from, cmd)
-        .or_else(|| triage_buzz(state, from, cmd))
+        .or_else(|| triage_buzz(from, cmd))
         .or_else(|| memory_buzz(state, from, cmd, ctx))
         .or_else(|| stance_buzz(from, cmd))
         .or_else(|| alarm_buzz(state, from, cmd))
@@ -182,20 +182,14 @@ fn orchestrator_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     Some(ErrorBody::new(ErrorCode::Buzz, words))
 }
 
-// A Dream seat's project is checked here and each note's kind before the deletion.
-fn triage_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
-    let Command::NotesDelete { project, .. } = cmd else { return None };
-    if *from == Sender::Operator
-        || from.is_orchestrator()
-        || crate::memory::dream_foreman(state, from).is_some_and(|c| c.project == *project)
-    {
+fn triage_buzz(from: &Sender, cmd: &Command) -> Option<ErrorBody> {
+    if !matches!(cmd, Command::NotesDelete { .. }) {
         return None;
     }
-    Some(ErrorBody::new(
-        ErrorCode::Buzz,
-        "Only the operator, an orchestrator or a Dream foreman folding its project's lessons may delete notes."
-            .to_owned(),
-    ))
+    if *from == Sender::Operator || from.is_orchestrator() {
+        return None;
+    }
+    Some(ErrorBody::new(ErrorCode::Buzz, "Only the operator or an orchestrator may delete notes.".to_owned()))
 }
 
 fn memory_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Option<ErrorBody> {
@@ -206,12 +200,6 @@ fn memory_buzz(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Opt
     let words = match from {
         Sender::Operator => return None,
         Sender::Orchestrator(p) if owned(p) => return None,
-        Sender::Agent(_)
-            if memory != GENERAL
-                && crate::memory::dream_foreman(state, from).is_some_and(|c| c.project.as_str() == memory) =>
-        {
-            return None;
-        }
         Sender::Agent(key)
             if state.agents.get(key).is_some_and(|a| a.retiring.as_ref().is_some_and(|r| r.asked && !r.resumed)) =>
         {

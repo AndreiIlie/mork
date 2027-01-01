@@ -406,6 +406,7 @@ impl Engine {
             Intent::StopJob { id } => self.stop_job(id),
             // At once: the turn it is for may end any moment.
             Intent::Deliver { job, seq, text } => self.deliver(job, *seq, text.clone()),
+            Intent::Wake { project, text } => self.wake_line(project.clone(), text.clone()),
             Intent::StartJob { .. }
             | Intent::RunAction { .. }
             | Intent::Notify { .. }

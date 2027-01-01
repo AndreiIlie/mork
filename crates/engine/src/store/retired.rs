@@ -165,6 +165,24 @@ fn owe_under_new_keys(tx: &Transaction<'_>) -> super::Result<usize> {
     Ok(changed)
 }
 
+/// The version whose upgrade deletes what the retired Dream look-back left.
+pub(super) const DREAM_GONE: u32 = 97;
+
+// INVARIANT: no read decodes `dream`, so these rows would stop a load or an ended card's reads. A finished card stays a
+// report card, its room, report and journal untouched.
+pub(super) fn drop_dreams(tx: &Transaction<'_>) -> rusqlite::Result<usize> {
+    let cards = tx.execute(
+        "UPDATE entities SET data = json_remove(data, '$.lookback')
+         WHERE kind = 'card' AND json_extract(data, '$.lookback.read') = 'dream'",
+        [],
+    )?;
+    let counted = tx.execute(
+        "DELETE FROM entities WHERE kind IN ('lookback', 'pass-baseline') AND json_extract(data, '$.read') = 'dream'",
+        [],
+    )?;
+    Ok(cards + counted)
+}
+
 const PURPOSES: [&str; 2] = ["research", "research-install"];
 
 // Its purposes are no variant this build decodes: their records would stop the state loading.
@@ -218,4 +236,92 @@ pub(super) fn drop_research(s: &mut State) {
 fn research_door(s: &State, a: &Action) -> bool {
     let ActionWhat::Door(call) = &a.what else { return false };
     research_place(s, call.place.as_str()) || matches!(&call.from, Sender::Agent(k) if research_place(s, k.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use mork_core::state::{Change, State};
+    use mork_types::CardId;
+    use mork_types::card::{Card, Mode, Stage};
+    use mork_types::lookback::{Baseline, Cursor, Read, Run};
+    use mork_types::state::{Message, Place};
+    use rusqlite::Connection;
+    use serde_json::json;
+
+    use super::super::{Store, schema, upgrade};
+
+    const SQL_DREAM: &str = "UPDATE entities SET
+         id = replace(id, 'app/pulse', 'app/dream'),
+         data = CASE kind WHEN 'card' THEN json_set(data, '$.lookback.read', 'dream', '$.lookback.own_edits', 2)
+                     ELSE json_set(data, '$.read', 'dream') END
+         WHERE id IN ('lookback-app-1', 'app/pulse') AND kind IN ('card', 'lookback', 'pass-baseline')";
+
+    fn looked_back(id: &str, read: Read) -> Change {
+        let mut card = Card::new(id.into(), "app", "Look back", Mode::Report, 1, 1);
+        card.stage = Stage::Done;
+        card.description = "What it read.".into();
+        let run = json!({"read": read, "from": null, "since_ms": 1, "ended_since_ms": null, "through": "base"});
+        card.lookback = Some(serde_json::from_value::<Run>(run).unwrap());
+        Change::PutCard(Box::new(card))
+    }
+
+    fn passed(read: Read) -> [Change; 2] {
+        let cursor = Cursor { project: "app".into(), commit: None, started_ms: Some(1), ended_ms: 2, read };
+        let baseline = json!({"project": "app", "read": read, "at_ms": 2,
+                              "counts": {"landings": 0, "memory_edits": 0, "note": 0}});
+        [Change::PutLookback(cursor), Change::PutBaseline(serde_json::from_value::<Baseline>(baseline).unwrap())]
+    }
+
+    fn message() -> Message {
+        serde_json::from_value(json!({
+            "seq": 1, "place": "lookback-app-1", "time": 1, "from": "engine", "to": null, "kind": "engine",
+            "headline": "", "text": "The report.", "number": null, "hand": null, "images": [], "findings": []
+        }))
+        .unwrap()
+    }
+
+    // Rows are written by this build's own writer as Pulse's, then given the retired read.
+    fn version_96() -> Store {
+        let conn = Connection::open_in_memory().unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        schema::create(&tx).unwrap();
+        tx.commit().unwrap();
+        let mut store = Store { conn, path: ":memory:".into(), version: 96 };
+        let mut changes = vec![
+            looked_back("lookback-app-1", Read::Pulse),
+            looked_back("lookback-app-2", Read::DeepSweep),
+            Change::PutPlace(Place { id: "lookback-app-1".into(), next_number: 2 }),
+            Change::AddMessage(message()),
+        ];
+        changes.extend(passed(Read::Pulse));
+        changes.extend(passed(Read::DeepSweep));
+        store.commit(&changes, &[], 1).unwrap();
+        assert_eq!(store.conn.execute(SQL_DREAM, []).unwrap(), 3);
+        store
+    }
+
+    #[test]
+    fn a_finished_dream_card_reads_after_the_upgrade() {
+        let store = version_96();
+        assert!(store.load().is_err());
+
+        let tx = store.conn.unchecked_transaction().unwrap();
+        upgrade::run(&tx, 96, "test").unwrap();
+        tx.commit().unwrap();
+
+        let mut state: State = store.load().unwrap();
+        assert_eq!(state.lookbacks["app"].keys().collect::<Vec<_>>(), [&Read::DeepSweep]);
+        assert_eq!(state.baselines.keys().map(|(_, read)| *read).collect::<Vec<_>>(), [Read::DeepSweep]);
+        let ids = BTreeSet::from([CardId::new("lookback-app-1"), CardId::new("lookback-app-2")]);
+        for (id, records) in store.cards_records(&ids).unwrap() {
+            state.absorb(&id, records);
+        }
+        let dream = &state.cards["lookback-app-1"];
+        assert_eq!((dream.stage, dream.description.as_str()), (Stage::Done, "What it read."));
+        assert!(dream.lookback.is_none());
+        assert_eq!(state.messages_in("lookback-app-1").map(|m| m.text.as_str()).collect::<Vec<_>>(), ["The report."]);
+        assert_eq!(state.cards["lookback-app-2"].lookback.as_ref().unwrap().read, Read::DeepSweep);
+    }
 }

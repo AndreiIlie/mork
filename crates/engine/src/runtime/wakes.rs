@@ -116,6 +116,10 @@ impl Engine {
         }
     }
 
+    pub(super) fn wake_line(&mut self, project: ProjectId, text: String) {
+        self.wake_queue(project, Entry::Line(text));
+    }
+
     fn wake_queue(&mut self, project: ProjectId, line: Entry) {
         if self.ctx.config.projects.get(&project).is_some_and(|p| p.orchestrator_waits) {
             self.wakes.queues.entry(project).or_default().push_back(line);

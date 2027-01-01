@@ -71,6 +71,7 @@ impl Engine {
         match intent {
             Intent::StopJob { id } => self.stop_job(&id),
             Intent::Deliver { job, seq, text } => self.deliver(&job, seq, text),
+            Intent::Wake { project, text } => self.wake_line(project, text),
             Intent::StartJob { purpose } => self.start_work(&purpose),
             Intent::RunAction { id } => self.run_action(&id),
             Intent::Notify { ask } => self.notify(&ask),

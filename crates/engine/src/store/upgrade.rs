@@ -54,5 +54,8 @@ fn convert(tx: &Transaction<'_>, version: u32) -> Result<()> {
     if version < schema::HOST_GONE {
         retired::drop_host_work(tx)?;
     }
+    if version < retired::DREAM_GONE {
+        retired::drop_dreams(tx)?;
+    }
     Ok(())
 }

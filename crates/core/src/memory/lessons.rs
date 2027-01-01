@@ -4,13 +4,14 @@ use mork_types::memory::{Content, Edit, FileRow, GENERAL, MemoryFile, MemoryView
 use mork_types::state::Sender;
 use serde_json::{Value, json};
 
-use crate::decide::{Ctx, Decision};
+use crate::decide::{Ctx, Decision, Intent};
 use crate::post::Poster;
 use crate::state::{Change, State};
 
 const NAME_MAX: usize = 64;
 const DESCRIPTION_MAX: usize = 160;
 const TEXT_MAX: usize = 4096;
+const NEW_FILES_WAKE: usize = 10;
 
 pub(super) struct Written<'a> {
     pub(super) memory: &'a str,
@@ -63,11 +64,7 @@ pub(super) fn read(state: &State, from: &Sender, f: &MemoryFile, now: i64) -> De
         "memory": f.memory, "name": f.name, "description": f.description,
         "writer": f.writer, "origin": f.origin, "written_ms": f.written_ms, "text": f.text,
     }}));
-    if let Sender::Agent(key) = from
-        && !super::seat_card(state, key)
-            .and_then(|c| c.lookback.as_ref())
-            .is_some_and(|r| r.read == mork_types::lookback::Read::Dream)
-    {
+    if matches!(from, Sender::Agent(_)) {
         let mut next = f.clone();
         next.reads += 1;
         next.last_read_ms = Some(now);
@@ -129,10 +126,12 @@ fn current_tally(p: &Poster<'_>, memory: &str) -> Tally {
     tally_of(p.state, memory)
 }
 
-pub(super) fn apply(p: &mut Poster<'_>, memory: &str, edit: &Edit, by: &str, card: Option<&CardId>) -> bool {
+pub(super) fn apply(p: &mut Poster<'_>, memory: &str, edit: &Edit, by: &Sender, card: Option<&CardId>) -> bool {
     let old = current_file(p, memory, &edit.name);
+    let created = old.is_none();
+    let label = by.label();
     let before = old.map(|f| Content { description: f.description.clone(), text: f.text.clone() });
-    let mut data = json!({"memory": memory, "name": edit.name, "by": by, "before": before, "after": edit.after});
+    let mut data = json!({"memory": memory, "name": edit.name, "by": label, "before": before, "after": edit.after});
     let mut tally = current_tally(p, memory);
     let (kind, change) = if let Some(content) = &edit.after {
         let f = MemoryFile {
@@ -140,8 +139,8 @@ pub(super) fn apply(p: &mut Poster<'_>, memory: &str, edit: &Edit, by: &str, car
             name: edit.name.clone(),
             description: content.description.clone(),
             text: content.text.clone(),
-            writer: by.into(),
-            origin: old.map_or(by, |f| &f.origin).into(),
+            origin: old.map_or(&label, |f| &f.origin).clone(),
+            writer: label,
             written_ms: p.now,
             reads: old.map_or(0, |f| f.reads),
             last_read_ms: old.and_then(|f| f.last_read_ms),
@@ -151,33 +150,32 @@ pub(super) fn apply(p: &mut Poster<'_>, memory: &str, edit: &Edit, by: &str, car
     } else if let Some(f) = old {
         data["why"] = json!("deleted");
         tally.deleted += 1;
+        tally.new_files.retain(|name| *name != edit.name);
         ("memory.delete", Change::RemoveMemoryFile { key: f.key() })
     } else {
         return false;
     };
+    if created {
+        count_new(p, &mut tally, &edit.name, by);
+    }
     p.other.push(change);
     p.other.push(Change::PutMemoryTally(tally));
     p.journal(kind, card.map(CardId::as_str), data);
-    dream_edit(p, memory, &edit.name, by);
     super::staged::mark(p, memory, &edit.name);
     true
 }
 
-fn dream_edit(p: &mut Poster<'_>, memory: &str, name: &str, by: &str) {
-    let Some(mut card) = p.card_where(|c| {
-        c.project.as_str() == memory
-            && c.stage.is_live()
-            && c.lookback.as_ref().is_some_and(|r| r.read == mork_types::lookback::Read::Dream)
-    }) else {
+// Ten new files wake the project's orchestrator once, and the count starts again. `general` has no project to wake.
+fn count_new(p: &mut Poster<'_>, tally: &mut Tally, name: &str, by: &Sender) {
+    if tally.memory == GENERAL || !matches!(by, Sender::Agent(_)) {
         return;
-    };
-    let Some(run) = card.lookback.as_mut() else { return };
-    if by == format!("{}/foreman", card.id) {
-        run.own_edits += 1;
-    } else {
-        run.changed.insert(name.to_owned());
     }
-    p.put_card(card);
+    tally.new_files.push(name.into());
+    if tally.new_files.len() >= NEW_FILES_WAKE {
+        let text = crate::messages::wakes::new_memories(tally.new_files.len(), &tally.memory);
+        tally.new_files.clear();
+        p.intent(Intent::Wake { project: tally.memory.as_str().into(), text });
+    }
 }
 
 // `memory.stats`: each memory's counts and files, or `only`'s; a file's writer, times and reads only when `full`.

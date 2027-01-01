@@ -14,7 +14,6 @@ const description = "Save writes these to mork.toml and applies them to the runn
 const passes = [
   ["pulse", "Pulse", "Reads what landed and the cards that ended since its last completed run."],
   ["deep-sweep", "Deep sweep", "Reads the whole code for dead code, dead tests, risks and wording."],
-  ["dream", "Dream", "Consolidates this project's memory and folds its lesson notes."],
 ] as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

@@ -20,7 +20,7 @@ const OTHER_CARD: &str = "app-2";
 const REV: &str = "branch-app-app-1";
 const OTHER_REV: &str = "branch-app-app-2";
 const PR_REV: &str = "pr-app-7";
-const DREAM: &str = "lookback-app-1";
+const LOOKBACK: &str = "lookback-app-1";
 
 fn op() -> Sender {
     Sender::Operator
@@ -710,14 +710,14 @@ fn settings_and_web_key_are_the_operators_and_pick_follows_project_and_account()
 }
 
 #[test]
-fn memory_edits_and_dream_note_deletions_stay_within_sender_and_project() {
+fn memory_edits_and_note_deletions_stay_within_sender_and_project() {
     let mut e = Engine::local().with_project("other");
     set_mork_project(&mut e, Some("app"));
     put_card(&mut e, CARD, "app", Mode::Full, Stage::Build);
     put_agent(&mut e, "app-1/builder", Role::Builder, CARD, None);
-    let mut dream = put_card(&mut e, DREAM, "app", Mode::Report, Stage::Report);
-    dream.lookback = Some(Run {
-        read: Read::Dream,
+    let mut pulse = put_card(&mut e, LOOKBACK, "app", Mode::Report, Stage::Report);
+    pulse.lookback = Some(Run {
+        read: Read::Pulse,
         from: None,
         since_ms: None,
         ended_since_ms: None,
@@ -726,18 +726,14 @@ fn memory_edits_and_dream_note_deletions_stay_within_sender_and_project() {
         trigger: Default::default(),
         pool: None,
         at_start: None,
-        own_edits: 0,
-        changed: Default::default(),
         unread: vec![],
     });
-    e.state.commit(&[Change::PutCard(Box::new(dream))]);
-    put_agent(&mut e, &format!("{DREAM}/foreman"), Role::Foreman, DREAM, None);
+    e.state.commit(&[Change::PutCard(Box::new(pulse))]);
+    put_agent(&mut e, &format!("{LOOKBACK}/foreman"), Role::Foreman, LOOKBACK, None);
     for memory in ["app", "other", GENERAL] {
         put_memory(&mut e, memory, "existing");
     }
     put_note(&mut e, 1, "app", NoteWhat::Lesson { text: "lesson".into() });
-    put_note(&mut e, 2, "app", NoteWhat::Feedback { text: "feedback".into() });
-    put_note(&mut e, 3, "other", NoteWhat::Lesson { text: "other lesson".into() });
 
     let write = |memory: &str| Command::MemoryWrite {
         memory: memory.into(),
@@ -749,8 +745,10 @@ fn memory_edits_and_dream_note_deletions_stay_within_sender_and_project() {
     let delete = |memory: &str| Command::MemoryDelete { memory: memory.into(), name: "existing".into() };
     let ops = |memory: &str| [write(memory), delete(memory)];
 
-    for cmd in ops("app") {
-        e.assert_buzzed(agent("app-1/builder"), cmd);
+    for seat in ["app-1/builder", &format!("{LOOKBACK}/foreman")] {
+        for cmd in ops("app") {
+            e.assert_buzzed(agent(seat), cmd);
+        }
     }
     for memory in ["app", "other", GENERAL] {
         for cmd in ops(memory) {
@@ -758,11 +756,9 @@ fn memory_edits_and_dream_note_deletions_stay_within_sender_and_project() {
             copy.assert_ok(op(), cmd);
         }
     }
-    for (from, ok, denied) in [
-        (app_orch(), vec!["app", GENERAL], vec!["other"]),
-        (other_orch(), vec!["other"], vec!["app", GENERAL]),
-        (agent(&format!("{DREAM}/foreman")), vec!["app"], vec!["other", GENERAL]),
-    ] {
+    for (from, ok, denied) in
+        [(app_orch(), vec!["app", GENERAL], vec!["other"]), (other_orch(), vec!["other"], vec!["app", GENERAL])]
+    {
         for memory in ok {
             for cmd in ops(memory) {
                 let mut copy = clone_engine(&e);
@@ -806,9 +802,8 @@ fn memory_edits_and_dream_note_deletions_stay_within_sender_and_project() {
     let del_note = |project: &str, id: &str| Command::NotesDelete { project: project.into(), ids: vec![id.into()] };
     e.assert_buzzed(agent("app-1/builder"), del_note("app", "1"));
     closing.assert_buzzed(agent("app-1/builder"), del_note("app", "1"));
-    e.assert_buzzed(agent(&format!("{DREAM}/foreman")), del_note("other", "3"));
-    e.assert_refused(agent(&format!("{DREAM}/foreman")), del_note("app", "2"));
-    for from in [agent(&format!("{DREAM}/foreman")), op(), app_orch(), other_orch()] {
+    e.assert_buzzed(agent(&format!("{LOOKBACK}/foreman")), del_note("app", "1"));
+    for from in [op(), app_orch(), other_orch()] {
         let mut copy = clone_engine(&e);
         copy.assert_ok(from, del_note("app", "1"));
     }

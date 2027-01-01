@@ -268,6 +268,8 @@ pub enum Intent {
     RemoveHandoff { project: mork_types::ProjectId, dir: String },
     /// Hand message `seq`'s words to running turn `job`, for its CLI to read while it works (fac-389).
     Deliver { job: JobId, seq: u64, text: String },
+    /// Queue a wake line for `project`'s orchestrator, when the project has waking enabled.
+    Wake { project: mork_types::ProjectId, text: String },
 }
 
 /// A journal entry, appended in the same transaction (2.2.4).

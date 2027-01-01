@@ -1,5 +1,5 @@
-//! What wakes a project's orchestrator (fac-265): one line Mork writes for each stream event it relays and for a
-//! card that ended.
+//! What wakes a project's orchestrator (fac-265): one line Mork writes for each stream event it relays, for a
+//! card that ended and for ten new files in the project's memory.
 
 use mork_types::action::{ActionStatus, ActionWhat};
 use mork_types::card::Card;
@@ -117,6 +117,11 @@ pub fn ended(state: &State, card: &Card, mork: Option<&ProjectId>) -> String {
         Some((last, [])) => format!("{line}, left {last}"),
         Some((last, rest)) => format!("{line}, left {} and {last}", rest.join(", ")),
     }
+}
+
+/// The line for the files seats created in a project's memory since the last such line.
+pub fn new_memories(count: usize, project: &str) -> String {
+    format!("{count} new memories in {project}")
 }
 
 // An engine's text, whole, on one line.

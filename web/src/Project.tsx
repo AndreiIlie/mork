@@ -12,7 +12,7 @@ import { ProgressBar } from "./ui/ProgressBar";
 import { SectionHead } from "./ui/Section";
 const ID = "min-w-[76px] max-w-[220px] shrink-0 truncate font-mono text-label-13 font-medium text-gray-1000";
 const MONO = "font-mono text-label-12 tabular-nums";
-const READ_LABEL: Record<LookbackRead, string> = { dream: "Dream", pulse: "Pulse", "deep-sweep": "Deep sweep" };
+const READ_LABEL: Record<LookbackRead, string> = { pulse: "Pulse", "deep-sweep": "Deep sweep" };
 
 function MergeQueueSection({ queue, nowMs }: { queue: MergeQueue; nowMs: number }) {
   const place = `w-[76px] shrink-0 whitespace-nowrap ${MONO}`;

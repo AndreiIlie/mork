@@ -5,8 +5,8 @@ use rusqlite::Transaction;
 /// The oldest version this build opens for writing, after the rename migrations (fac-747).
 pub const OLDEST: u32 = 55;
 
-/// Version 96 holds no work of the host's wall or of a Docker Sandbox: `HOST_GONE`'s upgrade step converts what is stored.
-pub const NEWEST: u32 = 96;
+/// Version 97 holds no Dream look-back: `DREAM_GONE`'s upgrade step converts what is stored.
+pub const NEWEST: u32 = 97;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;

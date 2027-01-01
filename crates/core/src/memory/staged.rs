@@ -68,11 +68,7 @@ pub(super) fn change(
     } else {
         None
     };
-    let dream = super::dream_foreman(state, from);
-    if dream.and_then(|c| c.lookback.as_ref()).is_some_and(|r| r.changed.contains(&edit.name)) {
-        return Err(format!("memory file `{}` changed during this dream run", edit.name));
-    }
-    let held = seat.filter(|_| dream.is_none()).and_then(|(key, card)| Some((key, &card.id, holding(state, card)?)));
+    let held = seat.and_then(|(key, card)| Some((key, &card.id, holding(state, card)?)));
     let pending = held.into_iter().flat_map(|(key, _, c)| c.staged_memory.iter().filter(move |s| &s.seat == key));
     let exists = validate(memory, &edit, new, descriptions(state, memory, pending))?;
     let kind = if edit.after.is_some() { "memory.write" } else { "memory.delete" };
@@ -85,7 +81,7 @@ pub(super) fn change(
         stage(&mut p, key, origin, holder.clone(), edit);
         answer["staged"] = json!(true);
     } else {
-        super::lessons::apply(&mut p, memory, &edit, &from.label(), seat.map(|(_, c)| &c.id));
+        super::lessons::apply(&mut p, memory, &edit, from, seat.map(|(_, c)| &c.id));
     }
     let mut d = Decision::ok(json!({(kind): answer}));
     p.finish(&mut d);
@@ -129,7 +125,7 @@ pub(crate) fn commit(p: &mut Poster<'_>, id: &CardId) {
     for s in entries {
         let why = if s.conflicted {
             "file changed after staging"
-        } else if super::lessons::apply(p, project.as_str(), &s.edit, s.seat.as_str(), Some(&s.card)) {
+        } else if super::lessons::apply(p, project.as_str(), &s.edit, &Sender::Agent(s.seat.clone()), Some(&s.card)) {
             continue;
         } else {
             "file already deleted"

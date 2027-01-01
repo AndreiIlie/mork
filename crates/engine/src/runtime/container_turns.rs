@@ -44,7 +44,7 @@ impl Engine {
                 (a.role != Role::Reviewer).then(|| container_files::inputs_of(&self.opts.home, c.card.as_str()));
             // A closing turn reads no evidence, and an ended card's folder may be gone.
             let run = card.lookback.as_ref().filter(|_| card.stage.is_live() && !closing::ending_turn(a));
-            let required = run.map_or(&[][..], super::lookback::required);
+            let required = if run.is_some() { super::lookback::REQUIRED } else { &[] };
             let left = container_files::renew(&folder, self.ctx.skills.as_deref(), inputs.as_deref(), required)
                 .map_err(container_files::Unhanded::words)?;
             job.stdin.push_str(&container_files::left_line(&left));

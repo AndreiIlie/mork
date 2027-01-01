@@ -963,8 +963,7 @@ export type LiveRow = {
 
 export type LookbackRead =
   | "pulse"
-  | "deep-sweep"
-  | "dream";
+  | "deep-sweep";
 
 export type Master =
   | { is: "unknown" }
@@ -1578,6 +1577,7 @@ export type Tally = {
   read: number;
   deleted: number;
   reviewed_ms: number | null;
+  new_files?: Array<string>;
 };
 
 export type TextList =
