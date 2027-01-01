@@ -1,6 +1,5 @@
 use super::*;
 use crate::decide::Intent;
-use crate::messages::places::Who;
 use mork_types::action::ActionWhat;
 use mork_types::ask::Ask;
 use mork_types::config::{Cli, PoolConfig};
@@ -8,12 +7,13 @@ use mork_types::door_call::{DoorCall, Phase, Verdict};
 use mork_types::lookback::{Read, Run};
 use mork_types::memory::{GENERAL, MemoryFile};
 use mork_types::note::{Note, NoteWhat};
+use mork_types::orchestrator::ReviewSection;
 use mork_types::plan::{ApprovedPlan, Deliverable, Plan};
 use mork_types::reply::Intent as MessageIntent;
 use mork_types::review::{
     PendingTriage, Raised, Review, Round, Thread, ThreadReply, TriageItem, Verdict as ReviewVerdict,
 };
-use mork_types::state::{AgentStatus, Place, Retiring, Sender};
+use mork_types::state::{AgentStatus, Retiring, Sender};
 use mork_types::{AgentKey, AskId, CardId, ProjectId, Sha};
 
 const OTHER_CARD: &str = "app-2";
@@ -33,30 +33,6 @@ fn other_orch() -> Sender {
 }
 fn agent(key: &str) -> Sender {
     Sender::Agent(key.into())
-}
-
-fn put_place(e: &mut Engine, place: &str) {
-    e.state.commit(&[Change::PutPlace(Place { id: place.into(), next_number: 1 })]);
-}
-
-fn put_agent(e: &mut Engine, key: &str, role: Role, place: &str, parent: Option<&str>) {
-    let seat = if role == Role::Foreman && e.state.cards.get(place).is_some_and(|c| c.mode == Mode::Review) {
-        mork_types::config::foreman_seat(true)
-    } else {
-        role.as_str()
-    };
-    let who = Who { key: AgentKey::new(key), seat: seat.into(), role, place: place.into() };
-    let mut a = crate::post::new_agent(&who);
-    a.parent = parent.map(AgentKey::new);
-    e.state.commit(&[Change::PutAgent(a)]);
-}
-
-fn put_card(e: &mut Engine, card: &str, project: &str, mode: Mode, stage: Stage) -> Card {
-    put_place(e, card);
-    let mut c = Card::new(card.into(), project, "Title", mode, 1, e.now);
-    c.stage = stage;
-    e.state.commit(&[Change::PutCard(Box::new(c.clone()))]);
-    c
 }
 
 fn put_ask(e: &mut Engine, id: &str, place: &str, card: Option<&str>, kind: AskKind, color: Color, by: Option<&str>) {
@@ -119,16 +95,6 @@ fn brief_engine(visual: bool, outline_approved: bool) -> (Engine, AskId) {
     let ask = AskId::new(format!("{CARD}/approve-brief/1"));
     put_ask(&mut e, ask.as_str(), CARD, Some(CARD), AskKind::ApproveBrief, Color::Yellow, Some("app-1/builder"));
     (e, ask)
-}
-
-fn clone_engine(e: &Engine) -> Engine {
-    Engine {
-        state: e.state.clone(),
-        config: e.config.clone(),
-        scores: e.scores.clone(),
-        now: e.now,
-        journal: e.journal.clone(),
-    }
 }
 
 fn put_held_action(e: &mut Engine, id: &str, what: ActionWhat) -> ActionId {
@@ -987,12 +953,41 @@ fn only_named_senders_send_a_card_back_to_brief_or_control_its_preview() {
 }
 
 #[test]
-fn only_the_operator_starts_a_lookback_by_command() {
+fn only_the_operator_starts_lookbacks_sets_visual_gives_asks_and_requests_reviews() {
     let mut e = Engine::local().with_project("other").with_scores();
-    let cmd = Command::Lookback { project: "app".into(), read: Some("pulse".into()) };
-    for from in [app_orch(), other_orch(), agent("app-1/builder"), Sender::Pa] {
-        e.assert_buzzed(from, cmd.clone());
+    put_card(&mut e, CARD, "app", Mode::Full, Stage::Build);
+    let ask = AskId::new(format!("{CARD}/error/1"));
+    put_ask(&mut e, ask.as_str(), CARD, Some(CARD), AskKind::Error, Color::Red, None);
+    let cmds = [
+        Command::Lookback { project: "app".into(), read: Some("pulse".into()) },
+        Command::Visual { card: CARD.into(), off: None },
+        Command::Give { ask: ask.clone() },
+        Command::Opinion { ask: ask.clone() },
+        Command::OrchestratorReview { section: ReviewSection::Notes, target: "app".into() },
+    ];
+    for cmd in &cmds {
+        for from in [app_orch(), other_orch(), agent("app-1/builder"), Sender::Pa] {
+            e.assert_buzzed(from, cmd.clone());
+        }
     }
-    e.assert_ok(op(), cmd);
-    assert!(e.state.cards.values().any(|c| c.lookback.is_some()));
+    let mut lookback = clone_engine(&e);
+    lookback.assert_ok(op(), cmds[0].clone());
+    assert!(lookback.state.cards.values().any(|c| c.lookback.is_some()));
+
+    let mut visual = clone_engine(&e);
+    visual.assert_ok(op(), cmds[1].clone());
+    assert!(visual.state.cards[CARD].visual);
+
+    let mut give = clone_engine(&e);
+    give.assert_ok(op(), cmds[2].clone());
+    assert!(give.state.asks[ask.as_str()].given);
+
+    let mut opinion = clone_engine(&e);
+    opinion.assert_ok(op(), cmds[3].clone());
+    assert!(opinion.records("opinion").next().is_some());
+    assert!(!opinion.state.asks[ask.as_str()].given);
+
+    let mut review = clone_engine(&e);
+    review.assert_ok(op(), cmds[4].clone());
+    assert!(review.records("orchestrator.review").next().is_some());
 }

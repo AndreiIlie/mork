@@ -1,0 +1,252 @@
+use super::*;
+use crate::decide::Intent;
+use mork_types::state::{AgentStatus, Retiring, Settlement};
+
+fn stop_card(e: &mut Engine) -> Decision {
+    e.send(Event::Command { from: Sender::Operator, cmd: Command::Stop { card: Some(CARD.into()), agent: None } })
+}
+
+fn open_ask(e: &Engine, kind: AskKind, agent: &str) {
+    let ask = only(e.state.asks.values().filter(|a| a.open && a.kind == kind && a.agent.as_deref() == Some(agent)));
+    assert_eq!(ask.color, Color::Red);
+}
+
+#[test]
+fn cut_turn_holds_agent_and_message_waits_until_resume_reruns_cut_turn_first() {
+    let mut e = Engine::seat_engine();
+    e.say("researcher-1", "TASK-ONE");
+    let id = e.start_turn(R1);
+    e.send(Event::JobEnded {
+        id,
+        end: JobEnd::Cut { session: SessionSeen { started: true, ..Default::default() }, lost: None },
+    });
+    open_ask(&e, AskKind::Cut, R1);
+    assert_eq!(e.state.agents[R1].status, AgentStatus::Cut);
+    assert!(e.state.agents[R1].owed.is_none());
+    assert!(e.due().is_empty());
+
+    e.say("researcher-1", "M-LATER");
+    assert_eq!(e.state.agents[R1].status, AgentStatus::Cut);
+    assert!(e.state.agents[R1].owed.is_none());
+    assert!(e.state.agents[R1].wake_after);
+    assert!(e.due().is_empty());
+    open_ask(&e, AskKind::Cut, R1);
+
+    let mut via_card = clone_engine(&e);
+    via_card.resume(CARD);
+    assert!(!via_card.state.asks.values().any(|a| a.open && a.kind == AskKind::Cut));
+    assert_eq!(via_card.due(), vec![R1]);
+    assert_eq!(via_card.token_count(R1, "TASK-ONE"), 1);
+    assert_eq!(via_card.token_count(R1, "M-LATER"), 0);
+
+    e.operator(Command::Resume { card: None, agent: Some(R1.into()) });
+    assert!(!e.state.asks.values().any(|a| a.open && a.kind == AskKind::Cut));
+    assert_eq!(e.due(), vec![R1]);
+    assert_eq!(e.token_count(R1, "TASK-ONE"), 1);
+    assert_eq!(e.token_count(R1, "M-LATER"), 0);
+
+    let rerun = e.start_turn(R1);
+    e.end_reply(rerun, "reported", false, vec![]);
+    assert_eq!(e.due(), vec![R1]);
+    assert_eq!(e.token_count(R1, "M-LATER"), 1);
+    assert_eq!(e.token_count(R1, "TASK-ONE"), 0);
+
+    let later = e.start_turn(R1);
+    e.end_reply(later, "reported", false, vec![]);
+    assert!(e.state.agents[R1].owed.is_none() && !e.due().contains(&R1.to_owned()));
+}
+
+#[test]
+fn failed_turn_raises_error_ask_and_resume_or_message_gives_news_once() {
+    let mut e = Engine::seat_engine();
+    e.say("researcher-1", "TASK-ONE");
+    let id = e.start_turn(R1);
+    e.send(Event::JobEnded { id, end: JobEnd::Failed { words: "boom".into() } });
+    open_ask(&e, AskKind::Error, R1);
+    assert!(matches!(e.state.agents[R1].status, AgentStatus::Error { .. }));
+    assert!(e.due().is_empty());
+
+    let mut via_msg = clone_engine(&e);
+    via_msg.say("researcher-1", "M-AFTER");
+    assert_eq!(via_msg.due(), vec![R1]);
+    assert_eq!(via_msg.token_count(R1, "TASK-ONE"), 1);
+    assert_eq!(via_msg.token_count(R1, "M-AFTER"), 1);
+    let msg_turn = via_msg.start_turn(R1);
+    via_msg.end_reply(msg_turn, "reported", false, vec![]);
+    assert!(via_msg.state.agents[R1].owed.is_none() && !via_msg.due().contains(&R1.to_owned()));
+
+    let mut via_card = clone_engine(&e);
+    via_card.resume(CARD);
+    assert!(!via_card.state.asks.values().any(|a| a.open && a.kind == AskKind::Error));
+    assert_eq!(via_card.due(), vec![R1]);
+    assert_eq!(via_card.token_count(R1, "TASK-ONE"), 1);
+
+    e.operator(Command::Resume { card: None, agent: Some(R1.into()) });
+    assert_eq!(e.due(), vec![R1]);
+    assert_eq!(e.token_count(R1, "TASK-ONE"), 1);
+    let rerun = e.start_turn(R1);
+    e.end_reply(rerun, "reported", false, vec![]);
+    assert!(e.state.agents[R1].owed.is_none() && !e.due().contains(&R1.to_owned()));
+}
+
+#[test]
+fn stopping_card_pauses_agents_stops_jobs_drops_replies_and_keeps_head_save() {
+    let mut e = Engine::seat_engine();
+    put_agent(&mut e, R2, Role::Researcher, "app-1/researcher-2/dm", Some(BUILDER));
+    let mut closing = e.state.agents[R2].clone();
+    closing.choice = e.state.agents[R1].choice.clone();
+    e.state.commit(&[Change::PutAgent(closing)]);
+    e.container(CARD, "researcher-2", Some(BASE));
+
+    e.say("builder", "B-ONE");
+    e.say("researcher-1", "R-ONE");
+    e.say("researcher-2", "C-ONE");
+    let b_job = e.start_turn(BUILDER);
+    let r_job = e.start_turn(R1);
+    let c_job = e.start_turn(R2);
+    assert!(e.state.jobs[&b_job].checkout_writer);
+
+    let mut retiring = e.state.agents[R2].clone();
+    retiring.retiring = Some(Retiring { remove: false, asked: true, resumed: false });
+    e.state.commit(&[Change::PutAgent(retiring)]);
+
+    let move_act = Action {
+        id: "act-move".into(),
+        what: ActionWhat::MoveBase {
+            card: CARD.into(),
+            project: "app".into(),
+            base: "main".into(),
+            from: BASE.into(),
+            target: HEAD.into(),
+        },
+        key: "move".into(),
+        status: ActionStatus::Pending,
+        result: None,
+        words: None,
+        attempts: 0,
+        created_ms: e.now,
+        done_ms: None,
+        cancelled: false,
+        door: None,
+        unwritten: None,
+        withdrawn: false,
+    };
+    let check = Purpose::Check { card: CARD.into(), head: HEAD.into(), fork: BASE.into() };
+    e.state.commit(&[Change::PutAction(Box::new(move_act)), Change::PutOwedWork(check)]);
+
+    let d = stop_card(&mut e);
+    assert!(e.state.cards[CARD].paused);
+    assert!(e.state.agents[BUILDER].paused);
+    assert!(e.state.agents[R1].paused);
+    assert!(!e.state.agents[R2].paused);
+    assert!(d.intents.contains(&Intent::StopJob { id: b_job.clone() }));
+    assert!(d.intents.contains(&Intent::StopJob { id: r_job.clone() }));
+    assert!(!d.intents.contains(&Intent::StopJob { id: c_job.clone() }));
+    assert!(e.state.jobs[&b_job].stop_requested);
+    assert!(e.state.jobs[&r_job].stop_requested);
+    assert!(!e.state.jobs[&c_job].stop_requested);
+    assert!(e.state.actions["act-move"].cancelled);
+    assert!(e.state.owed_work.is_empty());
+
+    e.end_reply(r_job.clone(), "blocked", true, vec![]);
+    assert_eq!(e.state.jobs[&r_job].settled, Some(Settlement::Stopped));
+    assert!(!e.state.asks.values().any(|a| a.open && a.kind == AskKind::Blocked));
+    assert!(!e.state.messages.iter().any(|m| m.hand.is_some()));
+
+    e.send(Event::JobEnded { id: b_job, end: JobEnd::Stopped });
+    assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
+}
+
+#[test]
+fn stopping_one_agent_leaves_the_cards_other_agents_running() {
+    let mut e = Engine::seat_engine();
+    e.say("builder", "B-ONE");
+    e.say("researcher-1", "TASK-ONE");
+    let b_job = e.start_turn(BUILDER);
+    let r_job = e.start_turn(R1);
+
+    let d =
+        e.send(Event::Command { from: Sender::Operator, cmd: Command::Stop { card: None, agent: Some(R1.into()) } });
+    assert_eq!(d.intents, vec![Intent::StopJob { id: r_job.clone() }]);
+    assert!(!e.state.cards[CARD].paused);
+    assert!(e.state.agents[R1].paused);
+    assert!(e.state.jobs[&r_job].stop_requested);
+    assert!(!e.state.agents[BUILDER].paused);
+    assert!(!e.state.jobs[&b_job].stop_requested);
+
+    e.end_reply(b_job.clone(), "working", false, vec![]);
+    assert_eq!(e.state.jobs[&b_job].settled, Some(Settlement::Applied));
+
+    e.send(Event::JobEnded { id: r_job, end: JobEnd::Stopped });
+    e.operator(Command::Resume { card: None, agent: Some(R1.into()) });
+    assert_eq!(e.due(), vec![R1]);
+    assert_eq!(e.token_count(R1, "TASK-ONE"), 1);
+}
+
+#[test]
+fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
+    let mut e = Engine::local();
+    e.submit(CARD, HEAD, BASE);
+    let chk = e.start_job(CARD);
+    stop_card(&mut e);
+
+    let mut early = clone_engine(&e);
+    early.resume(CARD);
+    assert!(early.state.owed_work.is_empty());
+    early.send(Event::JobEnded { id: chk.clone(), end: JobEnd::Stopped });
+    early.send(Event::Tick);
+    assert!(matches!(early.work(CARD), Purpose::Check { head, .. } if head == HEAD));
+    early.send(Event::Tick);
+    assert!(matches!(early.work(CARD), Purpose::Check { head, .. } if head == HEAD));
+
+    e.send(Event::JobEnded { id: chk, end: JobEnd::Stopped });
+    e.resume(CARD);
+    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == HEAD));
+    e.send(Event::Tick);
+    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == HEAD));
+
+    let mut e = Engine::local();
+    e.config.projects.get_mut("app").unwrap().slots = 1;
+    e.submit("app-2", HEAD, BASE);
+    let other_chk = e.start_job("app-2");
+    e.submit(CARD, HEAD, BASE);
+    assert_eq!(e.state.cards[CARD].stage, Stage::Checks);
+    assert!(matches!(e.state.cards[CARD].gates.slot_wait, Some(Purpose::Check { .. })));
+    e.config.pools.insert("codex".into(), PoolConfig { monthly: Some(1), ..Default::default() });
+    let (model, effort) = catalog_pair(Cli::Codex, 0);
+    let mut b = e.state.agents[BUILDER].clone();
+    b.choice = Some(Choice { cli: Cli::Codex, account: None, model, effort, by: "operator".into() });
+    e.state.commit(&[Change::PutAgent(b)]);
+    e.say("builder", "FIX-IT");
+    let writer = e.start_turn(BUILDER);
+    assert!(e.state.jobs[&writer].checkout_writer);
+    e.end_reply(writer, "built", false, vec![]);
+    let bundle = e.start_job(CARD);
+    stop_card(&mut e);
+    e.finish(other_chk, checks(HEAD, IMAGE, 0), vec![]);
+    e.send(Event::JobEnded { id: bundle, end: JobEnd::Stopped });
+    e.resume(CARD);
+    assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
+    assert!(e.state.cards[CARD].gates.slot_wait.is_none());
+    e.send(Event::Tick);
+    assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
+    e.answer(CARD, json!({"branch": CARD, "head": "second", "clean": true, "dirty": [], "bundle": true}));
+    let take = e.start_action(|w| matches!(w, ActionWhat::Take { head, .. } if head == "second"));
+    e.done(
+        take,
+        json!({"head": "second", "fork": BASE, "base_tip": BASE, "changed": ["lib.rs"], "lines": 1, "rewrites_pushed": false, "contents": {"lib.rs": "second"}}),
+    );
+    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
+    e.send(Event::Tick);
+    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
+
+    let mut e = Engine::local().with_suite();
+    e.verify(CARD, HEAD, BASE);
+    let suite = e.start_job(CARD);
+    stop_card(&mut e);
+    e.send(Event::JobEnded { id: suite, end: JobEnd::Stopped });
+    e.resume(CARD);
+    assert!(e.state.cards[CARD].failed_job.is_none());
+    assert!(matches!(e.state.cards[CARD].landing, Some(mork_types::landing::Landing::Fetch { .. })));
+    assert!(e.pending().any(|a| matches!(a.what, ActionWhat::Fetch { .. })));
+}

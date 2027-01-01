@@ -1,21 +1,28 @@
 mod gates;
+mod messages;
 mod permissions;
 mod pull_requests;
 mod queue;
+mod quota;
+mod stops;
+
+use std::collections::BTreeMap;
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Approval, ApprovedVia, Card, Mode, Stage};
 use mork_types::choice::Scores;
-use mork_types::config::{Config, ForgeConfig, MergeMode};
+use mork_types::config::{Cli, Config, Effort, ForgeConfig, MergeMode, PoolConfig};
 use mork_types::job::JobKind;
 use mork_types::reply::{Finding, Role, SCHEMA_VERSION};
-use mork_types::state::{Job, MessageKind, Owed, Sender};
+use mork_types::state::{Choice, Job, MessageKind, Owed, Place as RoomPlace, Sender};
+use mork_types::usage::ClaudeAccountStatus;
 use mork_types::work::Purpose;
-use mork_types::{ActionId, Command, JobId};
+use mork_types::{ActionId, AgentKey, Command, JobId};
 use serde_json::{Value, json};
 
-use crate::decide::{Ctx, Decision, Event, JobEnd, Journal, decide};
+use crate::decide::{Ctx, Decision, Event, JobEnd, Journal, SessionSeen, decide};
+use crate::messages::places::Who;
 use crate::reviews::registry::{Folder, Found, Place};
 use crate::state::{Change, State};
 
@@ -26,6 +33,9 @@ const IMAGE: &str = "image-a";
 const ISSUE: &str = "empty cache loses the first item";
 const FAILURE: &str = "failed_case_42";
 const PR: &str = "pr-app-7";
+const BUILDER: &str = "app-1/builder";
+const R1: &str = "app-1/researcher-1";
+const R2: &str = "app-1/researcher-2";
 
 struct Engine {
     state: State,
@@ -33,6 +43,49 @@ struct Engine {
     scores: Scores,
     now: i64,
     journal: Vec<Journal>,
+    accounts: BTreeMap<String, ClaudeAccountStatus>,
+}
+
+fn clone_engine(e: &Engine) -> Engine {
+    Engine {
+        state: e.state.clone(),
+        config: e.config.clone(),
+        scores: e.scores.clone(),
+        now: e.now,
+        journal: e.journal.clone(),
+        accounts: e.accounts.clone(),
+    }
+}
+
+fn put_place(e: &mut Engine, place: &str) {
+    e.state.commit(&[Change::PutPlace(RoomPlace { id: place.into(), next_number: 1 })]);
+}
+
+fn put_agent(e: &mut Engine, key: &str, role: Role, place: &str, parent: Option<&str>) {
+    let seat = if role == Role::Foreman && e.state.cards.get(place).is_some_and(|c| c.mode == Mode::Review) {
+        mork_types::config::foreman_seat(true)
+    } else {
+        role.as_str()
+    };
+    let who = Who { key: AgentKey::new(key), seat: seat.into(), role, place: place.into() };
+    let mut a = crate::post::new_agent(&who);
+    a.parent = parent.map(AgentKey::new);
+    e.state.commit(&[Change::PutAgent(a)]);
+}
+
+fn put_card(e: &mut Engine, card: &str, project: &str, mode: Mode, stage: Stage) -> Card {
+    put_place(e, card);
+    let mut c = Card::new(card.into(), project, "Title", mode, 1, e.now);
+    c.stage = stage;
+    e.state.commit(&[Change::PutCard(Box::new(c.clone()))]);
+    c
+}
+
+fn catalog_pair(cli: Cli, pos: usize) -> (String, Effort) {
+    let m = crate::agents::models::choices().filter(|m| m.cli == cli).nth(pos).unwrap();
+    let efforts = m.cli.efforts(&m.model);
+    let effort = efforts.iter().copied().find(|e| *e == Effort::High).unwrap_or(efforts[0]);
+    (m.model, effort)
 }
 
 #[track_caller]
@@ -62,7 +115,14 @@ impl Engine {
                 "board":{"kind":"markdown","path":"/board"}, "container":{"image":"app"}}}
         }))
         .unwrap();
-        Self { state: State::default(), config, scores: Scores::default(), now: 1000, journal: vec![] }
+        Self {
+            state: State::default(),
+            config,
+            scores: Scores::default(),
+            now: 1000,
+            journal: vec![],
+            accounts: BTreeMap::new(),
+        }
     }
 
     fn hosted(merge: MergeMode) -> Self {
@@ -84,7 +144,7 @@ impl Engine {
             scores: &self.scores,
             checkout_refused: None,
             unavailable_ports: &Default::default(),
-            claude_accounts: &Default::default(),
+            claude_accounts: &self.accounts,
             vibe_status: &Default::default(),
             reservation_costs: None,
         })
@@ -434,5 +494,76 @@ impl Engine {
         assert!(d.intents.is_empty(), "{:?}", d.intents);
         assert_eq!(self.state, before);
         assert!(d.journal.is_empty(), "{:?}", d.journal);
+    }
+
+    fn seat_engine() -> Self {
+        let mut e = Self::local();
+        e.config.pools.insert("codex".into(), PoolConfig { monthly: Some(1), ..Default::default() });
+        let mut c = put_card(&mut e, CARD, "app", Mode::Full, Stage::Build);
+        c.base_tip = Some(BASE.into());
+        c.approval = Some(Approval { by: Sender::Operator, via: ApprovedVia::Approve, at_ms: e.now });
+        e.state.commit(&[Change::PutCard(Box::new(c))]);
+        let (model, effort) = catalog_pair(Cli::Codex, 0);
+        for (key, role, place, parent) in
+            [(BUILDER, Role::Builder, CARD, None), (R1, Role::Researcher, "app-1/researcher-1/dm", Some(BUILDER))]
+        {
+            put_agent(&mut e, key, role, place, parent);
+            let mut a = e.state.agents[key].clone();
+            a.choice =
+                Some(Choice { cli: Cli::Codex, account: None, model: model.clone(), effort, by: "operator".into() });
+            e.state.commit(&[Change::PutAgent(a)]);
+            e.container(CARD, key.rsplit('/').next().unwrap(), Some(BASE));
+        }
+        e
+    }
+
+    fn say(&mut self, to: &str, text: &str) -> Decision {
+        self.send(Event::Command {
+            from: Sender::Operator,
+            cmd: Command::Say {
+                place: CARD.into(),
+                to: Some(to.into()),
+                text: text.into(),
+                images: None,
+                kind: None,
+                delivery: None,
+                ask: None,
+                choice: None,
+            },
+        })
+    }
+
+    fn due(&self) -> Vec<String> {
+        self.with_ctx(|ctx| crate::agents::turns::due(&self.state, ctx)).into_iter().map(|k| k.to_string()).collect()
+    }
+
+    fn plan(&self, key: &str) -> Option<crate::agents::turns::TurnPlan> {
+        self.with_ctx(|ctx| crate::agents::turns::plan(&self.state, &AgentKey::new(key), ctx))
+    }
+
+    fn token_count(&self, key: &str, word: &str) -> usize {
+        self.plan(key).map_or(0, |p| p.prompt.matches(word).count())
+    }
+
+    fn start_turn(&mut self, key: &str) -> JobId {
+        let p = self.plan(key).unwrap();
+        self.now += 1;
+        let mut job = self.job(key, JobKind::Turn, None);
+        job.stdin = p.prompt;
+        job.specification_bytes = p.specification_bytes;
+        let id = job.id.clone();
+        self.send(Event::TurnPrepared { job, session: Some("s".into()) });
+        self.send(Event::JobRunning { id: id.clone() });
+        id
+    }
+
+    fn end_reply(&mut self, id: JobId, outcome: &str, ask: bool, taken: Vec<u64>) {
+        let reply = json!({
+            "schema": SCHEMA_VERSION, "outcome": outcome, "messages": [], "findings": [], "risks": [],
+            "hand": {"color": "grey", "headline": outcome, "message": if ask { "need answer" } else { "" }, "ask": ask},
+            "review": (outcome == "built").then_some(3.0),
+        });
+        let session = SessionSeen { started: true, answered: true, taken, ..Default::default() };
+        self.send(Event::JobEnded { id, end: JobEnd::Finished { reply: Ok(reply), folders: vec![], session } });
     }
 }

@@ -105,7 +105,7 @@ The door (`crates/engine/src/door/`) uses host credentials to run permitted oper
 
 ## 6. Checks & Automated Tests
 
-Run `cargo test --locked -p mork-core` for the landing and permission tests. CI runs them alongside the checks. One library test binary contains the stories in [`crates/core/src/tests/`](crates/core/src/tests/). Their shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory.
+Run `cargo test --locked -p mork-core` for the landing, permission, stop, message and quota tests. CI runs them alongside the checks. One library test binary contains the stories in [`crates/core/src/tests/`](crates/core/src/tests/). Their shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory.
 
 The tests leave out Docker, Git, forges, SQLite, the browser and how the engine identifies the approver or who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
