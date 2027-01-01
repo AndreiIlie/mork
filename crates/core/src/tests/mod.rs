@@ -16,7 +16,7 @@ use mork_types::config::{Cli, Config, Effort, ForgeConfig, MergeMode, PoolConfig
 use mork_types::job::JobKind;
 use mork_types::reply::{Finding, Role, SCHEMA_VERSION};
 use mork_types::state::{Choice, Job, MessageKind, Owed, Place as RoomPlace, Sender};
-use mork_types::usage::ClaudeAccountStatus;
+use mork_types::usage::{ClaudeAccountStatus, ClaudeAuth};
 use mork_types::work::Purpose;
 use mork_types::{ActionId, AgentKey, Command, JobId};
 use serde_json::{Value, json};
@@ -345,6 +345,17 @@ impl Engine {
         self.submit_file(card, head, base, head);
     }
 
+    fn capture_head(&mut self, card: &str, head: &str, base: &str, file: &str) {
+        assert!(matches!(self.work(card), Purpose::Bundle { base_in: None, refresh: None, .. }));
+        self.answer(card, json!({"branch":card, "head":head, "clean":true, "dirty":[], "bundle":true}));
+        let id = self.start_action(|w| matches!(w, ActionWhat::Take { card:c, head:h, .. } if c == card && h == head));
+        self.done(
+            id,
+            json!({"head":head, "fork":base, "base_tip":base, "changed":["lib.rs"],
+                             "lines":1, "rewrites_pushed":false, "contents":{"lib.rs":file}}),
+        );
+    }
+
     fn submit_file(&mut self, card: &str, head: &str, base: &str, file: &str) {
         if !self.state.cards.contains_key(card) {
             let mut c = Card::new(card.into(), "app", "Feature", Mode::Full, 1, self.now);
@@ -358,14 +369,7 @@ impl Engine {
             self.container(card, "builder", Some(base));
         }
         self.turn(&format!("{card}/builder"), "built", vec![]);
-        assert!(matches!(self.work(card), Purpose::Bundle { base_in: None, refresh: None, .. }));
-        self.answer(card, json!({"branch":card, "head":head, "clean":true, "dirty":[], "bundle":true}));
-        let id = self.start_action(|w| matches!(w, ActionWhat::Take { card:c, head:h, .. } if c == card && h == head));
-        self.done(
-            id,
-            json!({"head":head, "fork":base, "base_tip":base, "changed":["lib.rs"],
-                             "lines":1, "rewrites_pushed":false, "contents":{"lib.rs":file}}),
-        );
+        self.capture_head(card, head, base, file);
     }
 
     fn import(&mut self, tip: &str) {
@@ -496,6 +500,21 @@ impl Engine {
         assert!(d.journal.is_empty(), "{:?}", d.journal);
     }
 
+    fn claude_pool(&mut self, name: &str, auth: ClaudeAuth, points_per_dollar: Option<f64>) {
+        self.config.pools.insert(
+            name.into(),
+            PoolConfig { cli: Some(Cli::Claude), monthly: Some(1), points_per_dollar, ..Default::default() },
+        );
+        self.accounts.insert(name.into(), ClaudeAccountStatus { auth, stamp: Some("s1".into()) });
+    }
+
+    fn set_pair(&mut self, key: &str, cli: Cli, account: Option<&str>, pos: usize) {
+        let (model, effort) = catalog_pair(cli, pos);
+        let mut a = self.state.agents[key].clone();
+        a.choice = Some(Choice { cli, account: account.map(str::to_owned), model, effort, by: "operator".into() });
+        self.state.commit(&[Change::PutAgent(a)]);
+    }
+
     fn seat_engine() -> Self {
         let mut e = Self::local();
         e.config.pools.insert("codex".into(), PoolConfig { monthly: Some(1), ..Default::default() });
@@ -503,15 +522,11 @@ impl Engine {
         c.base_tip = Some(BASE.into());
         c.approval = Some(Approval { by: Sender::Operator, via: ApprovedVia::Approve, at_ms: e.now });
         e.state.commit(&[Change::PutCard(Box::new(c))]);
-        let (model, effort) = catalog_pair(Cli::Codex, 0);
         for (key, role, place, parent) in
             [(BUILDER, Role::Builder, CARD, None), (R1, Role::Researcher, "app-1/researcher-1/dm", Some(BUILDER))]
         {
             put_agent(&mut e, key, role, place, parent);
-            let mut a = e.state.agents[key].clone();
-            a.choice =
-                Some(Choice { cli: Cli::Codex, account: None, model: model.clone(), effort, by: "operator".into() });
-            e.state.commit(&[Change::PutAgent(a)]);
+            e.set_pair(key, Cli::Codex, None, 0);
             e.container(CARD, key.rsplit('/').next().unwrap(), Some(BASE));
         }
         e

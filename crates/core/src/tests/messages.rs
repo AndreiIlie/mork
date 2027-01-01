@@ -27,11 +27,7 @@ fn two_researchers() -> Engine {
 #[test]
 fn messages_before_a_turn_batch_and_late_messages_depend_on_live_delivery() {
     let mut e = Engine::seat_engine();
-    let (agy_model, agy_effort) = catalog_pair(Cli::Agy, 0);
-    let mut r1 = e.state.agents[R1].clone();
-    r1.choice =
-        Some(Choice { cli: Cli::Agy, account: None, model: agy_model, effort: agy_effort, by: "operator".into() });
-    e.state.commit(&[Change::PutAgent(r1)]);
+    e.set_pair(R1, Cli::Agy, None, 0);
     e.say("researcher-1", "M-ONE");
     e.say("researcher-1", "M-TWO");
     assert_eq!(e.due(), vec![R1]);
@@ -48,23 +44,8 @@ fn messages_before_a_turn_batch_and_late_messages_depend_on_live_delivery() {
     assert_eq!(e.token_count(R1, "M-ONE"), 0);
     assert_eq!(e.token_count(R1, "M-TWO"), 0);
 
-    e.config
-        .pools
-        .insert("alpha".into(), PoolConfig { cli: Some(Cli::Claude), monthly: Some(1), ..Default::default() });
-    e.accounts.insert(
-        "alpha".into(),
-        ClaudeAccountStatus { auth: mork_types::usage::ClaudeAuth::Ready, stamp: Some("s1".into()) },
-    );
-    let (claude_model, claude_effort) = catalog_pair(Cli::Claude, 0);
-    let mut r1 = e.state.agents[R1].clone();
-    r1.choice = Some(Choice {
-        cli: Cli::Claude,
-        account: Some("alpha".into()),
-        model: claude_model,
-        effort: claude_effort,
-        by: "operator".into(),
-    });
-    e.state.commit(&[Change::PutAgent(r1)]);
+    e.claude_pool("alpha", ClaudeAuth::Ready, None);
+    e.set_pair(R1, Cli::Claude, Some("alpha"), 0);
     let id = start_with_live(&mut e, R1, Live::Claude { session: "s".into() });
     let d = e.say("researcher-1", "M-FOUR");
     let seq = d.answer.unwrap().unwrap()["say"]["seq"].as_u64().unwrap();
@@ -172,12 +153,7 @@ fn parent_wakes_once_when_last_child_ends_and_immediately_on_child_ask() {
         assert!(e.state.agents[BUILDER].owed.is_none(), "how={how}");
         assert!(!e.state.agents[BUILDER].wake_after, "how={how}");
         assert!(e.state.agents[BUILDER].held_reports.is_none(), "how={how}");
-        e.answer(CARD, json!({"branch": CARD, "head": HEAD, "clean": true, "dirty": [], "bundle": true}));
-        let take = e.start_action(|w| matches!(w, ActionWhat::Take { head, .. } if head == HEAD));
-        e.done(
-            take,
-            json!({"head": HEAD, "fork": BASE, "base_tip": BASE, "changed": ["lib.rs"], "lines": 1, "rewrites_pushed": false, "contents": {"lib.rs": HEAD}}),
-        );
+        e.capture_head(CARD, HEAD, BASE, HEAD);
         assert!(e.due().is_empty(), "how={how}");
     }
 

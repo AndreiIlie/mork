@@ -2,14 +2,6 @@ use super::*;
 use mork_types::state::{AgentStatus, LoginAccount};
 use mork_types::usage::{Account, ClaudeAuth, Limit};
 
-fn claude_pool(e: &mut Engine, name: &str, auth: ClaudeAuth) {
-    e.config.pools.insert(
-        name.into(),
-        PoolConfig { cli: Some(Cli::Claude), monthly: Some(1), points_per_dollar: Some(1.0), ..Default::default() },
-    );
-    e.accounts.insert(name.into(), ClaudeAccountStatus { auth, stamp: Some("s1".into()) });
-}
-
 fn week_limit(used: u32, reached: bool, seen_ms: i64) -> Limit {
     Limit {
         cli: Cli::Codex,
@@ -26,8 +18,8 @@ fn week_limit(used: u32, reached: bool, seen_ms: i64) -> Limit {
 fn quota_engine(rows: &[(Cli, usize, f64, f64)]) -> Engine {
     let mut e = Engine::seat_engine();
     e.config.pools.clear();
-    claude_pool(&mut e, "alpha", ClaudeAuth::Ready);
-    claude_pool(&mut e, "beta", ClaudeAuth::Ready);
+    e.claude_pool("alpha", ClaudeAuth::Ready, Some(1.0));
+    e.claude_pool("beta", ClaudeAuth::Ready, Some(1.0));
     e.config
         .pools
         .insert("codex".into(), PoolConfig { monthly: Some(1), points_per_dollar: Some(1.0), ..Default::default() });
@@ -251,10 +243,7 @@ fn expired_or_unrelated_limit_does_not_hide_a_codex_failure() {
 fn card_resume_keeps_expiry_account_check_and_agent_resume_clears_it() {
     for by_agent in [false, true] {
         let mut e = Engine::seat_engine();
-        let (model, effort) = catalog_pair(Cli::Agy, 0);
-        let mut r1 = e.state.agents[R1].clone();
-        r1.choice = Some(Choice { cli: Cli::Agy, account: None, model, effort, by: "operator".into() });
-        e.state.commit(&[Change::PutAgent(r1)]);
+        e.set_pair(R1, Cli::Agy, None, 0);
         assert_eq!(e.state.agents[R1].choice.as_ref().unwrap().cli, Cli::Agy);
         let account = LoginAccount { line: "line-1".into(), email: Some("u@example.invalid".into()) };
         e.say("researcher-1", "TASK-ONE");

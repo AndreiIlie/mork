@@ -231,12 +231,7 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
-    e.answer(CARD, json!({"branch": CARD, "head": "second", "clean": true, "dirty": [], "bundle": true}));
-    let take = e.start_action(|w| matches!(w, ActionWhat::Take { head, .. } if head == "second"));
-    e.done(
-        take,
-        json!({"head": "second", "fork": BASE, "base_tip": BASE, "changed": ["lib.rs"], "lines": 1, "rewrites_pushed": false, "contents": {"lib.rs": "second"}}),
-    );
+    e.capture_head(CARD, "second", BASE, "second");
     assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
@@ -249,10 +244,7 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     assert_eq!(e.state.cards[CARD].stage, Stage::Checks);
     assert!(matches!(e.state.cards[CARD].gates.slot_wait, Some(Purpose::Check { .. })));
     e.config.pools.insert("codex".into(), PoolConfig { monthly: Some(1), ..Default::default() });
-    let (model, effort) = catalog_pair(Cli::Codex, 0);
-    let mut b = e.state.agents[BUILDER].clone();
-    b.choice = Some(Choice { cli: Cli::Codex, account: None, model, effort, by: "operator".into() });
-    e.state.commit(&[Change::PutAgent(b)]);
+    e.set_pair(BUILDER, Cli::Codex, None, 0);
     e.say("builder", "FIX-IT");
     let writer = e.start_turn(BUILDER);
     assert!(e.state.jobs[&writer].checkout_writer);
@@ -267,12 +259,7 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     assert!(e.state.cards[CARD].gates.slot_wait.is_none());
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
-    e.answer(CARD, json!({"branch": CARD, "head": "second", "clean": true, "dirty": [], "bundle": true}));
-    let take = e.start_action(|w| matches!(w, ActionWhat::Take { head, .. } if head == "second"));
-    e.done(
-        take,
-        json!({"head": "second", "fork": BASE, "base_tip": BASE, "changed": ["lib.rs"], "lines": 1, "rewrites_pushed": false, "contents": {"lib.rs": "second"}}),
-    );
+    e.capture_head(CARD, "second", BASE, "second");
     assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
