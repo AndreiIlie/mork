@@ -12,9 +12,9 @@
   "reviewer.performance": 3.9
  },
  "fixed": {
-  "pulse": 2.5,
-  "deep-sweep": 3.5,
-  "dream": 2.5,
+  "pulse": 4.0,
+  "deep-sweep": 4.0,
+  "dream": 4.0,
   "pr-review": 3.0
  },
  "scores": [
