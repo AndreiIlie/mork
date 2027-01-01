@@ -149,6 +149,10 @@ fn engine_choice_moves_across_open_pools_on_limit_and_waits_when_none_is_open() 
     let id = e.start_turn(R2);
     reach(&mut e, Some("alpha"), 300_000);
     end_limit(&mut e, id, 300_000);
+    let choices: Vec<_> = e.records("seat.choice").collect();
+    assert_eq!(choices.len(), 2);
+    assert_eq!(choices[1]["ratings"], "code=2.0");
+    assert_eq!(choices[1]["chosen"]["account"], "beta");
     assert_eq!(pair_of(&e, R2).1.as_deref(), Some("beta"));
     assert_eq!(e.due(), vec![R2]);
     assert!(!e.state.asks.values().any(|a| a.open));
@@ -165,6 +169,10 @@ fn engine_choice_moves_across_open_pools_on_limit_and_waits_when_none_is_open() 
 
     e.send(Event::LimitsSeen { limits: vec![week_limit(1, false, e.now)], at: None, whole: None });
     e.send(Event::Tick);
+    let choices: Vec<_> = e.records("seat.choice").collect();
+    assert_eq!(choices.len(), 3);
+    assert_eq!(choices[2]["ratings"], "code=2.0");
+    assert_eq!(choices[2]["chosen"]["cli"], "codex");
     assert_eq!((pair_of(&e, R2).0, pair_of(&e, R2).2), (Cli::Codex, codex_0));
     assert_eq!(e.due(), vec![R2]);
     assert_eq!(e.token_count(R2, "TASK-Q"), 1);
@@ -243,6 +251,11 @@ fn expired_or_unrelated_limit_does_not_hide_a_codex_failure() {
 fn card_resume_keeps_expiry_account_check_and_agent_resume_clears_it() {
     for by_agent in [false, true] {
         let mut e = Engine::seat_engine();
+        let (model, effort) = catalog_pair(Cli::Agy, 0);
+        let mut r1 = e.state.agents[R1].clone();
+        r1.choice = Some(Choice { cli: Cli::Agy, account: None, model, effort, by: "operator".into() });
+        e.state.commit(&[Change::PutAgent(r1)]);
+        assert_eq!(e.state.agents[R1].choice.as_ref().unwrap().cli, Cli::Agy);
         let account = LoginAccount { line: "line-1".into(), email: Some("u@example.invalid".into()) };
         e.say("researcher-1", "TASK-ONE");
         for progressed in [true, false] {

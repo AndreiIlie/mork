@@ -95,20 +95,21 @@ fn stopping_card_pauses_agents_stops_jobs_drops_replies_and_keeps_head_save() {
     put_agent(&mut e, R2, Role::Researcher, "app-1/researcher-2/dm", Some(BUILDER));
     let mut closing = e.state.agents[R2].clone();
     closing.choice = e.state.agents[R1].choice.clone();
+    closing.session_started = true;
+    closing.last_turn_ms = Some(e.now);
+    closing.owed = Some(Owed::Survey);
+    closing.retiring = Some(Retiring { remove: true, asked: false, resumed: false });
     e.state.commit(&[Change::PutAgent(closing)]);
     e.container(CARD, "researcher-2", Some(BASE));
 
     e.say("builder", "B-ONE");
     e.say("researcher-1", "R-ONE");
-    e.say("researcher-2", "C-ONE");
+    assert!(e.due().contains(&R2.to_owned()));
     let b_job = e.start_turn(BUILDER);
     let r_job = e.start_turn(R1);
     let c_job = e.start_turn(R2);
     assert!(e.state.jobs[&b_job].checkout_writer);
-
-    let mut retiring = e.state.agents[R2].clone();
-    retiring.retiring = Some(Retiring { remove: false, asked: true, resumed: false });
-    e.state.commit(&[Change::PutAgent(retiring)]);
+    assert!(e.state.agents[R2].retiring.as_ref().is_some_and(|r| r.remove && r.asked && !r.resumed));
 
     let move_act = Action {
         id: "act-move".into(),
@@ -181,6 +182,14 @@ fn stopping_one_agent_leaves_the_cards_other_agents_running() {
     e.operator(Command::Resume { card: None, agent: Some(R1.into()) });
     assert_eq!(e.due(), vec![R1]);
     assert_eq!(e.token_count(R1, "TASK-ONE"), 1);
+    let replay = e.start_turn(R1);
+    e.end_reply(replay, "reported", false, vec![]);
+    assert!(e.state.agents[R1].owed.is_none() && !e.state.agents[R1].wake_after && !e.due().contains(&R1.to_owned()));
+}
+
+fn assert_stop_requested(d: &Decision, e: &Engine, job: &JobId) {
+    assert!(d.intents.contains(&Intent::StopJob { id: job.clone() }));
+    assert!(e.state.jobs[job].stop_requested);
 }
 
 #[test]
@@ -188,7 +197,8 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     let mut e = Engine::local();
     e.submit(CARD, HEAD, BASE);
     let chk = e.start_job(CARD);
-    stop_card(&mut e);
+    let d = stop_card(&mut e);
+    assert_stop_requested(&d, &e, &chk);
 
     let mut early = clone_engine(&e);
     early.resume(CARD);
@@ -204,6 +214,32 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == HEAD));
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == HEAD));
+
+    let mut e = Engine::local();
+    e.submit(CARD, HEAD, BASE);
+    e.check(CARD, HEAD, 1);
+    assert_eq!(e.state.cards[CARD].stage, Stage::Build);
+    let mut b = e.state.agents[BUILDER].clone();
+    b.owed = Some(Owed::Wake);
+    e.state.commit(&[Change::PutAgent(b)]);
+    e.turn(BUILDER, "built", vec![]);
+    let bundle = e.start_job(CARD);
+    let d = stop_card(&mut e);
+    assert_stop_requested(&d, &e, &bundle);
+    e.send(Event::JobEnded { id: bundle, end: JobEnd::Stopped });
+    e.resume(CARD);
+    assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
+    e.send(Event::Tick);
+    assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
+    e.answer(CARD, json!({"branch": CARD, "head": "second", "clean": true, "dirty": [], "bundle": true}));
+    let take = e.start_action(|w| matches!(w, ActionWhat::Take { head, .. } if head == "second"));
+    e.done(
+        take,
+        json!({"head": "second", "fork": BASE, "base_tip": BASE, "changed": ["lib.rs"], "lines": 1, "rewrites_pushed": false, "contents": {"lib.rs": "second"}}),
+    );
+    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
+    e.send(Event::Tick);
+    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
 
     let mut e = Engine::local();
     e.config.projects.get_mut("app").unwrap().slots = 1;
@@ -222,7 +258,8 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     assert!(e.state.jobs[&writer].checkout_writer);
     e.end_reply(writer, "built", false, vec![]);
     let bundle = e.start_job(CARD);
-    stop_card(&mut e);
+    let d = stop_card(&mut e);
+    assert_stop_requested(&d, &e, &bundle);
     e.finish(other_chk, checks(HEAD, IMAGE, 0), vec![]);
     e.send(Event::JobEnded { id: bundle, end: JobEnd::Stopped });
     e.resume(CARD);
@@ -242,11 +279,22 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
 
     let mut e = Engine::local().with_suite();
     e.verify(CARD, HEAD, BASE);
+    let old_clone = match &e.state.cards[CARD].landing {
+        Some(mork_types::landing::Landing::Test(k) | mork_types::landing::Landing::Prepare(k)) => k.clone,
+        other => panic!("expected candidate, got {other:?}"),
+    };
     let suite = e.start_job(CARD);
-    stop_card(&mut e);
+    let d = stop_card(&mut e);
+    assert_stop_requested(&d, &e, &suite);
     e.send(Event::JobEnded { id: suite, end: JobEnd::Stopped });
     e.resume(CARD);
     assert!(e.state.cards[CARD].failed_job.is_none());
     assert!(matches!(e.state.cards[CARD].landing, Some(mork_types::landing::Landing::Fetch { .. })));
     assert!(e.pending().any(|a| matches!(a.what, ActionWhat::Fetch { .. })));
+    e.now += 1;
+    e.fetch(BASE);
+    assert!(matches!(
+        e.work(CARD),
+        Purpose::Candidate { head, on, clone, .. } if head == HEAD && on == BASE && *clone != old_clone
+    ));
 }
