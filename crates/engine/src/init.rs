@@ -190,6 +190,17 @@ fn locks(home: &Path, config: &Path) -> Result<(DirectoryLock, Option<DirectoryL
     Ok((home, parent))
 }
 
+fn command(program: &str) -> String {
+    if program.is_empty() {
+        return "mork".into();
+    }
+    if program.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/' | b'_' | b'-')) {
+        program.to_owned()
+    } else {
+        crate::jobs::door_ssh::quoted(program)
+    }
+}
+
 struct Registration {
     home: Home,
     config: PathBuf,
@@ -254,7 +265,13 @@ impl Registration {
         Ok(Self { home, config, root, name, base, test, image, install })
     }
 
-    fn save(&self, prior: Option<&Existing>, setup: Option<&Setup>, given: Option<&str>) -> Result<String, String> {
+    fn save(
+        &self,
+        prior: Option<&Existing>,
+        setup: Option<&Setup>,
+        given: Option<&str>,
+        program: &str,
+    ) -> Result<String, String> {
         let name = &self.name;
         if prior.is_some_and(|old| old.config.projects.contains_key(name.as_str())) {
             return Err(format!("project {name} is taken: pass --name with an unused project name"));
@@ -290,10 +307,11 @@ impl Registration {
             None => files::write_whole(&self.config, full.as_bytes()),
         }
         .map_err(|e| at(&self.config, e))?;
-        Ok(self.report(&parsed, setup, &board, &prefix))
+        Ok(self.report(&parsed, setup, &board, &prefix, program))
     }
 
-    fn report(&self, config: &Config, setup: Option<&Setup>, board: &Path, prefix: &str) -> String {
+    fn report(&self, config: &Config, setup: Option<&Setup>, board: &Path, prefix: &str, program: &str) -> String {
+        let prog = command(program);
         let mut lines = vec![
             format!("Config: {}", self.config.display()),
             format!("Project: {}", self.name),
@@ -315,8 +333,8 @@ impl Registration {
             }
             // A Claude login is a configured pool's: `[pools.<pool>]` with `cli = "claude"`.
             lines.extend(clis.iter().map(|cli| match *cli {
-                "claude" => "mork login claude <pool>".to_owned(),
-                cli => format!("mork login {cli}"),
+                "claude" => format!("{prog} login claude <pool>"),
+                cli => format!("{prog} login {cli}"),
             }));
         } else {
             lines.push("A running Mork reads the added project at its next start.".into());
@@ -331,13 +349,18 @@ impl Registration {
              registering an image checks neither."
                 .into(),
         );
-        lines.push("mork".into());
+        lines.push(
+            "Before starting Mork, set each pool's price as monthly under [pools.<name>] in mork.toml \
+             (read only at startup): the engine never chooses a pool without one."
+                .into(),
+        );
+        lines.push(prog);
         lines.join("\n")
     }
 }
 
 /// Registers a checkout under a private markdown board and returns the terminal report.
-pub fn register(home: &Home, opts: &Options<'_>, bin: &Path) -> Result<String, String> {
+pub fn register(home: &Home, opts: &Options<'_>, bin: &Path, program: &str) -> Result<String, String> {
     let home = Home::new(resolved(home.root())?);
     let config = resolved(&config::path().ok_or("set MORK_CONFIG or HOME")?)?;
     let path = Path::new(opts.repo.unwrap_or("."));
@@ -360,5 +383,75 @@ pub fn register(home: &Home, opts: &Options<'_>, bin: &Path) -> Result<String, S
     if let Some(message) = current.as_ref().and_then(|old| old.registered(&registration.root)) {
         return Ok(message);
     }
-    registration.save(current.as_ref(), setup.as_ref().filter(|_| current.is_none()), opts.prefix)
+    registration.save(current.as_ref(), setup.as_ref().filter(|_| current.is_none()), opts.prefix, program)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mork_types::config::Cli;
+
+    const PRICE_LINE: &str = "Before starting Mork, set each pool's price as monthly under [pools.<name>] in \
+                              mork.toml (read only at startup): the engine never chooses a pool without one.";
+
+    fn fixture() -> (Registration, Config, Setup, PathBuf) {
+        let home = Home::new(PathBuf::from("/tmp/home"));
+        let board = home.boards().join("demo");
+        let reg = Registration {
+            home,
+            config: PathBuf::from("/tmp/config/mork.toml"),
+            root: PathBuf::from("/tmp/repo"),
+            name: "demo".into(),
+            base: "main".into(),
+            test: "cargo test".into(),
+            image: "mork-demo:local".into(),
+            install: None,
+        };
+        let tools = detect::Tools {
+            clis: vec![Cli::parse("claude").unwrap(), Cli::parse("codex").unwrap()],
+            links: Default::default(),
+        };
+        let global = text::global(&tools, Path::new("/tmp/home/tools"), None, "Test <test@example.com>").unwrap();
+        let project = text::Project { repo: &reg.root, base: &reg.base, test: &reg.test, install: reg.install };
+        let full = text::add_project(&global, &reg.name, &board, &project, &reg.image).unwrap();
+        let cfg = config::parse(&full).unwrap();
+        let setup = Setup { tools, assets: None, bundled: true, author: "Test <test@example.com>".into() };
+        (reg, cfg, setup, board)
+    }
+
+    #[test]
+    fn command_quotes_only_unsafe_or_empty_words() {
+        assert_eq!(command("mork"), "mork");
+        assert_eq!(command("./mork"), "./mork");
+        assert_eq!(command("./target/release/mork"), "./target/release/mork");
+        assert_eq!(command("/opt/mork v0.3.0/mork"), "'/opt/mork v0.3.0/mork'");
+        assert_eq!(command("./it's/mork"), "'./it'\\''s/mork'");
+        assert_eq!(command("./$HOME/mork"), "'./$HOME/mork'");
+        assert_eq!(command("./a\u{00a0}b/mork"), "'./a\u{00a0}b/mork'");
+        assert_eq!(command(""), "mork");
+    }
+
+    #[test]
+    fn report_uses_invoked_command_and_prints_price_line_before_start() {
+        let (reg, cfg, setup, board) = fixture();
+
+        let relative = reg.report(&cfg, Some(&setup), &board, "dem", "./mork");
+        let rel_lines: Vec<&str> = relative.lines().collect();
+        assert!(rel_lines.contains(&"./mork login claude <pool>"));
+        assert!(rel_lines.contains(&"./mork login codex"));
+        assert!(rel_lines.iter().any(|l| l.contains("mork image build <recipe>")));
+        assert_eq!(&rel_lines[rel_lines.len() - 2..], &[PRICE_LINE, "./mork"]);
+
+        let bare = reg.report(&cfg, Some(&setup), &board, "dem", "mork");
+        let bare_lines: Vec<&str> = bare.lines().collect();
+        assert!(bare_lines.contains(&"mork login claude <pool>"));
+        assert!(bare_lines.contains(&"mork login codex"));
+        assert_eq!(&bare_lines[bare_lines.len() - 2..], &[PRICE_LINE, "mork"]);
+
+        let added = reg.report(&cfg, None, &board, "dem", "/opt/my app/mork");
+        let added_lines: Vec<&str> = added.lines().collect();
+        assert!(!added_lines.iter().any(|l| l.contains(" login ")));
+        assert!(added_lines.iter().any(|l| l.contains("mork image build <recipe>")));
+        assert_eq!(&added_lines[added_lines.len() - 2..], &[PRICE_LINE, "'/opt/my app/mork'"]);
+    }
 }

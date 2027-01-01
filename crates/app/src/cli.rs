@@ -120,7 +120,7 @@ fn with_home(sub: Option<&str>, args: &[String], rest: &[String]) -> i32 {
         Some("status") => local::status(&home),
         Some("doctor") => local::doctor(&home),
         Some("login") => crate::login::run(&home, rest),
-        Some("init") => local::init(&home, rest),
+        Some("init") => local::init(&home, args.first().map_or("mork", String::as_str), rest),
         Some("install") => local::install(rest),
         Some("web") => local::web(&home),
         Some(other) => usage(&format!("mork: unknown command `{other}`; see 1.7")),

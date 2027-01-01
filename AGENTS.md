@@ -46,7 +46,7 @@ The path check reads the manuals, roles and skills at HEAD, so commit doc edits 
 
 ## Tests
 
-Mork's own automated tests were removed in fac-1015, and their redesign is deferred. No test of Mork's own has to be kept or run meanwhile.
+Mork's tests run in memory with `cargo test --locked -p mork-core -p mork-engine`. Keep them passing. Tests that need real Docker are run by hand.
 
 No other integration test is added: none for crash recovery, timing, or the window. When a test flakes, fix the source of nondeterminism or use a deterministic fixture that exercises the same behavior. Never mask a flake with sleeps or retries.
 

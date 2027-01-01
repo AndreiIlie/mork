@@ -337,7 +337,7 @@ fn web_port(home: &Home) -> Result<u16, String> {
     }
 }
 
-pub fn init(home: &Home, rest: &[String]) -> i32 {
+pub fn init(home: &Home, program: &str, rest: &[String]) -> i32 {
     use mork_engine::init::{Options, register};
     let mut opts = Options::default();
     let mut args = rest.iter().map(String::as_str);
@@ -358,7 +358,7 @@ pub fn init(home: &Home, rest: &[String]) -> i32 {
             return init_usage();
         }
     }
-    match register(home, &opts, &bin()) {
+    match register(home, &opts, &bin(), program) {
         Ok(message) => {
             println!("{message}");
             0
