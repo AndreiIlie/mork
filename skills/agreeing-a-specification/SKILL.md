@@ -86,6 +86,7 @@ Before approval the checkout is read-only.
 5. **Recap the outline in Spec, then one plan per session.**
    Once the challenges are resolved, choose the number and order of deliverables by dependency and what can be verified together.
    Use one by default and split larger work by dependency or whole feature.
+   A card with one deliverable still gets an outline, so that the session that read the code rates the one that builds.
    You need no separate decision on the split.
    Plan no deliverable in Spec.
    Record one quoted `Title | Intent | Difficulty` per deliverable with `deliverables`.

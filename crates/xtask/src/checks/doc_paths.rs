@@ -7,6 +7,9 @@ use super::{diagnostics, git};
 
 pub(super) const NAME: &str = "doc paths";
 
+// A record of past findings: it cites files as they were then, some deleted since.
+const HISTORY: &str = "docs/review-evidence.md";
+
 pub(super) fn check(root: &Path, head: &str) -> Result<Vec<Value>, String> {
     let tree = git(root, &["ls-tree", "-rtz", head])?;
     let entries = tree
@@ -34,7 +37,9 @@ pub(super) fn check(root: &Path, head: &str) -> Result<Vec<Value>, String> {
 fn is_markdown(file: &str, meta: &str) -> bool {
     meta.starts_with("100")
         && file.ends_with(".md")
-        && matches!(file.split_once('/'), Some(("manuals" | "roles" | "skills", _)))
+        && file != HISTORY
+        && (matches!(file, "AGENTS.md" | "SECURITY.md" | "README.md")
+            || matches!(file.split_once('/'), Some(("manuals" | "roles" | "skills" | "docs", _))))
 }
 
 fn separator(c: char) -> bool {

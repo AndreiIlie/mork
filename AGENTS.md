@@ -42,7 +42,8 @@ The forge controls what happens between Mork's last read and the actual merge.
 `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error.
 
 Before handing on, run `cargo xtask checks`. It checks generated web types, rustfmt, comment rules, clippy, workspace audits, cited repository paths and `web/`.
-The path check reads the manuals, roles and skills at HEAD, so commit doc edits before relying on its pass.
+The path check reads the manuals, roles, skills, `AGENTS.md`, `SECURITY.md`, `README.md` and the Markdown in `docs/` at HEAD, except `docs/review-evidence.md`, so commit doc edits before relying on its pass.
+To try a change by hand without Docker, see `docs/trying-changes-without-docker.md`.
 
 ## Tests
 
