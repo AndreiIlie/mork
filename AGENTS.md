@@ -26,7 +26,7 @@ A card changes only what its agreed specification asks; this says, of each path,
 
 ```
 cargo build --workspace
-cargo test --locked -p mork-core # test landing decisions in memory
+cargo test --locked -p mork-core # test landing and permission decisions in memory
 cargo xtask web-types      # regenerate web/src/types.ts from the Rust wire types
 cargo xtask web            # install web/ when needed, run class checks, typecheck, and build web/dist
 cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings, the audits, and web/
@@ -37,7 +37,7 @@ MORK_WEB_PORT=<port> npm --prefix web run dev # web UI dev server by hand, proxy
 ```
 
 Run commands directly in your container, from the clone's root. Keep long logs under `target/`.
-CI runs the landing tests alongside the checks. The tests cover decisions in `mork-core` and leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver.
+CI runs the landing and permission tests alongside the checks. The tests cover decisions in `mork-core` and leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver or who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
 `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error.
 

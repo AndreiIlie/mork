@@ -46,7 +46,7 @@ Mork masks known secrets in displayed commands and in diagnostics it quotes from
 
 The [web bridge](crates/engine/src/web/mod.rs) binds to `127.0.0.1`. WebSocket and image requests require the [bridge key](crates/engine/src/web/key.rs), created with mode `0600`. The bridge checks the [Origin header](crates/engine/src/web/http.rs) when supplied. Protect the sign-in link printed by `mork web`.
 
-`cargo test --locked -p mork-core` tests landing decisions in memory. It takes approval as an input and leaves out how the engine identifies the approver, Docker, Git, forges, the database and the browser.
+`cargo test --locked -p mork-core` tests landing and permission decisions in memory. It takes the sender and approval as inputs and leaves out how the engine identifies who is behind a connection or the approver, Docker, Git, forges, the database and the browser.
 The forge controls what happens between Mork's last read and the actual merge.
 The [disposable demos](docs/container-agents.md) describe how to exercise Docker by hand.
 

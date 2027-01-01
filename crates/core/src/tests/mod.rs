@@ -1,4 +1,5 @@
 mod gates;
+mod permissions;
 mod pull_requests;
 mod queue;
 
@@ -370,5 +371,68 @@ impl Engine {
     fn expect_move(&self, card: &str, base: &str, head: &str) {
         assert!(matches!(self.landings().as_slice(),
             [ActionWhat::MoveBase {card:c, from, target, ..}] if c == card && from == base && target == head));
+    }
+
+    fn with_project(mut self, name: &str) -> Self {
+        let project = serde_json::from_value(json!({
+            "repo":format!("/{name}"), "base":"main", "checks":"check",
+            "board":{"kind":"markdown","path":format!("/board-{name}")}, "container":{"image":name}
+        }))
+        .unwrap();
+        self.config.projects.insert(name.into(), project);
+        self
+    }
+
+    fn with_scores(mut self) -> Self {
+        use mork_types::config::{Cli, PoolConfig};
+        use mork_types::usage::{Held, Stance};
+
+        let m = crate::agents::models::choices().find(|m| m.cli == Cli::Codex).unwrap();
+        let effort = m.cli.efforts(&m.model)[0];
+        let pool = m.cli.as_str().to_owned();
+        self.config.pools.insert(pool.clone(), PoolConfig { monthly: Some(1), ..Default::default() });
+        self.state.commit(&[Change::PutStance(Held { pool, stance: Stance::Burn, until_ms: None })]);
+        let seats =
+            ["builder.reasoning", "builder.backend", "review-foreman", "researcher.code", "reviewer.correctness"];
+        let rows: Vec<_> = seats
+            .into_iter()
+            .map(|seat| json!({"seat":seat, "cli":m.cli, "model":m.model, "effort":effort, "elo":1, "price":1}))
+            .collect();
+        self.scores = Scores::parse(
+            &json!({"demand":{"default":[1,1,1,1,1]}, "fixed":{"pulse":1, "deep-sweep":1, "dream":1, "pr-review":1}, "scores":rows})
+                .to_string(),
+        )
+        .unwrap();
+        self
+    }
+
+    #[track_caller]
+    fn assert_ok(&mut self, from: Sender, cmd: Command) -> Value {
+        self.send(Event::Command { from, cmd }).answer.unwrap().unwrap()
+    }
+
+    #[track_caller]
+    fn assert_buzzed(&mut self, from: Sender, cmd: Command) {
+        let before = self.state.clone();
+        let d = self.send(Event::Command { from, cmd });
+        let err = d.answer.unwrap().unwrap_err();
+        assert_eq!(err.code, mork_types::protocol::ErrorCode::Buzz, "{err:?}");
+        assert!(d.changes.is_empty(), "{:?}", d.changes);
+        assert!(d.intents.is_empty(), "{:?}", d.intents);
+        assert_eq!(self.state, before);
+        assert_eq!(d.journal.len(), 1, "{:?}", d.journal);
+        assert_eq!(d.journal[0].kind, "buzz");
+    }
+
+    #[track_caller]
+    fn assert_refused(&mut self, from: Sender, cmd: Command) {
+        let before = self.state.clone();
+        let d = self.send(Event::Command { from, cmd });
+        let err = d.answer.unwrap().unwrap_err();
+        assert_eq!(err.code, mork_types::protocol::ErrorCode::Refused, "{err:?}");
+        assert!(d.changes.is_empty(), "{:?}", d.changes);
+        assert!(d.intents.is_empty(), "{:?}", d.intents);
+        assert_eq!(self.state, before);
+        assert!(d.journal.is_empty(), "{:?}", d.journal);
     }
 }
