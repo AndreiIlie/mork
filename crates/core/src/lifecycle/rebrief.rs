@@ -122,11 +122,11 @@ fn discard(p: &mut Poster<'_>, a: &mut Agent) {
         || returned
         || crate::agents::prompt::unread_request(state, a);
     (a.owed, a.last_prompt, a.not_before, a.wake_after) = (wake.then_some(Owed::Wake), None, None, false);
-    // Nothing of the cut turn is replayed. A request lifts a pause only from a stopped seat.
+    // Nothing of the cut turn is replayed.
     if matches!(a.status, AgentStatus::Cut) {
         asks::close_of_agent(p, &a.key, &[AskKind::Cut]);
-        a.status = if a.paused { AgentStatus::Stopped } else { AgentStatus::Idle };
-    } else if !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Stopped) {
+    }
+    if !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Stopped) {
         a.status = AgentStatus::Idle;
     }
 }

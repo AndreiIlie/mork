@@ -3,7 +3,7 @@
 
 use mork_types::card::Mode;
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Fresh, Owed, Sender};
+use mork_types::state::{Agent, AgentStatus, Fresh, Owed, Sender};
 use mork_types::{AgentKey, SessionId};
 use serde_json::json;
 
@@ -163,6 +163,24 @@ pub(super) fn reread(a: &mut Agent) {
     a.report_round = None;
     a.completion_wake = false;
     a.build_wake = false;
+}
+
+/// A message restarts a seat stopped between turns: the plain retry or correction it kept joins the message in one
+/// fresh turn. A retry noted as cut or failed part-way, and a continuation, run first: a fresh turn would lose that.
+pub(crate) fn join_kept(state: &State, a: &mut Agent) {
+    let plain = match &a.owed {
+        Some(Owed::Correction { .. }) => true,
+        Some(Owed::Retry { prompt, .. }) => matches!(super::turns::retry_notes(prompt), (false, false, _)),
+        _ => false,
+    };
+    let between = a.paused && matches!(a.status, AgentStatus::Idle | AgentStatus::Waiting { .. });
+    if !plain || !between || a.retiring.is_some() {
+        return;
+    }
+    if let Some(of) = super::ends::owed_correction(a) {
+        super::ends::give_back(state, a, &of);
+    }
+    reread(a);
 }
 
 /// A turn ended: a `fresh` waiting for it replaces the session it ran in, after its reply moved the card.

@@ -290,6 +290,11 @@ impl<'a> Poster<'a> {
             fresh.seat = crate::messages::places::seat_of(card.as_ref(), who.role).into();
             fresh
         });
+        // A paused card's agents wait for its `resume` (4.13.2), and so does a seat whose container is gone.
+        let lifts = !card.as_ref().is_some_and(|c| c.paused) && !crate::container::gone(self.state, &a);
+        if lifts {
+            crate::agents::fresh::join_kept(self.state, &mut a);
+        }
         let pending = matches!(a.owed, Some(Owed::Wake)) || a.wake_after;
         match a.owed {
             // A seat ending with its closing turn takes its turn of news once that settles (fac-158).
@@ -307,11 +312,10 @@ impl<'a> Poster<'a> {
         a.build_wake = build && owed && (!pending || a.build_wake);
         if matches!(a.status, AgentStatus::Error { .. } | AgentStatus::Stopped) {
             a.status = AgentStatus::Idle;
-            // A paused card's agents wait for its `resume` (4.13.2), and so does a seat whose container is gone.
-            let card = crate::messages::places::card_of(self.state, &a.place).and_then(|c| self.card(&c));
-            if !card.is_some_and(|c| c.paused) && !crate::container::gone(self.state, &a) {
-                a.paused = false;
-            }
+        }
+        // One stopped while it waited for a limit keeps that wait.
+        if lifts && !matches!(a.status, AgentStatus::Working { .. } | AgentStatus::Cut) {
+            a.paused = false;
         }
         self.put_agent(a);
         self.answered(who, from);
