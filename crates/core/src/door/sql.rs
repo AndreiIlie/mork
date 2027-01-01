@@ -329,7 +329,7 @@ fn explain_prefix(mut rest: &[Token]) -> bool {
         } else if let [f, eq, val, tail @ ..] = rest
             && word(f, "FORMAT")
             && eq.tok == Tok::Sym("=")
-            && matches!(val.tok, Tok::Word(_) | Tok::Str(_))
+            && matches!(val.tok, Tok::Word(_) | Tok::Str(_) | Tok::Quoted(_))
         {
             rest = tail;
         } else {

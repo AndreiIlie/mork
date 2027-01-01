@@ -65,7 +65,7 @@ fn a_query_that_cannot_be_prepared_returns_its_own_error_once() {
         format!("ERROR 1243 (HY000) at line {run}: Unknown prepared statement handler (mork_query) given to EXECUTE");
 
     let failed = ran(&s, "", &[own.clone(), missing.clone()]);
-    assert_eq!((failed.exit, failed.stderr, failed.server_us), (Some(1), own, None));
+    assert_eq!((failed.exit, failed.stderr, failed.server_us), (Some(1), own.clone(), None));
 
     let alone = ran(&s, "", std::slice::from_ref(&missing));
     assert_eq!((alone.exit, alone.stderr), (Some(1), missing.clone()));
@@ -76,7 +76,14 @@ fn a_query_that_cannot_be_prepared_returns_its_own_error_once() {
 
     let late = format!("ERROR 1242 (21000) at line {run}: Subquery returns more than 1 row");
     let failed = ran(&s, "", std::slice::from_ref(&late));
-    assert_eq!((failed.exit, failed.stderr), (Some(1), late));
+    assert_eq!((failed.exit, failed.stderr), (Some(1), late.clone()));
+
+    let late_pair = ran(&s, "", &[own.clone(), late.clone()]);
+    assert_eq!((late_pair.exit, late_pair.stderr), (Some(1), format!("{own}\n{late}")));
+
+    let other = format!("ERROR 1243 (HY000) at line {prepare}: Unknown prepared statement handler (other)");
+    let both = ran(&s, "", &[own.clone(), other.clone()]);
+    assert_eq!((both.exit, both.stderr), (Some(1), format!("{own}\n{other}")));
 }
 
 #[test]

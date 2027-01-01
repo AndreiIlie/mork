@@ -487,6 +487,10 @@ fn explaining_another_connection_is_refused_and_a_column_named_connection_is_not
     for bad in [
         "EXPLAIN FOR CONNECTION 5",
         "explain format=json for connection 5",
+        "EXPLAIN FORMAT=`JSON` FOR CONNECTION 5",
+        "DESCRIBE FORMAT=`JSON` FOR CONNECTION 5",
+        "DESC FORMAT=`TRADITIONAL` FOR CONNECTION 5",
+        "EXPLAIN FORMAT=`TREE` FOR CONNECTION 5",
         "DESCRIBE FOR CONNECTION 5",
         "DESC /*! FOR */ CONNECTION 5",
     ] {
