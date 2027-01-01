@@ -78,7 +78,7 @@ pub(super) fn seen(p: &Value) -> Result<PrSeen> {
     })
 }
 
-pub(super) fn approved(reviews: &[Value], account: &str, head: &str) -> bool {
+pub(crate) fn approved(reviews: &[Value], account: &str, head: &str) -> bool {
     reviews
         .iter()
         .rev()

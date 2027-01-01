@@ -9,7 +9,7 @@ use super::turn;
 use crate::secrets::Secrets;
 
 // Masked before either cut, so neither leaves a secret's first bytes.
-pub(super) fn display(raw: &str, description: Option<&str>, masks: &Secrets) -> (String, Option<CommandView>) {
+pub(crate) fn display(raw: &str, description: Option<&str>, masks: &Secrets) -> (String, Option<CommandView>) {
     let raw = masks.mask(raw);
     let line = unwrap_shell(raw.trim());
     let words = description

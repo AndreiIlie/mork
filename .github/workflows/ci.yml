@@ -36,5 +36,5 @@ jobs:
       - name: Run workspace checks (fmt, clippy, crate graph, audits)
         run: cargo xtask check
 
-      - name: Test landing decisions
-        run: cargo test --locked -p mork-core
+      - name: Test core decisions and engine parsing
+        run: cargo test --locked -p mork-core -p mork-engine

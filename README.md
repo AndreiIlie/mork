@@ -154,10 +154,10 @@ To disable the request, set `update_check_url = ""` under `[mork]` in `mork.toml
 ```bash
 cargo xtask web        # web UI: install, class checks, typecheck and production build
 cargo xtask check      # generated web types, rustfmt, comments, clippy, crate graph, size caps and web checks
-cargo test --locked -p mork-core
+cargo test --locked -p mork-core -p mork-engine
 ```
 
-The [tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge, who may send the reserved commands covered there, the door's rules for reads and approvals, and how stops, cuts, failures, messages and quota limits keep work and messages from being lost or repeated. They run in memory in CI and locally. They leave out Docker, Git, forges, the database, the browser and how the engine identifies the approver or who is behind a connection.
+The [core tests](crates/core/src/tests/) exercise what Mork requires before it moves the base branch, publishes a PR or requests a merge, who may send the reserved commands covered there, the door's rules for reads and approvals, and how stops, cuts, failures, messages and quota limits keep work and messages from being lost or repeated. The [engine tests](crates/engine/src/tests/) exercise reading Bitbucket and GitHub PR approval answers, masking known secrets in CLI labels and details, door responses and patches, and confirming Vibe's session, model and effort before a turn starts. They run in memory in CI and locally. They leave out Docker, Git, forge calls, the database, the browser and how the engine identifies who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
 
 Built by [Andrei Ilie](https://github.com/AndreiIlie).

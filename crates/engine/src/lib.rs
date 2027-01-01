@@ -50,3 +50,6 @@ mod update_check;
 pub mod vibe_billing;
 pub mod vibe_login;
 pub mod web;
+
+#[cfg(test)]
+mod tests;

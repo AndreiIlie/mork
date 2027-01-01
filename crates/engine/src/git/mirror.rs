@@ -310,7 +310,11 @@ pub fn added_secret(
     Ok(None)
 }
 
-fn patch_secret<'a>(patch: &'a str, commit: &'a str, secrets: &'a crate::secrets::Secrets) -> Option<String> {
+pub(crate) fn patch_secret<'a>(
+    patch: &'a str,
+    commit: &'a str,
+    secrets: &'a crate::secrets::Secrets,
+) -> Option<String> {
     let multi = secrets.multi_line();
     let mut scan = Scan { secrets, multi, commit, file: "", n: 0, old: 0, new: 0, run: None };
     for l in patch.lines() {

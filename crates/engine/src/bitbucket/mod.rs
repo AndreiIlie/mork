@@ -1,6 +1,6 @@
 mod calls;
 mod client;
-mod parse;
+pub(crate) mod parse;
 mod token;
 
 use crate::forge::{Anchor, Comment, ForgeRead, ForgeWrite, Identity, Pr, Result};

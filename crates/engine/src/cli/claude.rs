@@ -236,7 +236,13 @@ fn tool_step(st: &mut StreamState, thread: Option<&str>, b: &Value) {
 
 // The words the operator approved for each tool (fac-206); a tool they don't name, or one missing what
 // they say of it, is its name.
-fn tool_words(name: &str, input: &Value, folder: &str, home: &str, masks: &crate::secrets::Secrets) -> String {
+pub(crate) fn tool_words(
+    name: &str,
+    input: &Value,
+    folder: &str,
+    home: &str,
+    masks: &crate::secrets::Secrets,
+) -> String {
     let field = |k: &str| input.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let path =
         || field("file_path").or_else(|| field("notebook_path")).map(|p| path_words(&masks.mask(p), folder, home));

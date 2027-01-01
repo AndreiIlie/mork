@@ -7,13 +7,13 @@ pub mod claude;
 pub mod claude_hooks;
 pub mod claude_settings;
 pub mod codex;
-mod command;
+pub(crate) mod command;
 pub mod limits;
 pub mod live;
 pub mod turn;
 mod usage;
 pub mod vibe;
-mod vibe_confirm;
+pub(crate) mod vibe_confirm;
 mod vibe_stream;
 
 use serde_json::Value;

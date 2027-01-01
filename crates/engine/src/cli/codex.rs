@@ -60,7 +60,7 @@ pub(super) fn commentary(st: &mut StreamState, line: &str) {
 }
 
 // A tool item can arrive without a command. Its event fields then supply the step label.
-fn step_words(it: &Value, folder: &str, home: &str, masks: &crate::secrets::Secrets) -> String {
+pub(crate) fn step_words(it: &Value, folder: &str, home: &str, masks: &crate::secrets::Secrets) -> String {
     let field = |k: &str| it.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let kind = field("type").unwrap_or("");
     let words = match kind {

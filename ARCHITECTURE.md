@@ -105,9 +105,9 @@ The door (`crates/engine/src/door/`) uses host credentials to run permitted oper
 
 ## 6. Checks & Automated Tests
 
-Run `cargo test --locked -p mork-core` for the landing, permission, stop, message and quota tests, and the door's rules for reads and approvals. CI runs them alongside the checks. One library test binary contains the stories in [`crates/core/src/tests/`](crates/core/src/tests/). Their shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory.
+Run `cargo test --locked -p mork-core -p mork-engine` for the landing, permission, stop, message and quota tests, the door's rules for reads and approvals, and the engine tests for PR approval parsing, secret masking and Vibe confirmation. CI runs them alongside the checks. Two library test binaries contain them: [`crates/core/src/tests/`](crates/core/src/tests/), whose shared helper supplies time and outside results to `decide` and applies each decision with `State::commit` in memory, and [`crates/engine/src/tests/`](crates/engine/src/tests/), which tests pure parsing, masking and confirmation functions in memory.
 
-The tests leave out Docker, Git, forges, SQLite, the browser and how the engine identifies the approver or who is behind a connection.
+The tests leave out Docker, Git, forge calls, SQLite, the browser and how the engine identifies who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
 
 `cargo xtask test` and `cargo xtask hygiene` exit with the usage error.
