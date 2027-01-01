@@ -19,7 +19,7 @@ const OTHER_UUID: &str = "{00000000-0000-0000-0000-0000000000b2}";
 const TOK_A: &str = "inv_tok_alpha_91";
 const TOK_B: &str = "inv_tok_bravo_42";
 const TOK_QUOTED: &str = "inv\"tok\\char_77";
-const TOK_TSV: &str = "inv\ttok\\cell_55";
+const TOK_TSV: &str = "inv\0tok_nul_33";
 
 const VIBE_SESSION: &str = "Sess-One";
 const VIBE_MODEL: &str = "model-alpha";
@@ -342,28 +342,33 @@ fn door_mask_json_hides_values_keys_escapes_and_ndjson_cut_lines() {
 #[test]
 fn door_mask_tsv_preserves_boundaries_and_cuts_only_last_cell() {
     let r = redactor_with(&[TOK_A, TOK_B, TOK_TSV]);
-    let cut_prefix = &TOK_A[..3];
-    let tsv = format!("{cut_prefix}\t{TOK_A}\tpre\\t{TOK_B}\nplain\tinv\\ttok\\\\cell_55\t{}", &TOK_B[..3]);
+    let (cut_a, cut_b) = (&TOK_A[..3], &TOK_B[..3]);
+    let tsv = format!("{TOK_A}\tpre\\t\\n\\u0069nv_tok_alpha_91\t{cut_a}\n{cut_b}\tinv\\0tok_nul_33\t{cut_b}");
     let masked = r.mask_tsv(&tsv, true);
     let rows: Vec<Vec<&str>> = masked.split('\n').map(|row| row.split('\t').collect()).collect();
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0], vec![cut_prefix, redact::MASK, &format!("pre\\t{}", redact::MASK)]);
-    assert_eq!(rows[1], vec!["plain", redact::MASK, redact::MASK]);
+    assert_eq!(rows[0], vec![redact::MASK, &format!("pre\\t\\n{}", redact::MASK), cut_a]);
+    assert_eq!(rows[1], vec![cut_b, redact::MASK, redact::MASK]);
 
     let uncut = r.mask_tsv(&tsv, false);
-    assert!(uncut.ends_with(&TOK_B[..3]));
+    assert!(uncut.ends_with(cut_b));
 }
 
 #[test]
 fn patch_secret_reports_added_lines_only_with_commit_file_and_line() {
     let secrets = secrets_with(&[("test token", TOK_A), ("other token", TOK_B)]);
-    let added = format!("commit aaa111\n+++ b/src/cfg.rs\n@@ -10,0 +12,3 @@\n+first\n+second\n+{TOK_A}\n");
+    let added = format!(
+        "commit aaa111\n+++ b/src/cfg.rs\n@@ -1,2 +1,2 @@\n-old\n ctx\n+new\n@@ -10,0 +12,3 @@\n+first\n+second\n+{TOK_A}\n"
+    );
     let hit = mirror::patch_secret(&added, "fallback", &secrets).unwrap();
     assert_eq!(hit, "test token, in src/cfg.rs:14 (commit aaa111)");
     assert!(!hit.contains(TOK_A));
 
-    let second = format!("commit bbb222\n+++ b/src/{TOK_B}.rs\n@@ -2,2 +4,3 @@\n-old\n ctx\n+ok\n+++ {TOK_A}\n");
-    let hit2 = mirror::patch_secret(&second, "fallback", &secrets).unwrap();
+    let multi_commit = format!(
+        "commit aaa111\n+++ b/src/first.rs\n@@ -1,2 +1,2 @@\n-old_a\n ctx_a\n+new_a\n\
+         commit bbb222\n+++ b/src/{TOK_B}.rs\n@@ -2,2 +4,3 @@\n-old_b\n ctx_b\n+ok\n+++ {TOK_A}\n"
+    );
+    let hit2 = mirror::patch_secret(&multi_commit, "fallback", &secrets).unwrap();
     assert_eq!(hit2, "test token, in src/‹secret›.rs:6 (commit bbb222)");
     assert!(!hit2.contains(TOK_A));
     assert!(!hit2.contains(TOK_B));
