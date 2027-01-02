@@ -57,5 +57,8 @@ fn convert(tx: &Transaction<'_>, version: u32) -> Result<()> {
     if version < retired::DREAM_GONE {
         retired::drop_dreams(tx)?;
     }
+    if version < schema::ROOMS {
+        schema::create_rooms(tx)?;
+    }
     Ok(())
 }

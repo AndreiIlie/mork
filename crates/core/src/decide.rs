@@ -304,12 +304,14 @@ impl Decision {
     }
 }
 
-/// Records each project's stream, gives routed asks to its orchestrator, and requests help for eligible engine asks.
+/// Records each project's stream, gives routed asks to its orchestrator, requests help for eligible engine asks, and
+/// notes what happened in the PA rooms that cover its project.
 pub fn decide(state: &State, event: &Event, ctx: Ctx<'_>) -> Decision {
     let mut d = route(state, event, ctx);
     crate::messages::streams::record(state, &mut d, ctx);
     crate::messages::delegate::give_opened(state, &mut d, ctx.now);
     crate::messages::delegate::request_opened(state, &mut d, ctx.now);
+    crate::rooms::entries::record(state, &mut d, ctx);
     d
 }
 

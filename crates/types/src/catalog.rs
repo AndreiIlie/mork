@@ -14,6 +14,8 @@ pub enum FieldType {
     StrOrList,
     /// A JSON object (`door`'s `params`).
     Object,
+    /// A list of JSON objects (a PA room's `quotes`).
+    ObjectList,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +50,8 @@ pub enum Area {
     Memory,
     /// Held outward actions.
     Maintenance,
+    /// The PA rooms: decided in `core` on the records the engine reads for the one command.
+    Rooms,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,8 +76,8 @@ const fn read(name: &'static str, area: Area, fields: &'static [Field]) -> Comma
     CommandSpec { name, area, fields, read: true }
 }
 
-use Area::{Agents, Board, Door, Engine, Lifecycle, Maintenance, Memory, Messages, Queue, Reviews, Views};
-use FieldType::{Bool, Object, Pick, Str, StrList, StrOrList, U64};
+use Area::{Agents, Board, Door, Engine, Lifecycle, Maintenance, Memory, Messages, Queue, Reviews, Rooms, Views};
+use FieldType::{Bool, Object, ObjectList, Pick, Str, StrList, StrOrList, U64};
 
 /// Every command with its deciding area and fields, the reads among them.
 pub const CATALOG: &[CommandSpec] = &[
@@ -237,6 +241,66 @@ pub const CATALOG: &[CommandSpec] = &[
     read("notes", Memory, &[req("project", Str)]),
     cmd("notes.delete", Memory, &[req("project", Str), req("ids", StrList)]),
     cmd("orchestrator.review", Messages, &[req("section", Str), req("target", Str)]),
+    cmd("room.open", Rooms, &[req("room", Str), req("title", Str), req("projects", StrList)]),
+    read("room.list", Rooms, &[]),
+    read(
+        "room.show",
+        Rooms,
+        &[req("room", Str), opt("list", Str), opt("before", U64), opt("after", U64), opt("at", U64), opt("count", U64)],
+    ),
+    cmd(
+        "room.draft",
+        Rooms,
+        &[
+            req("room", Str),
+            req("base", U64),
+            req("text", Str),
+            opt("point", Str),
+            opt("selection", Object),
+            opt("quotes", ObjectList),
+            opt("references", ObjectList),
+        ],
+    ),
+    cmd("room.reading", Rooms, &[req("room", Str), req("message", Str), req("offset", U64), opt("following", Bool)]),
+    cmd(
+        "room.send",
+        Rooms,
+        &[
+            req("room", Str),
+            req("message", Str),
+            req("text", Str),
+            opt("draft", U64),
+            opt("point", Str),
+            opt("project", Str),
+            opt("quotes", ObjectList),
+            opt("references", ObjectList),
+        ],
+    ),
+    cmd(
+        "room.decide",
+        Rooms,
+        &[
+            req("room", Str),
+            req("decision", Str),
+            req("text", Str),
+            opt("point", Str),
+            opt("message", Str),
+            opt("project", Str),
+            opt("source", Object),
+        ],
+    ),
+    cmd(
+        "room.point",
+        Rooms,
+        &[req("room", Str), req("point", Str), req("text", Str), opt("project", Str), opt("source", Object)],
+    ),
+    cmd("room.take", Rooms, &[req("room", Str), req("request", Str)]),
+    cmd(
+        "room.reply",
+        Rooms,
+        &[req("room", Str), req("message", Str), req("text", Str), opt("requests", StrList), opt("entries", StrList)],
+    ),
+    cmd("room.end", Rooms, &[req("room", Str), req("outcome", Str), req("requests", StrList)]),
 ];
 
 /// Finds a command by name.
@@ -264,6 +328,7 @@ fn type_ok(v: &Value, ty: FieldType) -> bool {
         FieldType::StrList => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
         FieldType::StrOrList => v.is_string() || type_ok(v, FieldType::StrList),
         FieldType::Object => v.is_object(),
+        FieldType::ObjectList => v.as_array().is_some_and(|a| a.iter().all(Value::is_object)),
     }
 }
 
@@ -277,6 +342,7 @@ pub fn type_name(ty: FieldType) -> &'static str {
         FieldType::StrList => "a list of strings",
         FieldType::StrOrList => "a string or a list of strings",
         FieldType::Object => "a JSON object",
+        FieldType::ObjectList => "a JSON list of objects",
     }
 }
 
@@ -304,7 +370,7 @@ pub fn slash_fields(spec: &CommandSpec) -> String {
 pub fn file_input(spec: &CommandSpec) -> Option<(&'static str, &'static str)> {
     match spec.name {
         "spawn" => Some(("task", "--task-file")),
-        "say" => Some(("text", "--text-file")),
+        "say" | "room.draft" | "room.send" | "room.reply" => Some(("text", "--text-file")),
         _ => None,
     }
 }

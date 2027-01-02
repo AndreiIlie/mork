@@ -7,6 +7,7 @@ mod permissions;
 mod pull_requests;
 mod queue;
 mod quota;
+mod rooms;
 mod stops;
 
 use std::cell::Cell;

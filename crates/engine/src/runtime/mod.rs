@@ -44,6 +44,7 @@ mod relayed;
 mod reloads;
 mod review_proofs;
 mod review_threads;
+pub(crate) mod rooms;
 mod routing;
 mod search;
 mod settings;

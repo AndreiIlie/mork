@@ -200,6 +200,7 @@ impl Engine {
             Command::Preview { card, action } => {
                 return self.preview_request(conn, id, card, action, false, from);
             }
+            cmd if mork_core::rooms::room_of(&cmd).is_some() => self.room_command(&cmd, &from),
             Command::Demo { card } => return self.preview_request(conn, id, card, None, true, from),
             other => self.carried(conn, other, from),
         })

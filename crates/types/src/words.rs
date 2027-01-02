@@ -28,6 +28,9 @@ fn value(ty: FieldType, raw: &[String], name: &str) -> Result<Value, String> {
             .ok()
             .filter(Value::is_object)
             .ok_or(format!("`{name}` takes a JSON object")),
+        FieldType::ObjectList => serde_json::from_str::<Vec<Map<String, Value>>>(&raw.join(" "))
+            .map(|items| json!(items))
+            .map_err(|_| format!("`{name}` takes a JSON list of objects")),
     }
 }
 

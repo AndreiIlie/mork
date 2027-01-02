@@ -26,7 +26,7 @@ A card changes only what its agreed specification asks; this says, of each path,
 
 ```
 cargo build --workspace
-cargo test --locked -p mork-core -p mork-engine # test core decisions and engine approval, secret, Vibe, door SQL and state upgrade handling in memory
+cargo test --locked -p mork-core -p mork-engine # test core decisions and engine approval, secret, Vibe, door SQL, PA room and state upgrade handling in memory
 cargo xtask web-types      # regenerate web/src/types.ts from the Rust wire types
 cargo xtask web            # install web/ when needed, run class checks, typecheck, and build web/dist
 cargo xtask check          # generated web types, rustfmt, the comment rules, clippy -D warnings, the audits, and web/
@@ -37,7 +37,7 @@ MORK_WEB_PORT=<port> npm --prefix web run dev # web UI dev server by hand, proxy
 ```
 
 Run commands directly in your container, from the clone's root. Keep long logs under `target/`.
-CI runs the landing, permission, stop, message, quota, memory and look-back tests, the door's rules for reads and approvals, and the engine tests for reading Bitbucket and GitHub PR approvals, masking known secrets in CLI step text, door responses and patches, confirming Vibe sessions, the door's SQL script, errors and timing, and the upgrade of an older stored state, alongside the checks. They leave out Docker, Git, forge calls, database files, the browser and how the engine identifies who is behind a connection.
+CI runs the landing, permission, stop, message, quota, memory, look-back and PA room tests, the door's rules for reads and approvals, and the engine tests for reading Bitbucket and GitHub PR approvals, masking known secrets in CLI step text, door responses and patches, confirming Vibe sessions, the door's SQL script, errors and timing, the PA rooms, and the upgrade of an older stored state, alongside the checks. They leave out Docker, Git, forge calls, database files, the browser and how the engine identifies who is behind a connection.
 The forge controls what happens between Mork's last read and the actual merge.
 `cargo xtask test` and `cargo xtask hygiene` no longer exist and exit with the usage error.
 

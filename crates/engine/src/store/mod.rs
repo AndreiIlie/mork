@@ -16,6 +16,7 @@ mod notes;
 mod orchestrators;
 mod quality;
 mod retired;
+pub(crate) mod rooms;
 mod routing;
 pub mod schema;
 mod upgrade;
@@ -448,6 +449,7 @@ fn write_change(tx: &rusqlite::Transaction<'_>, c: &Change) -> Result<()> {
         Change::SetBoard { .. } | Change::SetOpenPrs { .. } => {}
         Change::SetDeepSweepPulses { .. } => {}
         Change::AddOrchestratorEvent(e) => orchestrators::add(tx, e)?,
+        Change::AddRoomEvent(e) => rooms::add_event(tx, e)?,
         Change::PutRelayOutcome(_) | Change::PutContainer(_) | Change::RemoveContainer { .. } => {
             container::write(tx, c)?
         }

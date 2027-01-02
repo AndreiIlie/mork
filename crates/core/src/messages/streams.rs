@@ -216,13 +216,13 @@ pub fn hooked(state: &State, project: &ProjectId, hooked: bool, now: i64) -> Dec
     d
 }
 
-fn on_stream(m: &Message) -> bool {
+pub(crate) fn on_stream(m: &Message) -> bool {
     m.to.as_deref().is_some_and(|t| t == "operator" || places::names_orchestrator(t))
 }
 
 // A message to `orchestrators` goes on every configured project's stream but its sender's (fac-668); any other on one
 // at most.
-fn message_projects(state: &State, changes: &[Change], m: &Message, config: &Config) -> Vec<ProjectId> {
+pub(crate) fn message_projects(state: &State, changes: &[Change], m: &Message, config: &Config) -> Vec<ProjectId> {
     if m.to.as_deref() != Some(places::ORCHESTRATORS) {
         return message_project(state, changes, m, config.mork.project.as_ref()).into_iter().collect();
     }

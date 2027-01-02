@@ -10,6 +10,7 @@ use crate::github::parse as gh;
 use crate::secrets::Secrets;
 
 mod door_mysql;
+mod rooms;
 
 const HEAD: &str = "head2222";
 const OLD_HEAD: &str = "head1111";

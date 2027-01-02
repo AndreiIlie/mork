@@ -470,4 +470,26 @@ pub enum Command {
     /// project, or `general` for the Memory section's shared memory, which goes to Mork's.
     #[serde(rename = "orchestrator.review")]
     OrchestratorReview { section: crate::orchestrator::ReviewSection, target: String },
+    #[serde(rename = "room.open")]
+    RoomOpen(crate::pa_room::RoomOpen),
+    #[serde(rename = "room.list")]
+    RoomList {},
+    #[serde(rename = "room.show")]
+    RoomShow(crate::pa_room::RoomShow),
+    #[serde(rename = "room.draft")]
+    RoomDraft(crate::pa_room::RoomDraft),
+    #[serde(rename = "room.reading")]
+    RoomReading(crate::pa_room::RoomReading),
+    #[serde(rename = "room.send")]
+    RoomSend(crate::pa_room::RoomSend),
+    #[serde(rename = "room.decide")]
+    RoomDecide(crate::pa_room::RoomDecide),
+    #[serde(rename = "room.point")]
+    RoomPoint(crate::pa_room::RoomPoint),
+    #[serde(rename = "room.take")]
+    RoomTake(crate::pa_room::RoomTake),
+    #[serde(rename = "room.reply")]
+    RoomReply(crate::pa_room::RoomReply),
+    #[serde(rename = "room.end")]
+    RoomEnd(crate::pa_room::RoomEnd),
 }

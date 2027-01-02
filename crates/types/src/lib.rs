@@ -32,6 +32,7 @@ pub mod mini;
 pub mod note;
 pub mod orchestrator;
 pub mod overview;
+pub mod pa_room;
 pub mod pipeline;
 pub mod plan;
 pub mod ports;

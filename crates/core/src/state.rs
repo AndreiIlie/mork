@@ -72,6 +72,8 @@ pub struct State {
     pub memory_files: BTreeMap<String, mork_types::memory::MemoryFile>,
     /// Each memory's cumulative counts, by its name.
     pub memory_tallies: BTreeMap<String, mork_types::memory::Tally>,
+    /// The PA rooms, by id: whom each covers, its conversation and drafts left in the store.
+    pub rooms: BTreeMap<String, mork_types::pa_room::Room>,
     /// The boards' cards as last read: an index, read again from the files, never stored.
     pub board: BTreeMap<CardId, BoardCard>,
     /// What the store holds that wasn't loaded (fac-336): ended cards' records, filled at load.
@@ -159,6 +161,8 @@ pub enum Change {
     AddPass(Pass),
     /// A line of a project's orchestrator's stream (fac-119, fac-244), stored until its hook has read past it.
     AddOrchestratorEvent(mork_types::orchestrator::OrchestratorEvent),
+    /// An entry of a PA room's coordination: in the store only.
+    AddRoomEvent(mork_types::pa_room::RoomEvent),
     PutBaseline(mork_types::lookback::Baseline),
     PutLandings {
         project: mork_types::ProjectId,
@@ -244,7 +248,7 @@ impl State {
             }
             Change::PutLease(_) | Change::RemoveLease { .. } => self.apply_lease(c),
             Change::AddPass(p) => self.passes.push(p.clone()),
-            Change::PutRelayOutcome(_) => {}
+            Change::PutRelayOutcome(_) | Change::AddRoomEvent(_) => {}
             Change::PutContainer(_)
             | Change::RemoveContainer { .. }
             | Change::PutNote(_)

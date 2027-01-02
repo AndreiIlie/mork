@@ -593,7 +593,18 @@ export type Command =
   | { "orchestrator.review": {
       section: ReviewSection;
       target: string;
-    } };
+    } }
+  | { "room.open": RoomOpen }
+  | { "room.list": Record<string, never> }
+  | { "room.show": RoomShow }
+  | { "room.draft": RoomDraft }
+  | { "room.reading": RoomReading }
+  | { "room.send": RoomSend }
+  | { "room.decide": RoomDecide }
+  | { "room.point": RoomPoint }
+  | { "room.take": RoomTake }
+  | { "room.reply": RoomReply }
+  | { "room.end": RoomEnd };
 
 export type CommandView = {
   text: string;
@@ -1393,6 +1404,84 @@ export type RoleBurn = {
   unknown: boolean;
 };
 
+export type RoomDecide = {
+  room: string;
+  decision: string;
+  text: string;
+  point?: string;
+  message?: string;
+  project?: ProjectId;
+  source?: RoomSource;
+};
+
+export type RoomDraft = {
+  room: string;
+  base: number;
+  text: string;
+  point?: string;
+  selection?: RoomSelection;
+  quotes?: Array<RoomQuote>;
+  references?: Array<RoomReference>;
+};
+
+export type RoomEnd = {
+  room: string;
+  outcome: RoomOutcome;
+  requests: Array<string>;
+};
+
+export type RoomList =
+  | "messages"
+  | "requests"
+  | "points"
+  | "decisions"
+  | "entries"
+  | "drafts";
+
+export type RoomOpen = {
+  room: string;
+  title: string;
+  projects: Array<ProjectId>;
+};
+
+export type RoomOutcome =
+  | "completed"
+  | "interrupted";
+
+export type RoomPoint = {
+  room: string;
+  point: string;
+  text: string;
+  project?: ProjectId;
+  source?: RoomSource;
+};
+
+export type RoomQuote = {
+  message: string;
+  text: string;
+};
+
+export type RoomReading = {
+  room: string;
+  message: string;
+  offset: number;
+  following?: boolean;
+};
+
+export type RoomReference = {
+  project: ProjectId;
+  card: CardId;
+  finding?: number;
+};
+
+export type RoomReply = {
+  room: string;
+  message: string;
+  text: string;
+  requests?: Array<string>;
+  entries?: Array<string>;
+};
+
 export type RoomRow = {
   place: PlaceId;
   kind: PlaceKind;
@@ -1402,6 +1491,50 @@ export type RoomRow = {
   squares: Array<AgentLight>;
   topic?: string;
   under?: Under;
+};
+
+export type RoomSelection = {
+  start: number;
+  end: number;
+  direction: SelectionDirection;
+};
+
+export type RoomSend = {
+  room: string;
+  message: string;
+  text: string;
+  draft?: number;
+  point?: string;
+  project?: ProjectId;
+  quotes?: Array<RoomQuote>;
+  references?: Array<RoomReference>;
+};
+
+export type RoomShow = {
+  room: string;
+  list?: RoomList;
+  before?: number;
+  after?: number;
+  at?: number;
+  count?: number;
+};
+
+export type RoomSource =
+  | { is: "card" } & {
+      card: CardId;
+      finding?: number;
+    }
+  | { is: "ask" } & {
+      ask: AskId;
+    }
+  | { is: "message" } & {
+      place: PlaceId;
+      seq: number;
+    };
+
+export type RoomTake = {
+  room: string;
+  request: string;
 };
 
 export type RoundView = {
@@ -1432,6 +1565,11 @@ export type SeatCost = {
   unknown: boolean;
   tokens: Tokens;
 };
+
+export type SelectionDirection =
+  | "forward"
+  | "backward"
+  | "none";
 
 export type Sender =
   | "operator"

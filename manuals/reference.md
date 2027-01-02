@@ -2705,6 +2705,196 @@ The operator's alone (buzz): the orchestrators and every agent are refused.
 
 Example: `mork ctl orchestrator.review notes example.com`
 
+### room.open
+
+Creates a PA room, or changes the title and projects of the room with this id.
+A PA room is one saved conversation between the operator and the outside session he talks to, which comes in as `orchestrator:<project>`.
+It can cover several projects and outlives every card and session.
+Its conversation and drafts reach no card, record, search, journal or log.
+
+The operator's alone.
+Every command of a room is refused to a card's seat.
+An orchestrator reaches only the rooms that cover its project, and is told the same of a room that covers others as of one that doesn't exist.
+A process of the operator's account that leaves out `--as` counts as the operator here too.
+
+The client chooses every id: a room's, a message's, a point's and a decision's each has 1 to 64 letters, digits, dots, hyphens or underscores, and none starts with `entry-`.
+A command sent again with the same id and the same fields answers what the first one did, even after a restart.
+The same id with anything else changed is refused, so a new message takes a new id.
+After a lost answer, or the errors `reloading` and `recovering`, send the same command again.
+
+`title` has up to 200 characters, and each of `projects` is configured.
+A project taken out keeps its past messages in the room.
+Answers `{"room.open": {"room": {"id", "title", "projects"}, "created"}}`.
+
+Example: `mork ctl room.open planning 'Planning the launch' example.com,ex`
+
+### room.list
+
+The PA rooms: all of them for the operator, those that cover its project for an orchestrator.
+
+Answers `{"room.list": {"rooms": [{"id", "title", "projects"}]}}`.
+A read: allowed during a reload.
+
+Example: `mork ctl --as orchestrator:example.com room.list`
+
+### room.show
+
+One list of a PA room, a page at a time.
+
+`list` is one of these:
+
+- `messages`, the default: the chat in order.
+  Each message has its `from`, `time` and `text`, with its `quotes`, `references` and `point` when it has any, and the `requests` and `entries` it belongs to.
+  The operator's has its request's `project` and `state` too;
+- `requests`: those `saved` or `handed`, whose outcome nobody has reported;
+- `points`: the talking points, each with the `decision` that settled it, null while it is open;
+- `decisions`: the operator's decisions;
+- `entries`: what happened in the room's projects, and the PA's replies to those entries;
+- `drafts`: the operator's unsent words, his alone: the main draft has a null `point`, and a cleared one names the message in `cleared_by`.
+
+Every row has a `seq`, its number in that list.
+Without a selector the page is the newest rows, `before` and `after` take the rows on one side of a `seq`, and `at` takes those on both sides of it.
+Give at most one of the three.
+`count` is 100 by default, and a page stops earlier when it would outgrow its line.
+
+Answers `{"room.show": {"room": {"id", "title", "projects", "reading"}, "list", "rows": [...], "earlier": n, "later": n}}`, oldest first, with how many rows lie before and after the page.
+`reading` is the operator's saved place with its message's `seq`, and only he gets it.
+To reopen a room, ask for each list once, then for the messages `at` that `seq`.
+
+An entry is written in the same commit as the change it tells: a card's new stage, an ask opened, closed, given or sent for an opinion, or a message on a covered project's stream.
+It has its `project`, its `source` (a card, an ask, or a message's `place` and `seq`) and one `line` without the message's words.
+Where a card stands now is read from the card, never from its entries.
+`hook` and `wakes` are as they are without a room.
+A read: allowed during a reload.
+
+Example: `mork ctl room.show planning --list points`
+
+### room.draft
+
+Saves the operator's unsent words, over the revision `base` he last had.
+
+Without `point` it is the room's main draft, and with it that point's own.
+A draft never saved is at revision 0, and each save raises it by one.
+A save over any other revision is refused with the current one and changes nothing, unless the draft already holds exactly what is saved.
+A draft a send cleared keeps counting, so a late save never brings back what was sent.
+
+`selection` is `{"start", "end", "direction"}`, `start` at most `end` and the direction `forward`, `backward` or `none`.
+`quotes` is a list of `{"message", "text"}`, and `references` a list of `{"project", "card", "finding"}`, `finding` left out for the card itself.
+A draft keeps any reference it is given; the send checks them.
+Each save replaces them all.
+The operator's alone.
+
+Answers `{"room.draft": {"point", "revision"}}`.
+Refused over 256 KiB, as every record of a room is.
+
+Example: `mork ctl room.draft planning 3 'Look at this again' --selection '{"start": 5, "end": 9, "direction": "backward"}'`
+
+### room.reading
+
+Saves where the operator is reading: a message, and how far into it the view starts.
+
+`offset` is in thousandths of the message's height, from 0 to 1000.
+`following` says he was following the latest message.
+The last save wins.
+The operator's alone.
+
+Answers `{"room.reading": {"message", "offset", "following"}}`.
+
+Example: `mork ctl room.reading planning m-41 250`
+
+### room.send
+
+Saves the operator's message to the PA, and the one request it makes, both under the id `message`.
+
+Name the `draft` revision it sends to clear that draft, the point's when `point` is given.
+Only that exact revision is cleared: anything saved since stays.
+Save the draft and wait for its answer before sending it.
+`project` is the request's, when it has one; left out, none is stored.
+`quotes` and `references` are as in `room.draft`, and the PA gets them with the request.
+The room must cover `project` and every reference's.
+
+Mork starts nothing: the PA takes the request with `room.take`.
+Sending the same words again on purpose takes a new id.
+The operator's alone.
+
+Answers `{"room.send": {"message", "seq", "state", "draft": {"revision", "cleared"}, "repeated"}}`, `draft` null when none was named.
+A repeat answers the same with `repeated` true and the request's `state` now:
+
+- `saved`: no PA has taken it;
+- `handed`: it was handed over and its outcome is unknown, which never means that nothing runs;
+- `completed` or `interrupted`: the PA reported it.
+
+Example: `mork ctl room.send planning m-42 'Which page comes first?' --draft 4 --project example.com`
+
+### room.decide
+
+Records a decision of the operator's, and settles a talking point with it when `point` names one.
+
+Settling a point takes `message` too, the operator's own message that settled it.
+A settled point can't be settled again.
+Nothing else settles one: no message under it, no reply and no entry.
+It makes no request and starts no work.
+`project` is one the room covers, and `source` is as in `room.point`.
+The operator's alone.
+
+Answers `{"room.decide": {"decision", "seq", "settled": <point or null>, "repeated"}}`.
+
+Example: `mork ctl room.decide planning keep-page 'Keep the old page' --point old-page --message m-42`
+
+### room.point
+
+Opens a talking point in a PA room, for the operator to settle with `room.decide`.
+
+`source` is where it came from: `{"is": "card", "card", "finding"}` with `finding` optional, `{"is": "ask", "ask"}` or `{"is": "message", "place", "seq"}`.
+`project` is one the room covers.
+The operator's, or an orchestrator's whose project the room covers.
+
+Answers `{"room.point": {"point", "seq", "repeated"}}`.
+
+Example: `mork ctl --as orchestrator:example.com room.point planning old-page 'Keep the old page?'`
+
+### room.take
+
+Hands one saved request over to the PA, once.
+
+The handover is saved before the answer is sent.
+A second take of the same request is refused even when the first answer was lost, so start work only on an answer that hands it over.
+Any orchestrator whose project the room covers takes any request in it.
+
+Answers `{"room.take": {"request": {"id", "seq", "project", "state", "handed"}, "message": {...}, "unknown": [<ids>], "unknown_more": n}}`.
+`message` is the operator's, with its quotes and references.
+`unknown` lists the other requests handed over and never reported, up to 100, with how many more there are: report each with `room.end` once you know how it ended.
+
+Example: `mork ctl --as orchestrator:example.com room.take planning m-42`
+
+### room.reply
+
+Saves the PA's reply to the `requests` and `entries` it names, at least one of them.
+
+A reply that names a request goes in the chat.
+One that names entries alone is stored with the entries.
+It touches no draft and ends no request.
+Known secrets are masked in it, as in an orchestrator's `room.point`.
+Refused for a request never taken, or an id the room doesn't have.
+An orchestrator's whose project the room covers.
+
+Answers `{"room.reply": {"message", "seq", "list": "messages" or "entries", "repeated"}}`.
+
+Example: `mork ctl --as orchestrator:example.com room.reply planning a-42 'The start page.' --requests m-42`
+
+### room.end
+
+Reports how requests handed over ended: `completed` or `interrupted`.
+
+Both are final, and only this report sets them: no closed connection or restart does.
+Repeating the same report answers the same.
+When one of `requests` was never taken or ended the other way, none is changed.
+An orchestrator's whose project the room covers.
+
+Answers `{"room.end": {"requests", "state"}}`.
+
+Example: `mork ctl --as orchestrator:example.com room.end planning completed m-42,m-43`
+
 ## Helpers
 
 ### mork init

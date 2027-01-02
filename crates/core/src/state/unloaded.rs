@@ -122,6 +122,12 @@ pub fn wanted(state: &State, event: &Event) -> Wanted {
     if let Event::Command { cmd: Command::HistorySearch { .. }, .. } = event {
         return w;
     }
+    // A PA room's words are its conversation, which names cards without reading them.
+    if let Event::Command { cmd, .. } = event
+        && crate::rooms::room_of(cmd).is_some()
+    {
+        return w;
+    }
     if let Event::Command { cmd, .. } = event {
         w.words(state, &serde_json::to_value(cmd).unwrap_or_default());
         if let Command::Review { project, pr, .. } | Command::ReviewMerge { project, pr, .. } = cmd {

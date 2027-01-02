@@ -14,7 +14,7 @@ pub fn decide(state: &State, from: &Sender, cmd: &Command, ctx: Ctx<'_>) -> Deci
     }
     let Some(spec) = cmd.spec() else { return elsewhere(cmd) };
     match spec.area {
-        Area::Engine => elsewhere(cmd),
+        Area::Engine | Area::Rooms => elsewhere(cmd),
         Area::Queue => crate::queue::command(state, cmd, ctx),
         Area::Door => crate::door::command(state, cmd, ctx),
         Area::Lifecycle => crate::lifecycle::command(state, from, cmd, ctx),
