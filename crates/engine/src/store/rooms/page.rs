@@ -176,7 +176,12 @@ impl Store {
     }
 
     fn room_count(&self, a: &RoomShow, of: RoomList, side: Side, pivot: i64) -> Result<u64> {
-        let sql = format!("SELECT count(*) FROM {} AND {}", list(of).from, side.cut().0);
+        // A message has one request at most, so the join changes no count and would read every message of the room.
+        let from = match of {
+            RoomList::Messages => "room_messages t WHERE t.room = ?1",
+            _ => list(of).from,
+        };
+        let sql = format!("SELECT count(*) FROM {from} AND {}", side.cut().0);
         let n: i64 = self.conn.prepare_cached(&sql)?.query_row(params![a.room, pivot], |r| r.get(0))?;
         Ok(u64::try_from(n).unwrap_or(0))
     }

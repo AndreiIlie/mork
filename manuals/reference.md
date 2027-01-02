@@ -2776,7 +2776,7 @@ Saves the operator's unsent words, over the revision `base` he last had.
 Without `point` it is the room's main draft, and with it that point's own.
 A draft never saved is at revision 0, and each save raises it by one.
 A save over any other revision is refused with the current one and changes nothing, unless the draft already holds exactly what is saved.
-A draft a send cleared keeps counting, so a late save never brings back what was sent.
+A draft a send cleared keeps counting, from 0 too, so a late save never brings back what was sent.
 
 `selection` is `{"start", "end", "direction"}`, `start` at most `end` and the direction `forward`, `backward` or `none`.
 `quotes` is a list of `{"message", "text"}`, and `references` a list of `{"project", "card", "finding"}`, `finding` left out for the card itself.
@@ -2806,7 +2806,7 @@ Example: `mork ctl room.reading planning m-41 250`
 
 Saves the operator's message to the PA, and the one request it makes, both under the id `message`.
 
-Name the `draft` revision it sends to clear that draft, the point's when `point` is given.
+Name the `draft` revision it sends, 0 for one never saved, to clear that draft, the point's when `point` is given.
 Only that exact revision is cleared: anything saved since stays.
 Save the draft and wait for its answer before sending it.
 `project` is the request's, when it has one; left out, none is stored.

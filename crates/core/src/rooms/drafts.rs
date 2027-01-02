@@ -39,10 +39,11 @@ pub(super) fn save(a: &RoomDraft, records: &Records) -> Ruled {
     Err(refused(format!("this draft is at revision {at}, not {}: nothing was saved", a.base)))
 }
 
-// The draft a send used, emptied only at the revision it names: newer words stay.
+// The draft a send used, emptied only at the revision it names: newer words stay. One never saved is raised from 0 too,
+// so its first save, arriving after the send, is refused.
 pub(super) fn sent(slot: String, revision: u64, message: &str, records: &Records) -> (SentDraft, Option<Write>) {
     let at = records.drafts.get(&slot).map_or(0, |d| d.revision);
-    if at == 0 || at != revision {
+    if at != revision {
         return (SentDraft { revision: at, cleared: false }, None);
     }
     let row = DraftRow { revision: at + 1, data: Unsent::default(), cleared_by: Some(message.to_owned()) };

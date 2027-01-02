@@ -202,6 +202,19 @@ fn a_late_save_neither_brings_back_sent_words_nor_replaces_newer_ones() {
 }
 
 #[test]
+fn a_first_save_later_than_its_send_is_refused() {
+    let mut w = World::new();
+    w.op(json!({"room.point": {"room": "r", "point": "p1", "text": "Keep it?"}}));
+    for (id, slot) in [("m1", json!({})), ("m2", json!({"point": "p1"}))] {
+        let sent = w.op(with(with(send(id, "one"), slot.clone()), json!({"draft": 0})));
+        assert_eq!(sent["draft"], json!({"revision": 1, "cleared": true}));
+        w.reopen();
+        w.ask(&Sender::Operator, with(draft(0, "one"), slot)).unwrap_err();
+        assert!(w.rows("drafts").iter().all(|d| d["text"] == ""));
+    }
+}
+
+#[test]
 fn an_outcome_is_final_and_comes_only_from_a_report() {
     let mut w = World::new();
     for id in ["m1", "m2", "m3"] {
