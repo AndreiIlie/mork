@@ -164,8 +164,8 @@ pub fn alarm_on(p: &mut Poster<'_>, mut c: Card, words: &str, action: Option<mor
     asks::raise(p, r);
 }
 
-/// An alarm acked (fac-157): the PR's head the poller last read is Mork's own push, and a
-/// head that passed its gates goes to the back of its train; a cause that still holds alarms again.
+/// An alarm acked (fac-157): the PR's head the poller last read is Mork's own push, and a submitted
+/// head (`c.gates.passed == c.head`) re-enters verification; a cause that still holds alarms again.
 pub fn alarm_closed(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     c.alarm = false;
     c.paused = false;

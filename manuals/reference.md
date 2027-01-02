@@ -951,7 +951,7 @@ These kinds locate the recorded facts; their data records changes, not a reconst
   Codex, agy and Vibe dollars estimate standard API list prices.
   Subscription quota is reported separately.
   Older lines retain their dollars and contribute no tokens; a running session first seen by this accounting contributes its whole token total on that next line.
-- `action`, `action.started`, `action.done` and `action.dropped`: outward work requested, started, completed or dropped; `card.stage`: stage and pause changes, checks included.
+- `action`, `action.started`, `action.done` and `action.dropped`: outward work requested, started, completed or dropped; `card.stage`: stage and pause changes (older rows include `checks`).
 - `entry.entered`, `entry.moved`, `entry.finished`, `entry.conflict`, `merge.queued`, `merge.slot`, `merge.tested`, `merge.reverify`, `merge.left` and `merge.held`: candidate and queue work.
   A `merge.reverify` row carries `base_moved: true` when the new base changed approved contents and sent Land back to Verify.
   Check and suite job lifecycle marks appear among the job rows.

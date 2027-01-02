@@ -164,8 +164,8 @@ pub fn say(p: &mut Poster<'_>, id: &mork_types::CardId, headline: &str, text: &s
     p.post(id.as_str(), Sender::Engine, Some("operator"), MessageKind::Engine, headline, text)
 }
 
-/// A new head while the card is merging: its code changed, so it leaves for its gates and is verified again once they
-/// pass, entering the queue at its back (decision 10; fac-68, decision 4). Returned at `ready`.
+/// A new head while the card is merging: its code changed, so it leaves its candidate and is verified again when
+/// submitted, entering the queue at its back (decision 10; fac-68, decision 4). Returned at `ready`.
 pub fn left_for_head(p: &mut Poster<'_>, mut c: Card, head: &Sha, ctx: Ctx<'_>) -> Card {
     let project = c.project.clone();
     c.stage = Stage::Ready;

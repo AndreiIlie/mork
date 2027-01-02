@@ -224,7 +224,7 @@ fn taken(p: &mut Poster<'_>, mut card: Card, t: Taken, ctx: Ctx<'_>) {
         && crate::queue::order::candidate(&card).and_then(|k| k.commit.as_ref()) == Some(&t.head)
         && crate::reviews::end::keep_open_submitted(p, &card, &t.head);
     let moved = card.head.as_ref() != Some(&t.head) && !same_round;
-    // Its code changed while merging: it leaves for its gates (fac-10, decision 10).
+    // Its code changed while merging: it leaves verification (fac-10, decision 10).
     if moved && card.stage == Stage::Merging && card.landing.is_some() {
         card = crate::queue::members::left_for_head(p, card, &t.head, ctx);
     }

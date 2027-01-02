@@ -401,7 +401,7 @@ pub fn approval_read(p: &mut Poster<'_>, c: &mut Card, seen: &PrSeen, ctx: Ctx<'
 }
 
 /// Whether a card's PR waits for the operator outside the merge train: still read by the
-/// poller, and a new head takes it back through its gates.
+/// poller, and a new head takes it back through verification.
 pub fn waiting(c: &Card) -> bool {
     matches!(c.landing, Some(Landing::Approval { .. }))
 }
