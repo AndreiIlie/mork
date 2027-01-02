@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "step", rename_all = "kebab-case")]
 pub enum Landing {
-    /// Admitted at this time, when its gates passed, waiting for the train's window.
+    /// Admitted at this time, waiting for the train's window.
     Queued { at: i64 },
     /// At the train's front with no candidate: the base fetched first.
     Fetch {

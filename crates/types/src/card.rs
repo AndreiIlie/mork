@@ -153,7 +153,7 @@ pub struct Card {
     pub fault: crate::routing::Fault,
     pub started_ms: i64,
     /// A failed, stopped or cut job for `resume` to run again (4.13.2). One slot: a later one replaces it, unless it is the
-    /// merge queue's and the later isn't. Seat clones and checks never touch it: they are owed apart.
+    /// merge queue's and the later isn't. Seat clones never touch it: they are owed apart.
     pub failed_job: Option<crate::work::Purpose>,
     /// Cut jobs in a row (1.4.6.5).
     pub job_cuts: u32,

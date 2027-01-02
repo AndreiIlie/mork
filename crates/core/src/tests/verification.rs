@@ -253,3 +253,19 @@ fn a_landing_stands_on_the_image_its_runs_used_whatever_the_builders_is() {
     e.done(id, json!({}));
     assert_eq!(only(e.records("card.landed"))["head"], HEAD);
 }
+
+#[test]
+fn a_standalone_review_reports_review_and_suite_together() {
+    let status = |e: &Engine| only(crate::views::status::status_lines(&e.state).into_iter());
+    let mut e = Engine::pr_candidate();
+    assert!(status(&e).contains("  merging (checks)  "), "{}", status(&e));
+    e.candidate_checks(PR, HEAD, HEAD, IMAGE, 0);
+    assert!(status(&e).contains("  merging (review and suite)  "), "{}", status(&e));
+    e.review(PR, HEAD, None);
+    assert!(status(&e).contains("  merging (suite)  "), "{}", status(&e));
+
+    let mut e = Engine::pr_candidate();
+    e.candidate_checks(PR, HEAD, HEAD, IMAGE, 0);
+    e.suite(PR, HEAD, HEAD, IMAGE, 0);
+    assert!(status(&e).contains("  merging (review)  "), "{}", status(&e));
+}

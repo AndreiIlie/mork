@@ -74,7 +74,7 @@ Failed checks, a failed suite with no failed review round and a failed round wit
 A candidate's conflict with the base returns as a join, and one with the pull request's head as "Merge the PR's head".
 The engine resolves none.
 The same goes for a failure or a conflict at the queue's front.
-Fixed and through its gates again, the card is verified again and enters the queue at its back.
+Fixed and submitted again, the card is verified again and enters the queue at its back.
 A colleague's pull request's results are posted as the `pull-requests` skill says, a conflict as soon as it is known.
 
 **A failed round with findings.**

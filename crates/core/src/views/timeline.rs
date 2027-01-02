@@ -52,7 +52,7 @@ pub struct Point {
 }
 
 /// The parts of a run's lifetime: each moment counts once, to `you` while an ask is open, else
-/// to `paused`, else to its strip step. Checks count under review (fac-413).
+/// to `paused`, else to its strip step. A candidate's checks count under verify; older rows' checks stage counts under review (fac-413).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Totals {
     pub you: i64,

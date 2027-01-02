@@ -435,7 +435,7 @@ fn door_buzz(state: &State, from: &Sender, cmd: &Command) -> Option<ErrorBody> {
     ))
 }
 
-// Landing is the merge train's: a card enters it when its gates pass and lands once its candidate
+// Landing is the merge train's: a card enters it when submitted and lands once its candidate
 // passes, no agent's word moving it (fac-68, decision 3); `/merge` stays the operator's, as it was.
 fn merge_buzz(
     from: &Sender,
@@ -450,13 +450,13 @@ fn merge_buzz(
     let forge = project.forge.label();
     let words = match project.forge.hosted() {
         false => format!(
-            "Merging {card} into {base} is the merge train's: once its gates pass its candidate is verified, its review round and any configured suite, and it lands from the merge queue's front; nothing lands on {base} on an agent's or an orchestrator's word. The operator's /merge in {card}'s room says where it stands."
+            "Merging {card} into {base} is the merge train's: once submitted, its candidate is verified (its checks, review round and any configured suite), and it lands from the merge queue's front; nothing lands on {base} on an agent's or an orchestrator's word. The operator's /merge in {card}'s room says where it stands."
         ),
         true if !project.forge.merges_on_approval() => {
             format!("The operator merges {card} into {base} by hand on {forge}.")
         }
         true => format!(
-            "Only the operator's approval on {forge} merges {card} into {base}: its PR is published once its gates pass and its candidate is verified, and his approval merges it while that verification stands on the approved head; nothing merges on an agent's or an orchestrator's word. The operator's /merge in {card}'s room says where it stands."
+            "Only the operator's approval on {forge} merges {card} into {base}: once submitted, its candidate is verified before its PR is published, and his approval merges it while that verification stands on the approved head; nothing merges on an agent's or an orchestrator's word. The operator's /merge in {card}'s room says where it stands."
         ),
     };
     Some(ErrorBody::new(ErrorCode::Buzz, words))

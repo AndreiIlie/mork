@@ -1,5 +1,5 @@
-//! Heads and their gates (4.2.3, 4.6, 4.7, 4.10): a head taken after the builder's turn, the checks on it, and
-//! the card ready, its verification starting once they pass (fac-652); a deliverable another follows rolls over.
+//! Heads and their gates (4.2.3, 4.6, 4.7, 4.10): a head taken after the builder's turn starts verification
+//! on its candidate; a deliverable another follows rolls over.
 
 use mork_types::Sha;
 use mork_types::action::ActionWhat;

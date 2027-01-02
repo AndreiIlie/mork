@@ -241,7 +241,7 @@ fn request(p: &mut Poster<'_>, c: &Card, j: &Join) {
     }
     let (b, tip) = (&j.base, &j.tip);
     let text = format!(
-        "{}. Join the base now: {b}'s tip {tip} is in its clone as origin/{b}, already fetched: the clone has no remote to fetch from. Once it is joined and its checks pass, it is verified again and enters the merge queue at its back. The `joins-and-the-train` skill has how.",
+        "{}. Join the base now: {b}'s tip {tip} is in its clone as origin/{b}, already fetched: the clone has no remote to fetch from. Once it is joined and submitted, it is verified again and enters the merge queue at its back. The `joins-and-the-train` skill has how.",
         j.why.trim_end_matches('.')
     );
     ask_fix_or_join(p, &c.id, "Join the base", &text);
@@ -249,7 +249,7 @@ fn request(p: &mut Poster<'_>, c: &Card, j: &Join) {
 
 fn request_pushed(p: &mut Poster<'_>, c: &Card, j: &Join) {
     let text = format!(
-        "{}. Merge the PR's head now: {tip}, what {branch} is at on the forge, is in its clone as {name}, already fetched: the clone has no remote to fetch from. Resolve the conflicts with `git merge {tip}`, commit, then end `built`. The new head goes through its gates and is verified again before it is published to the same PR. The `joins-and-the-train` skill has how.",
+        "{}. Merge the PR's head now: {tip}, what {branch} is at on the forge, is in its clone as {name}, already fetched: the clone has no remote to fetch from. Resolve the conflicts with `git merge {tip}`, commit, then end `built`. The new head is verified again before it is published to the same PR. The `joins-and-the-train` skill has how.",
         j.why.trim_end_matches('.'),
         tip = j.tip,
         branch = j.base,

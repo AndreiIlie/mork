@@ -1,4 +1,4 @@
-//! The merge queue (fac-10), a merge train since fac-68: cards enter at the back once their gates pass, each
+//! The merge queue (fac-10), a merge train since fac-68: cards enter at the back once submitted, each
 //! candidate is made and run, and only the front lands; the test slots are leased here too.
 
 pub mod approval;

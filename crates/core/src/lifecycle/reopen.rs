@@ -51,7 +51,7 @@ pub(super) fn withdraw(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) -> Card {
     crate::reviews::end::withdrawn(p, &c, held, &why);
     if queued {
         let text = format!(
-            "{id} left the merge queue: {why}. Once its build is submitted again and its gates pass, it is verified again and enters the queue at its back."
+            "{id} left the merge queue: {why}. Once its build is submitted again, it is verified again and enters the queue at its back."
         );
         crate::queue::members::say(p, &id, "left the merge queue: it went back to brief", &text);
         p.journal("merge.left", Some(id.as_str()), json!({"why": "brief"}));

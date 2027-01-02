@@ -168,9 +168,6 @@ pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
     if needs_clone && c.stands.is_none() && (!live || card.stage == Stage::Starting) {
         return Work::Refused(format!("{key} has no clone yet"));
     }
-    if let Some(why) = runs::refused(config, card, w) {
-        return Work::Refused(why);
-    }
     let unmade = needs_clone && c.stands.is_none();
     if !is_up(c) || unmade || busy(state, c) || behind_a_read(state, card, w) {
         return Work::Waits;

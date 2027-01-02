@@ -1025,7 +1025,7 @@ A save preserves the resolved file’s permissions.
 A setting restored to its default is removed when omission has that effect.
 Project sections expose a single multiline-capable `checks` text field when checks are plain or unset, and keep `checks.command` and `checks.folder` for legacy tables so saving never converts a legacy table into a plain command.
 Project passes, checks, slots, colleague review, host ports and system limits apply on their next use.
-Changing a project's checks command, mode or legacy folder invalidates earlier passes, so checks run again before verification, when verification completes and at the front of the merge queue (published PRs are not rechecked).
+Changing a project's checks command, mode or legacy folder invalidates earlier passes, so checks run again before the review round starts, when verification completes and at the front of the merge queue (published PRs are not rechecked).
 A port added to `host_ports` appears only in containers made after that.
 A port taken out of a project's `host_ports` is refused at once to new connections from its running containers.
 Job resources apply at the next reload.

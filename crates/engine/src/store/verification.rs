@@ -1,7 +1,6 @@
 // Live cards taken over from the builds that ran a full card's install, checks and suite in its builder's container: what
 // was under way, owed or held there goes on in a verification container of the card's own.
 
-use mork_core::state::Change;
 use mork_types::work::Purpose;
 use rusqlite::{Transaction, params};
 use serde_json::{Value, json};
@@ -88,7 +87,7 @@ fn drop_checks(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-// A current run in the builder's container is stopped, and owed again under its candidate's next tag: a new container.
+// A current run in the builder's container is stopped, and waits for a slot under its candidate's next tag.
 fn restart_runs(tx: &Transaction<'_>) -> Result<()> {
     let sql = format!(
         "SELECT j.id, c.id, json_extract(j.data, '$.purpose') FROM jobs AS j
@@ -107,24 +106,35 @@ fn restart_runs(tx: &Transaction<'_>) -> Result<()> {
         let mut run = run_of(&serde_json::from_str(&purpose)?);
         let clone = run["clone"].as_i64().unwrap_or_default().saturating_add(1);
         run["clone"] = json!(clone);
+        let run: Purpose = serde_json::from_value(run)?;
         tx.execute("UPDATE jobs SET data = json_set(data, '$.stop_requested', json('true')) WHERE id = ?1", [&job])?;
         tx.execute(
-            "UPDATE entities SET data = json_set(data, '$.landing.clone', ?2) WHERE kind = 'card' AND id = ?1",
-            params![card, clone],
+            "UPDATE entities SET data = json_set(data, '$.landing.clone', ?2, '$.gates.slot_wait', json(?3))
+             WHERE kind = 'card' AND id = ?1",
+            params![card, clone, serde_json::to_string(&run)?],
         )?;
-        super::write_change(tx, &Change::PutOwedWork(serde_json::from_value::<Purpose>(run)?))?;
     }
     Ok(())
 }
 
-// A candidate that was to be made again for a run alone is that run, in a container of its own; a held one stays held.
+// A candidate made again for a run waits for a slot; a held one stays held.
 fn unhold_candidates(tx: &Transaction<'_>) -> Result<()> {
     let owed = "SELECT id, data FROM entities WHERE kind = 'owed-work'
                     AND json_extract(data, '$.purpose') = 'candidate' AND json_extract(data, '$.retry') IS NOT NULL";
     for (id, data) in pairs(tx, owed)? {
         let run: Purpose = serde_json::from_value(run_of(&serde_json::from_str(&data)?))?;
         super::drop_entity(tx, "owed-work", &id)?;
-        super::write_change(tx, &Change::PutOwedWork(run))?;
+        if let Purpose::TrainRun { card, clone, .. } = &run {
+            tx.execute(
+                &format!(
+                    "UPDATE entities SET data = json_set(data, '$.gates.slot_wait', json(?2))
+                     WHERE {LIVE_FULL} AND id = ?1
+                       AND json_extract(data, '$.landing.step') = 'test'
+                       AND json_extract(data, '$.landing.clone') = ?3"
+                ),
+                params![card.as_str(), serde_json::to_string(&run)?, clone],
+            )?;
+        }
     }
     let held = "SELECT id, json_extract(data, '$.failed_job') FROM entities WHERE kind = 'card'
                     AND json_extract(data, '$.failed_job.purpose') = 'candidate'
@@ -325,15 +335,18 @@ mod tests {
             Some(Landing::Test(k)) => (k.clone, k.image.as_deref()),
             other => panic!("{id}: {other:?}"),
         };
-        assert_eq!(owed(&s, "suite"), [&run("suite", 6, Some("suite"))]);
+        assert_eq!(s.cards["suite"].gates.slot_wait.as_ref(), Some(&run("suite", 6, Some("suite"))));
+        assert!(owed(&s, "suite").is_empty());
         assert_eq!((landing("suite"), s.jobs["suite-run"].stop_requested), ((6, Some(IMAGE)), true));
-        assert_eq!(owed(&s, "made-again"), [&run("made-again", 7, None)]);
+        assert_eq!(s.cards["made-again"].gates.slot_wait.as_ref(), Some(&run("made-again", 7, None)));
+        assert!(owed(&s, "made-again").is_empty());
         assert_eq!((landing("made-again"), s.jobs["again-run"].stop_requested), ((7, None), true));
         assert_eq!(owed(&s, "apart"), [&run("apart", 7, None)]);
         assert_eq!((landing("apart"), s.jobs["apart-run"].stop_requested), ((7, Some(IMAGE)), false));
         assert!(owed(&s, "old").is_empty() && !s.jobs["old-run"].stop_requested);
         assert_eq!((s.cards["held"].failed_job.as_ref(), landing("held")), (Some(&run("held", 9, None)), (9, None)));
         assert!(owed(&s, "held").is_empty());
-        assert_eq!(owed(&s, "owed"), [&run("owed", 10, None)]);
+        assert_eq!(s.cards["owed"].gates.slot_wait.as_ref(), Some(&run("owed", 10, None)));
+        assert!(owed(&s, "owed").is_empty());
     }
 }

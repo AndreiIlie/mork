@@ -21,7 +21,7 @@ Approval merging requires a separate account’s token and the operator’s GitH
 GitHub’s repository setting controls branch deletion.
 
 **1. Publication.**
-Our card's candidate, its branch with master's tip merged in, is made once its head's checks pass or when none are configured.
+Our card's candidate, its branch with master's tip merged in, is made as soon as a commit is submitted.
 Before publication, the candidate's checks run if needed, then its review round runs on that commit, alongside its whole suite when one is configured.
 The forge receives nothing from a failed pre-publication verification.
 Once both passed, its verified head is recorded, then published: pushed, and its pull request opened by the configured account, its title the card's board title in a few words, with no card id, its description empty; on a project with `tickets.kind` set to `azure-devops`, a card whose notes list its tickets (`Azure DevOps 4123, 4124`) has them first in the title, then the builder's summary of under 10 words, never cropped (`#4123 #4124 Duplicate window and saved notice in the add form`), a new branch starting with the first number and the title's words the push accepts (one never published is renamed so before its push, its clone keeping the old name), and its description holds one line a ticket: its Azure DevOps page and the builder's note of about 15 words.
@@ -44,7 +44,7 @@ On manual projects it closes on merge.
 On approval projects it closes on approval.
 A newer head invalidates it.
 This ask changes no merge authority, and the review foreman raises none.
-A new head (a fix, a join) takes it back through its gates and its verification, and its publication updates the same pull request, which waits again.
+A new head (a fix, a join) takes it back through verification, and its publication updates the same pull request, which waits again.
 Merged by hand on the forge, it lands.
 
 **2. The review.**

@@ -69,7 +69,8 @@ fn verifying(state: &State, card: &Card) -> Option<&'static str> {
     if card.stage != Stage::Merging || crate::queue::order::in_queue(card) {
         return None;
     }
-    let round = folded_review(state, card).and_then(|rc| rc.review.as_ref()).is_some_and(|r| r.pending().is_some());
+    let review = card.review.as_deref().or_else(|| folded_review(state, card).and_then(|rc| rc.review.as_deref()));
+    let round = review.is_some_and(|r| r.pending().is_some());
     match card.landing.as_ref()? {
         Landing::Queued { .. } | Landing::Fetch { .. } | Landing::Prepare(_) => Some("checks"),
         Landing::Test(k) if !k.checked => Some("checks"),

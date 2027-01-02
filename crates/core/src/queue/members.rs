@@ -172,7 +172,7 @@ pub fn left_for_head(p: &mut Poster<'_>, mut c: Card, head: &Sha, ctx: Ctx<'_>) 
     drop_landing(p, &mut c);
     p.put_card(c.clone());
     let text = format!(
-        "{} left the merge queue: its head moved to {}. It goes through its gates again, is verified again once they pass, and enters the queue at its back.",
+        "{} left the merge queue: its head moved to {}. The new head is verified again and enters the queue at its back.",
         c.id,
         head.short()
     );
@@ -190,11 +190,8 @@ pub fn send_back(p: &mut Poster<'_>, mut c: Card, text: &str, ctx: Ctx<'_>) {
     if queued {
         drop_landing(p, &mut c);
     }
-    let again = if queued {
-        " Once its gates pass again, it is verified again and enters the merge queue at its back."
-    } else {
-        ""
-    };
+    let again =
+        if queued { " Once resubmitted, it is verified again and enters the merge queue at its back." } else { "" };
     crate::lifecycle::fixes::send_back(p, c, &format!("{text}{again}"));
     if queued {
         maintain(p, &project, ctx);
@@ -263,8 +260,8 @@ pub(crate) fn exit_verification(p: &mut Poster<'_>, c: &mut Card, why: &str) -> 
 /// Sends the return-from-verification fix request to the card's foreman, importing `tip` first when present.
 pub(crate) fn send_return_request(p: &mut Poster<'_>, c: &Card, tip: Option<Sha>, text: &str, ctx: Ctx<'_>) {
     let id = c.id.clone();
-    let again = "Once its gates pass again, it is verified again and enters the merge queue at its back.";
-    let ask = format!("{text}\n\nSet it right as your role says; it goes through its gates again. {again}");
+    let again = "Once resubmitted, it is verified again and enters the merge queue at its back.";
+    let ask = format!("{text}\n\nSet it right as your role says. {again}");
     let headline = "Returned from verification".to_owned();
     let told = match tip {
         Some(tip) => Told::Fix {
