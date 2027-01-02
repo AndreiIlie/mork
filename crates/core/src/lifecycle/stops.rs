@@ -143,10 +143,9 @@ fn stop(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     d
 }
 
-/// Runs a card's stopped or failed job again, but for what is owed apart: its checks, on the newest head
-/// (`gates::owed_checks`), and a seat's clone.
+/// Runs a card's stopped or failed job again, but for a seat's clone, which is owed apart.
 pub(crate) fn rerun(p: &mut Poster<'_>, c: &Card, work: &Purpose, ctx: Ctx<'_>) {
-    if !matches!(work, Purpose::Check { .. } | Purpose::SeatClone { .. }) {
+    if !matches!(work, Purpose::SeatClone { .. }) {
         crate::queue::members::retry(p, &c.id, work, ctx);
     }
 }
@@ -174,11 +173,6 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     c.paused = false;
     // The held train job preserves the candidate.
     let landing = c.stage == Stage::Merging && c.landing.is_some();
-    if c.gates.checks_waiting.take().is_some() && !landing {
-        c.stage = Stage::Checks;
-    }
-    // Checks that waited for a slot may name an older head than the one they are owed on now.
-    c.gates.slot_wait = c.gates.slot_wait.take().filter(|w| !matches!(w, Purpose::Check { .. }));
     let failed = c.failed_job.take().map(|w| crate::container::clones::rerun(state, &c, w));
     p.put_card(c.clone());
     for k in agents_of(&p, &cid) {
@@ -191,11 +185,9 @@ fn resume(state: &State, id: &str, ctx: Ctx<'_>) -> Decision {
     let blocked = blocked_seats(&p, id);
     asks::close(&mut p, id, &[AskKind::Error, AskKind::Cut, AskKind::Checks, AskKind::Stuck, AskKind::Blocked]);
     wake_blocked(&mut p, &blocked);
-    // First what a new head or the clone comes from: the checks wait for a capture, and in a container for the install.
     if let Some(work) = &failed {
         rerun(&mut p, &c, work, ctx);
     }
-    super::gates::owed_checks(&mut p, &cid, ctx);
     if landing {
         crate::queue::train::maintain(&mut p, c.project.as_str(), ctx);
     }

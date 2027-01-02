@@ -133,7 +133,7 @@ impl Engine {
         if let Some(Run { at: At::Starting(Some(_)), .. }) = self.previews.runs.get(id) {
             return Err(format!("{id}'s preview is being started already: wait for that command, or stop the preview"));
         }
-        let within = preview::place(&self.state, &c, &self.ctx.config)?;
+        let within = preview::place(&self.state, &c)?;
         let n = self.previews.last.max(clock::now_ms().unsigned_abs()) + 1;
         let ask = Preview {
             n,
@@ -242,7 +242,7 @@ impl Engine {
         }
         let now_in = |id: &CardId| {
             let card = self.state.cards.get(id).filter(|_| wanted.contains(id))?;
-            preview::place(&self.state, card, &self.ctx.config).ok().map(|c| c.name.clone())
+            preview::place(&self.state, card).ok().map(|c| c.name.clone())
         };
         let ready: BTreeMap<CardId, String> = wanted.iter().filter_map(|id| Some((id.clone(), now_in(id)?))).collect();
         let previews = &mut self.previews;

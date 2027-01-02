@@ -118,10 +118,7 @@ fn commands(project: Option<&ProjectConfig>, builds: bool) -> String {
         return String::new();
     }
     let whose = match (builds, p.install.is_some()) {
-        (true, has_install) => {
-            let apart = if p.forge.hosted() && (checks.is_some() || test.is_some()) { RUNS_APART } else { "" };
-            own_runs(has_install, checks.is_some(), test.is_some()) + apart
-        }
+        (true, installs) => own_runs(installs, checks.is_some(), test.is_some()),
         (false, true) => NO_INSTALL.to_owned(),
         (false, false) => String::new(),
     };
@@ -143,35 +140,21 @@ fn suite_words(command: &str) -> String {
 }
 
 fn own_runs(install: bool, checks: bool, test: bool) -> String {
-    let mut parts = Vec::new();
-    if install {
-        parts.push("the install before your first turn");
-    }
-    let after = match (checks, install && test, test) {
-        (true, true, true) => {
-            Some("after your last `built` the checks, then the install and the whole suite, on the commit it took")
-        }
-        (true, false, true) => Some("after your last `built` the checks, then the whole suite, on the commit it took"),
-        (true, _, false) => Some("after your last `built` the checks, on the commit it took"),
-        (false, true, true) => Some("after your last `built` the install and the whole suite, on the commit it took"),
-        (false, false, true) => Some("after your last `built` the whole suite, on the commit it took"),
-        (false, _, false) => None,
+    let here = if install { "Mork ran the install in this clone before your first turn. " } else { "" };
+    let what = match (checks, test) {
+        (true, true) => "checks and the whole suite",
+        (true, false) => "checks",
+        (false, true) => "whole suite",
+        (false, false) => return if install { format!("{}\n", here.trim_end()) } else { String::new() },
     };
-    if let Some(after) = after {
-        parts.push(after);
-    }
-    let singular = (install && !checks && !test) || (!install && !checks && test);
-    let (them, they) = if singular { ("it", "it runs") } else { ("them", "they run") };
+    let install = if install { "install, the " } else { "" };
     format!(
-        "Mork runs {them} in this clone itself: {}. Your turns wait while {they}. A result counts only if HEAD and \
-         `git status` are as clean after it as before, new files included. So stop your scripts before you end \
-         `built`, and have Git ignore what your tools leave.\n",
-        parts.join(", and ")
+        "{here}On every commit that you submit, it runs the {install}{what} in a verification container of its own, in a \
+         clean clone of that commit: your turns don't wait for them, and nothing in this clone reaches them. They may \
+         write only to paths that the commit doesn't hold: a run that changes a tracked file, or moves the commit, comes \
+         back to you as failed. A failure names its whole log, a file under `/run/mork/inputs/suite-logs/`.\n"
     )
 }
-
-const RUNS_APART: &str = "A commit that Mork makes itself on your PR's head, once the base moved after an approval or somebody \
-else pushed there, is checked and tested in a container of its own that no seat has. Its failure comes to you.\n";
 
 const NO_INSTALL: &str = "Mork installed nothing in your clone: run the install yourself if your work needs it.\n";
 

@@ -36,15 +36,6 @@ fn taking(a: &Action, card: &CardId) -> bool {
         && matches!(&a.what, ActionWhat::Take { card: id, .. } if id == card)
 }
 
-/// Whether a stopped turn of the card's builder or its capture, this decision's included, may still bring a newer head.
-pub(crate) fn head_coming(p: &Poster<'_>, card: &CardId) -> bool {
-    let of = |j: &Job| crate::memory::seat_card(p.state, &j.owner).is_some_and(|c| c.id == *card);
-    let stopping = |j: &Job| j.settled.is_none() && j.stop_requested && j.checkout_writer && of(j);
-    p.state.jobs.values().any(stopping)
-        || crate::queue::refresh::pending(p, |w| bundle(w, card))
-        || p.all_actions().any(|a| taking(a, card))
-}
-
 // The card's own builder in its room, past the approval of its plan.
 fn building(c: &Card, a: &Agent) -> bool {
     c.mode == Mode::Full

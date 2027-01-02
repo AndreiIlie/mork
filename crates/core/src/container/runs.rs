@@ -1,20 +1,15 @@
-//! The install, checks and suite that Mork runs in a card's builder's container, or in its verification container: which
-//! settings its checks can run under, what a result is tied to, and what makes it count for nothing.
+//! The install, checks and suite that Mork runs in a card's verification container: which settings its checks can run
+//! under, and what a result is tied to.
 
 use std::path::{Component, Path, PathBuf};
 
-use mork_types::Sha;
 use mork_types::card::Card;
 use mork_types::config::{Config, ProjectConfig};
-use mork_types::container::Phase;
-use mork_types::work::{CheckRun, Checkout, FinalRun, Purpose};
+use mork_types::work::{CheckRun, FinalRun, Purpose};
 use serde_json::json;
 
-use super::clones::{builder, owns};
-use super::{of_seat, verify};
 use crate::lifecycle::gates::Found;
 use crate::post::Poster;
-use crate::state::State;
 
 /// The path with no `.` or `..` left, read as text: whether a link leads elsewhere, only the host knows.
 pub fn plain(path: &Path) -> PathBuf {
@@ -70,45 +65,13 @@ pub fn unfit(project: &ProjectConfig) -> Option<String> {
 
 /// Why the work's checks can't run in the card's containers, as the settings are now.
 pub(super) fn refused(config: &Config, card: &Card, w: &Purpose) -> Option<String> {
-    let checks = matches!(w, Purpose::Check { .. } | Purpose::TrainRun { checks: true, .. });
+    let checks = matches!(w, Purpose::TrainRun { checks: true, .. });
     config.projects.get(&card.project).filter(|_| checks).and_then(unfit)
-}
-
-/// The ID of the image whose container the card's runs are made in; none for a container that
-/// Docker lost, since the next one may be made from another image.
-pub(crate) fn image<'s>(state: &'s State, card: &'s Card) -> Option<&'s str> {
-    if verify::serves(card) {
-        return verify::image(state, card);
-    }
-    let a = state.agents.get(&builder(&card.id)).filter(|_| owns(card))?;
-    of_seat(state, a).filter(|c| c.phase != Phase::Gone)?.image_id.as_deref()
 }
 
 /// What a container's run of the checks is credited to, beside its commit.
 pub fn supplied(image: &str, command: &str) -> String {
     format!("{image} {command}")
-}
-
-/// Why a run on `head` counts for nothing, by the builder's clone before and after it.
-pub fn void(before: &Checkout, after: &Checkout, head: &Sha) -> Option<String> {
-    let differs = |c: &Checkout, when: &str| {
-        if c.head.as_ref() != Some(head) {
-            let at = c.head.as_ref().map_or("no commit", Sha::as_str);
-            return Some(format!("your clone was at {at} {when} it, not at {head}"));
-        }
-        (!c.clean).then(|| format!("these paths weren't clean {when} it: {}", c.dirty.join(", ")))
-    };
-    differs(before, "before").or_else(|| differs(after, "after"))
-}
-
-/// The request that a void run sends its builder.
-pub(crate) fn void_words(what: &str, why: &str, tied: Option<String>) -> String {
-    let tied = tied.map(|t| format!("\n\nIt ran in {BUILDERS}: {t}.")).unwrap_or_default();
-    format!(
-        "Mork ran {what} in your clone, and the result counts for nothing: {why}. A script of yours may still be \
-         writing there: stop it. Then commit or remove what is left, have Git ignore what your tools write, and end \
-         `built` again.{tied}"
-    )
 }
 
 /// What a run's result is tied to, in words.
@@ -138,16 +101,12 @@ pub(crate) fn run_tied(purpose: &Purpose, run: &FinalRun) -> Option<String> {
     suite_tied(run, last?)
 }
 
-const BUILDERS: &str = "the builder's container";
-
 /// The container that a card's runs are made in, in words.
-pub(crate) fn place(card: &Card) -> &'static str {
-    if verify::serves(card) { "its verification container" } else { BUILDERS }
-}
+pub(crate) const PLACE: &str = "its verification container";
 
 /// A sentence that says where a run was made, between `lead` and `end`, when what it is tied to is known.
-pub(crate) fn ran_there(card: &Card, lead: &str, tied: Option<String>, end: &str) -> String {
-    tied.map(|t| format!("{lead} ran in {}: {t}{end}", place(card))).unwrap_or_default()
+pub(crate) fn ran_there(lead: &str, tied: Option<String>, end: &str) -> String {
+    tied.map(|t| format!("{lead} ran in {PLACE}: {t}{end}")).unwrap_or_default()
 }
 
 /// Adds a container run's image ID and command to its journal payload when both are known.
@@ -177,7 +136,7 @@ pub(crate) fn checked(
     let Some(tied) = checks_tied(run) else { return };
     let (image, command) = run.folder_commit.split_once(' ').unwrap_or_default();
     let (result, findings) = match verdict {
-        _ if discarded || run.void.is_some() => ("void", 0),
+        _ if discarded => ("void", 0),
         Ok(Found::Passed) => ("passed", 0),
         Ok(Found::Findings(n)) => ("findings", *n),
         Ok(Found::Failed(_)) => ("failed", 0),
@@ -186,7 +145,7 @@ pub(crate) fn checked(
     let data = json!({"head": run.head, "image": image, "command": command, "result": result, "findings": findings});
     p.journal("checks.result", Some(card.id.as_str()), data);
     if result == "passed" {
-        let text = format!("The checks passed in {}: {tied}.", place(card));
+        let text = format!("The checks passed in {PLACE}: {tied}.");
         crate::queue::members::say(p, &card.id, "checks passed", &text);
     }
 }

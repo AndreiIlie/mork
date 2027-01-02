@@ -25,12 +25,6 @@ pub fn owns(card: &Card) -> bool {
     card.contained && matches!(card.mode, Mode::Report | Mode::Full | Mode::Review)
 }
 
-/// Whether the project's commands for the card run in its builder's clone, which its builder alone can put right: a full
-/// card's do, but for a candidate that clone never had.
-pub(crate) fn by_builder(card: &Card) -> bool {
-    owns(card) && card.mode == Mode::Full && !verify::serves(card)
-}
-
 /// Why nothing of a card whose seats ran on the host is run any more.
 pub fn uncontained(card: &CardId) -> String {
     format!("{card} ran on the host, and Mork runs cards only in containers")
@@ -178,7 +172,7 @@ pub fn work(state: &State, config: &Config, w: &Purpose) -> Work {
         return Work::Refused(why);
     }
     let unmade = needs_clone && c.stands.is_none();
-    if !is_up(c) || unmade || busy(state, c) || behind_others(state, card, w) {
+    if !is_up(c) || unmade || busy(state, c) || behind_a_read(state, card, w) {
         return Work::Waits;
     }
     Work::In(c.name.clone())
@@ -190,17 +184,10 @@ pub(super) fn busy(state: &State, c: &Container) -> bool {
     state.jobs.values().any(|j| j.settled.is_none() && within(j))
 }
 
-// A run comes after what is still to be read from the clone or brought into it, and a check after the install.
-fn behind_others(state: &State, card: &Card, w: &Purpose) -> bool {
-    let installs = matches!(w, Purpose::Install { .. });
-    if !installs && !matches!(w, Purpose::Check { .. } | Purpose::TrainRun { .. }) {
-        return false;
-    }
-    let before = |o: &Purpose| match installs {
-        true => matches!(o, Purpose::Bundle { .. } | Purpose::Opening { .. }),
-        false => matches!(o, Purpose::Bundle { .. } | Purpose::Opening { .. } | Purpose::Install { .. }),
-    };
-    state.owed_work.values().any(|o| o.card() == Some(&card.id) && before(o))
+// An install comes after what is still to be read from the clone or brought into it.
+fn behind_a_read(state: &State, card: &Card, w: &Purpose) -> bool {
+    let before = |o: &Purpose| matches!(o, Purpose::Bundle { .. } | Purpose::Opening { .. });
+    matches!(w, Purpose::Install { .. }) && state.owed_work.values().any(|o| o.card() == Some(&card.id) && before(o))
 }
 
 fn stood(p: &mut Poster<'_>, key: &AgentKey, at: &Sha) {
@@ -220,15 +207,6 @@ pub(crate) fn started_at(p: &mut Poster<'_>, card: &mut Card, at: &Sha) {
     }
 }
 
-fn project_installs(card: &Card, config: &Config) -> bool {
-    config.projects.get(&card.project).is_some_and(|x| x.install.is_some())
-}
-
-// Whether `work` is a candidate's run that installs in the builder's clone itself; one apart never touches it.
-pub(crate) fn installs_in_clone(card: &Card, config: &Config, work: &Purpose) -> bool {
-    project_installs(card, config) && matches!(work, Purpose::TrainRun { card: c, apart: false, .. } if *c == card.id)
-}
-
 /// A seat's clone was made at `at`, or `at` was brought into it. The builder's new one gets the project's install.
 pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ctx: Ctx<'_>) {
     if verify::serves(card) && *key == verify::key(&card.id) {
@@ -236,8 +214,8 @@ pub(crate) fn made(p: &mut Poster<'_>, card: &Card, key: &AgentKey, at: &Sha, ct
     }
     let new = p.state.agents.get(key).and_then(|a| of_seat(p.state, a)).is_some_and(|c| c.stands.is_none());
     stood(p, key, at);
-    let run = |w: &Purpose| installs_in_clone(card, ctx.config, w);
-    if new && project_installs(card, ctx.config) && *key == builder(&card.id) && !pending(p, run) {
+    let installs = ctx.config.projects.get(&card.project).is_some_and(|x| x.install.is_some());
+    if new && installs && *key == builder(&card.id) {
         p.intent(Intent::StartJob { purpose: Purpose::Install { card: card.id.clone() } });
     }
 }
@@ -328,7 +306,7 @@ pub(super) fn unrun(p: &mut Poster<'_>, c: &Container, words: &str) {
 }
 
 /// Whether the work went with the builder's container: the seat's own ask says so, and `resume` starts from the last
-/// commit taken, with the runs that were lost.
+/// commit taken.
 pub(crate) fn lost(p: &mut Poster<'_>, card: &mut Card, w: &Purpose) -> bool {
     if verify::does(card, w) {
         return false;
@@ -343,12 +321,6 @@ pub(crate) fn lost(p: &mut Poster<'_>, card: &mut Card, w: &Purpose) -> bool {
     if matches!(w, Purpose::Bundle { .. } | Purpose::Opening { .. }) {
         let g = &mut card.gates;
         (g.built_pending, g.rollover, g.review_difficulty) = (false, None, None);
-    } else if let Purpose::Check { head, .. } = w {
-        (card.gates.checking, card.gates.checks_waiting) = (None, Some(head.clone()));
-    } else if matches!(w, Purpose::TrainRun { .. }) {
-        if crate::queue::candidates::current(card, w) {
-            card.failed_job = Some(w.clone());
-        }
     } else if matches!(w, Purpose::Clone { .. } | Purpose::Install { .. }) {
         // Past the start, the new clone gets its own install.
         if card.stage == Stage::Starting {
@@ -373,25 +345,6 @@ fn again(card: &Card, w: Purpose) -> Purpose {
 /// What a resumed card's failed work is now: the same, but for an install whose clone went with its container.
 pub(crate) fn rerun(state: &State, card: &Card, w: Purpose) -> Purpose {
     if owns(card) && is_gone(state, &builder(&card.id)) { again(card, w) } else { w }
-}
-
-/// The install in the builder's new container failed: checks that wait for it are the card's to resume, so that its
-/// builder, which may have to repair the install, isn't held behind them.
-pub(crate) fn uninstalled(p: &mut Poster<'_>, card: &mut Card) {
-    let checks = |w: &Purpose| matches!(w, Purpose::Check { card: c, .. } if *c == card.id);
-    let owed: Vec<Purpose> = p.state.owed_work.values().filter(|w| checks(w)).cloned().collect();
-    let waits = card.gates.slot_wait.as_ref().is_some_and(checks);
-    if !owns(card) || (owed.is_empty() && !waits) {
-        return;
-    }
-    for w in &owed {
-        p.other.push(Change::RemoveOwedWork { key: w.key() });
-    }
-    if waits {
-        card.gates.slot_wait = None;
-    }
-    (card.gates.checking, card.gates.checks_waiting) = (None, card.head.clone());
-    crate::queue::leases::release_job_lease(p, &card.id);
 }
 
 /// What `resume` makes in place of the seat's lost container.
@@ -434,22 +387,19 @@ pub(super) fn replaced(p: &mut Poster<'_>, a: &Agent, card: &CardId, ctx: Ctx<'_
     rerun_lost(p, c, ctx);
 }
 
-// The runs that went with the container. One that failed otherwise waits behind the card's own ask, and `resume` of the
-// whole card took both kinds already.
+// The work that went with the container. What failed otherwise waits behind the card's own ask, and `resume` of the whole
+// card took both kinds already.
 fn rerun_lost(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let asked = p.all_asks().any(|a| {
         let ours = a.open && a.agent.is_none() && a.place == c.id.as_str();
         ours && matches!(a.kind, AskKind::Error | AskKind::Cut | AskKind::Checks)
     });
-    if asked || c.paused || (c.failed_job.is_none() && c.gates.checks_waiting.is_none()) {
+    if asked || c.paused {
         return;
     }
-    let (failed, waited) = (c.failed_job.take(), c.gates.checks_waiting.take());
-    p.put_card(c.clone());
-    match failed {
-        Some(w) => crate::queue::members::retry(p, &c.id, &w, ctx),
-        None if waited.is_some() => crate::lifecycle::gates::start_checks(p, c, ctx),
-        None => {}
+    if let Some(w) = c.failed_job.take() {
+        p.put_card(c.clone());
+        crate::queue::members::retry(p, &c.id, &w, ctx);
     }
 }
 

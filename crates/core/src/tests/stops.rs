@@ -132,8 +132,9 @@ fn stopping_card_pauses_agents_stops_jobs_drops_replies_and_keeps_head_save() {
         unwritten: None,
         withdrawn: false,
     };
-    let check = Purpose::Check { card: CARD.into(), head: HEAD.into(), fork: BASE.into() };
-    e.state.commit(&[Change::PutAction(Box::new(move_act)), Change::PutOwedWork(check)]);
+    let (card, commit, on) = (CARD.into(), HEAD.into(), BASE.into());
+    let run = Purpose::TrainRun { card, commit, on, clone: 0, checks: true, test: None };
+    e.state.commit(&[Change::PutAction(Box::new(move_act)), Change::PutOwedWork(run)]);
 
     let d = stop_card(&mut e);
     assert!(e.state.cards[CARD].paused);
@@ -193,31 +194,44 @@ fn assert_stop_requested(d: &Decision, e: &Engine, job: &JobId) {
 }
 
 #[test]
-fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
+fn resuming_a_card_saves_its_head_first_and_verifies_it_again() {
+    for suite in [false, true] {
+        let mut e = Engine::local().with_suite();
+        e.submit(CARD, HEAD, BASE);
+        e.fetch(BASE);
+        e.candidate(CARD, HEAD, BASE, HEAD, HEAD);
+        if suite {
+            e.candidate_checks(CARD, HEAD, HEAD, IMAGE, 0);
+        }
+        let Purpose::TrainRun { clone: old, checks, .. } = e.work(CARD).clone() else { panic!("no run is owed") };
+        assert_eq!(checks, !suite);
+        let run = e.start_job(CARD);
+        let d = stop_card(&mut e);
+        assert_stop_requested(&d, &e, &run);
+
+        let mut early = clone_engine(&e);
+        early.resume(CARD);
+        assert!(!early.pending().any(|a| matches!(a.what, ActionWhat::Fetch { .. })));
+        early.send(Event::JobEnded { id: run.clone(), end: JobEnd::Stopped });
+        e.send(Event::JobEnded { id: run, end: JobEnd::Stopped });
+        e.resume(CARD);
+        for mut e in [early, e] {
+            assert!(e.state.cards[CARD].failed_job.is_none());
+            assert!(matches!(e.state.cards[CARD].landing, Some(mork_types::landing::Landing::Fetch { .. })));
+            e.now += 1;
+            e.fetch(BASE);
+            e.send(Event::Tick);
+            assert!(matches!(
+                e.work(CARD),
+                Purpose::Candidate { head, on, clone, .. } if head == HEAD && on == BASE && *clone != old
+            ));
+        }
+    }
+
     let mut e = Engine::local();
     e.submit(CARD, HEAD, BASE);
-    let chk = e.start_job(CARD);
-    let d = stop_card(&mut e);
-    assert_stop_requested(&d, &e, &chk);
-
-    let mut early = clone_engine(&e);
-    early.resume(CARD);
-    assert!(early.state.owed_work.is_empty());
-    early.send(Event::JobEnded { id: chk.clone(), end: JobEnd::Stopped });
-    early.send(Event::Tick);
-    assert!(matches!(early.work(CARD), Purpose::Check { head, .. } if head == HEAD));
-    early.send(Event::Tick);
-    assert!(matches!(early.work(CARD), Purpose::Check { head, .. } if head == HEAD));
-
-    e.send(Event::JobEnded { id: chk, end: JobEnd::Stopped });
-    e.resume(CARD);
-    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == HEAD));
-    e.send(Event::Tick);
-    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == HEAD));
-
-    let mut e = Engine::local();
-    e.submit(CARD, HEAD, BASE);
-    e.check(CARD, HEAD, 1);
+    e.checked(CARD, (HEAD, HEAD), BASE, 1);
+    e.import(BASE);
     assert_eq!(e.state.cards[CARD].stage, Stage::Build);
     let mut b = e.state.agents[BUILDER].clone();
     b.owed = Some(Owed::Wake);
@@ -232,17 +246,19 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
     e.capture_head(CARD, "second", BASE, "second");
-    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
+    e.fetch(BASE);
     e.send(Event::Tick);
-    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
+    assert!(matches!(e.work(CARD), Purpose::Candidate { head, .. } if head == "second"));
 
     let mut e = Engine::local();
     e.config.projects.get_mut("app").unwrap().slots = 1;
-    e.submit("app-2", HEAD, BASE);
-    let other_chk = e.start_job("app-2");
-    e.submit(CARD, HEAD, BASE);
-    assert_eq!(e.state.cards[CARD].stage, Stage::Checks);
-    assert!(matches!(e.state.cards[CARD].gates.slot_wait, Some(Purpose::Check { .. })));
+    for card in ["app-2", CARD] {
+        e.submit(card, HEAD, BASE);
+        e.fetch(BASE);
+        e.candidate(card, HEAD, BASE, HEAD, HEAD);
+    }
+    let other = e.start_job("app-2");
+    assert!(matches!(e.state.cards[CARD].gates.slot_wait, Some(Purpose::TrainRun { checks: true, .. })));
     e.config.pools.insert("codex".into(), PoolConfig { monthly: Some(1), ..Default::default() });
     e.set_pair(BUILDER, Cli::Codex, None, 0);
     e.say("builder", "FIX-IT");
@@ -252,7 +268,7 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     let bundle = e.start_job(CARD);
     let d = stop_card(&mut e);
     assert_stop_requested(&d, &e, &bundle);
-    e.finish(other_chk, checks(HEAD, IMAGE, 0), vec![]);
+    e.finish(other, run(HEAD, HEAD, IMAGE, 0, true), vec![]);
     e.send(Event::JobEnded { id: bundle, end: JobEnd::Stopped });
     e.resume(CARD);
     assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
@@ -260,30 +276,9 @@ fn resuming_card_reruns_check_saves_head_first_and_reverifies_merging() {
     e.send(Event::Tick);
     assert!(matches!(e.work(CARD), Purpose::Bundle { base_in: None, refresh: None, .. }));
     e.capture_head(CARD, "second", BASE, "second");
-    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
-    e.send(Event::Tick);
-    assert!(matches!(e.work(CARD), Purpose::Check { head, .. } if head == "second"));
-
-    let mut e = Engine::local().with_suite();
-    e.verify(CARD, HEAD, BASE);
-    let old_clone = match &e.state.cards[CARD].landing {
-        Some(mork_types::landing::Landing::Test(k) | mork_types::landing::Landing::Prepare(k)) => k.clone,
-        other => panic!("expected candidate, got {other:?}"),
-    };
-    let suite = e.start_job(CARD);
-    let d = stop_card(&mut e);
-    assert_stop_requested(&d, &e, &suite);
-    e.send(Event::JobEnded { id: suite, end: JobEnd::Stopped });
-    e.resume(CARD);
-    assert!(e.state.cards[CARD].failed_job.is_none());
-    assert!(matches!(e.state.cards[CARD].landing, Some(mork_types::landing::Landing::Fetch { .. })));
-    assert!(e.pending().any(|a| matches!(a.what, ActionWhat::Fetch { .. })));
-    e.now += 1;
     e.fetch(BASE);
-    assert!(matches!(
-        e.work(CARD),
-        Purpose::Candidate { head, on, clone, .. } if head == HEAD && on == BASE && *clone != old_clone
-    ));
+    e.send(Event::Tick);
+    assert!(matches!(e.work(CARD), Purpose::Candidate { head, .. } if head == "second"));
 }
 
 fn stop_r1(e: &mut Engine) {

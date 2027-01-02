@@ -2,7 +2,7 @@
 //! up, its jobs stop. A result for a given-up candidate counts for nothing.
 
 use mork_types::ask::AskKind;
-use mork_types::card::{Candidate, Card, Landing};
+use mork_types::card::{Candidate, Card, Landing, Mode};
 use mork_types::state::Job;
 use mork_types::work::{Made, Purpose};
 use mork_types::{CardId, Sha};
@@ -11,7 +11,7 @@ use serde_json::json;
 use super::members::{hold, say};
 use super::order::{candidate, is_train, place};
 use super::train::maintain;
-use crate::container::{clones, verify};
+use crate::container::verify;
 use crate::decide::{Ctx, Intent};
 use crate::post::Poster;
 use crate::state::Change;
@@ -49,14 +49,13 @@ fn begin(p: &mut Poster<'_>, mut c: Card, at: i64, on: Sha, queue: bool, approve
         install_failed: false,
         image: None,
         recheck: false,
-        apart: false,
     };
     c.landing = Some(Landing::Prepare(k));
     // An approved head is the commit pushed last itself.
     let pushed = if approved.is_some() { None } else { c.pushed.clone() };
     p.put_card(c);
     p.journal("merge.slot", Some(id.as_str()), json!({"on": on, "queue": queue}));
-    p.intent(Intent::StartJob { purpose: Purpose::Candidate { card: id, head, on, pushed, clone, retry: None } });
+    p.intent(Intent::StartJob { purpose: Purpose::Candidate { card: id, head, on, pushed, clone } });
 }
 
 /// The base's tip fetched for a card's verification, or found moved at its landing (`queue`): its candidate is made
@@ -139,11 +138,10 @@ pub(crate) fn reset(p: &mut Poster<'_>, mut c: Card) -> Card {
 /// commit it is made on may have landed meanwhile.
 pub fn current(c: &Card, purpose: &Purpose) -> bool {
     match (purpose, &c.landing) {
-        (Purpose::Candidate { head, clone, retry: None, .. }, Some(Landing::Prepare(k))) => {
+        (Purpose::Candidate { head, clone, .. }, Some(Landing::Prepare(k))) => {
             k.clone == *clone && k.approved.as_ref().or(c.head.as_ref()) == Some(head)
         }
-        (Purpose::TrainRun { commit, clone, .. }, Some(Landing::Test(k)))
-        | (Purpose::Candidate { head: commit, clone, retry: Some(_), .. }, Some(Landing::Test(k))) => {
+        (Purpose::TrainRun { commit, clone, .. }, Some(Landing::Test(k))) => {
             k.clone == *clone && k.commit.as_ref() == Some(commit)
         }
         _ => false,
@@ -177,13 +175,6 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
     if !current(&c, purpose) {
         return;
     }
-    if let (Purpose::Candidate { on, retry: Some(retry), .. }, Some(Landing::Test(k))) = (purpose, c.landing.as_ref()) {
-        if m.commit != k.commit || m.tree != k.tree || !m.conflicts.is_empty() {
-            return hold(p, c, purpose.clone(), AskKind::Error, "the fresh clone did not match its candidate");
-        }
-        let k = k.clone();
-        return super::runs::start(p, c, k, on.clone(), retry.checks, retry.test.clone(), ctx);
-    }
     let Some(Landing::Prepare(mut k)) = c.landing.clone() else { return };
     let project = c.project.clone();
     if !m.conflicts.is_empty() && crate::reviews::gate::entry(&c) {
@@ -202,11 +193,12 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
         }
         return maintain(p, project.as_str(), ctx);
     }
-    k.apart = verify::takes(&c, &k, &m);
     let (Some(commit), Some(tree)) = (m.commit, m.tree) else {
         return hold(p, c, purpose.clone(), AskKind::Error, "its candidate named no commit or tree");
     };
-    if clones::by_builder(&c) && !k.apart && c.head.as_ref() != Some(&commit) {
+    // A commit made on the PR's head, which was approved or which the builder's head lacks, is verified as Mork made it.
+    let on_pr = k.approved.is_some() || m.onto_pushed;
+    if c.mode == Mode::Full && !on_pr && c.head.as_ref() != Some(&commit) {
         rejoin(p, c, "the base moved", k.on, ctx);
         return maintain(p, project.as_str(), ctx);
     }
@@ -225,8 +217,8 @@ pub fn made(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, m: Made, ctx: Ct
     maintain(p, project.as_str(), ctx);
 }
 
-/// A container card's commit lacks the base's tip: its builder merges it, since what runs in its clone is only ever a
-/// commit taken from there.
+/// A full card's head lacks the base's tip: its builder merges every moved base itself, one that Git merges cleanly too,
+/// and the new commit is verified from the start.
 pub(super) fn rejoin(p: &mut Poster<'_>, mut c: Card, why: &str, tip: Sha, ctx: Ctx<'_>) {
     let base = ctx.config.projects.get(&c.project).map_or("the base", |x| x.base.as_str());
     let head = c.head.as_ref().map_or("?", Sha::short);

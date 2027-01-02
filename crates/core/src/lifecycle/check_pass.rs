@@ -7,7 +7,7 @@ use mork_types::config::Config;
 use mork_types::work::CheckRun;
 
 use super::gates::has_checks;
-use crate::container::runs;
+use crate::container::verify;
 use crate::decide::Ctx;
 use crate::post::Poster;
 use crate::state::State;
@@ -16,7 +16,7 @@ use crate::state::State;
 fn now(state: &State, card: &Card, config: &Config) -> Option<ChecksBy> {
     let checks = config.projects.get(&card.project)?.active_checks()?;
     let mut by = checks.by();
-    by.image = Some(runs::image(state, card)?.to_owned());
+    by.image = Some(verify::image(state, card)?.to_owned());
     Some(by)
 }
 
@@ -24,11 +24,6 @@ fn now(state: &State, card: &Card, config: &Config) -> Option<ChecksBy> {
 pub(crate) fn stands(p: &Poster<'_>, card: &Card, pass: Option<&CheckPass>, commit: &Sha, ctx: Ctx<'_>) -> bool {
     !has_checks(card, ctx)
         || pass.is_some_and(|x| x.commit == *commit && now(p.state, card, ctx.config).as_ref() == Some(&x.by))
-}
-
-/// Whether the submitted head needs no run of the checks.
-pub fn head_stands(p: &Poster<'_>, card: &Card, ctx: Ctx<'_>) -> bool {
-    card.head.as_ref().is_some_and(|head| stands(p, card, card.gates.pass.as_ref(), head, ctx))
 }
 
 /// The pass that a run which found nothing earns against `base`; none for a run an older build launched.

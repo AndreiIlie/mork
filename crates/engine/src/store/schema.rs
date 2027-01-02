@@ -7,7 +7,7 @@ pub const OLDEST: u32 = 55;
 
 /// Raise it before storing anything that an older build can't read. Owed work is keyed by its own JSON: dropping or renaming
 /// a field of `Purpose` needs a step in `upgrade` too, or the old row is owed again at every start.
-pub const NEWEST: u32 = 98;
+pub const NEWEST: u32 = 99;
 
 /// The first version without the delegation levels: an older state is taken over only with nothing live.
 pub const DRAINED: u32 = 76;
@@ -26,6 +26,9 @@ pub const HOST_GONE: u32 = 96;
 
 /// The first version with the PA rooms' tables. A state read before its upgrade has none.
 pub const ROOMS: u32 = 98;
+
+/// The first version whose full cards run their install, checks and suite in verification containers alone.
+pub const VERIFIED_APART: u32 = 99;
 
 const V31: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);

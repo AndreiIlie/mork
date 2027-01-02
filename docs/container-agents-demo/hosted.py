@@ -11,28 +11,21 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
 import forges
-from builder import CHECKS, FOUND, HAND, MARK, PLANTED, SCRIPT, finding, ours, results, work
+from builder import (
+    CHECKS, COMMAND, FOUND, HAND, MARK, PLANTED, SCRIPT, WAITS, candidate, finding, gone, installs_alone, let,
+    noted, ours, results, under_way, work,
+)
 from common import (
     BIN, HOME, IMAGE, ROOT, TOOLS, board, check, container, ctl, did, docker, entities, git, held_with, idle,
     inside, kill_main, line, log, messages, play, processes, resume, rows, run_inside, scene, sign_in, start, stuck,
     tell, turns, wait, within, write,
 )
 from forges import APPROVER, BITBUCKET_TOKEN, BOT, MERGE_TOKEN, OWNER, RECEIVED, TOKEN, FakeBitbucket, FakeGitHub
-from review import candidate, gone, let, under_way
 
 CONFIG = f"{ROOT}/mork.toml"
 SUITE = "sh tools/test.sh"
 SECTION = f'container = {{ image = "{IMAGE}" }}\n'
 OUTLINE = "'Only | Add a file | backend=2.0'"
-# Each notes the commit it runs on. The checks and the suite wait for the scenario in a container that no seat has: a
-# seat's stand-in leaves a folder in its home.
-COMMAND = """set -e
-%(planted)s
-echo "%(name)s $(git rev-parse HEAD)" >> "$HOME/runs"
-%(waits)s
-%(does)s
-"""
-WAITS = 'test -e "$HOME/demo" || until test -e "$HOME/go-%s"; do sleep 0.1; done'
 WHY = "the suite found what it refuses"
 COMMANDS = {
     "install": "mkdir -p node_modules && echo installed > node_modules/installed",
@@ -161,9 +154,8 @@ class Full:
         return [m for m in messages(text) if (m["place"], m["to"], m["from"]) == (self.id, "builder", "engine")]
 
     def log_named(self):
-        """The path of the failed suite's whole log, as the builder was last told it from its clone's root."""
-        path = self.told("The full log: ")[-1]["text"].split("The full log: ", 1)[1].splitlines()[0]
-        return path.removesuffix(" in your clone")
+        """The path of the failed suite's whole log in the builder's container, as it was last told it."""
+        return self.told("The full log: ")[-1]["text"].split("The full log: ", 1)[1].splitlines()[0]
 
     def asks(self, kind):
         return [a for a in entities("ask") if a["open"] and a["place"] == self.id and a["kind"] == kind]
@@ -187,6 +179,13 @@ class Full:
         before = self.head
         self.seat_takes(self.builder, step, "built", run, review=2.0)
         return wait(f"{self.id}'s commit of {step} to be taken", lambda: self.head != before and self.head)
+
+    def runs(self, commit):
+        """Lets the checks and the suite go on in the verification container of the builder's own commit."""
+        at, _ = candidate(self.id)
+        if at != commit:
+            raise RuntimeError(f"{self.id}'s verification container stands at {at}, not at {commit}")
+        let("checks", "test", of=self.id)
 
     def quiet(self):
         """Mork has asked the builder, once, to carry on a card where nothing moves, and that turn is over."""
@@ -415,6 +414,7 @@ def conflicting(full, name, base, scene_words):
           full.there("for-each-ref", "refs/remotes"))
     merged = full.builds("merge-theirs", f"! git merge -q {commit}", f"echo both > {name}.txt", f"git add {name}.txt",
                          "git commit -q --no-edit")
+    full.runs(merged)
     full.passes(merged)
     pr = full.published(merged)
     check(f"{scene_words}: the merged commit passes and updates the same PR, on top of the outside commit",
@@ -449,6 +449,7 @@ def failing(full):
     check("the card's one clone is in its builder's container, and the host has none",
           full.there("branch", "--show-current") == full.branch and not os.path.exists(f"{HOME}/clones/{full.id}"))
     head = full.builds("one", "echo wrong > one.txt", "echo yes > fail-suite.txt", "git add -A", "git commit -qm One")
+    full.runs(head)
     foreman = full.round_on(head)
     gate, reviewer = foreman.split("/")[0], f"{foreman.split('/')[0]}/reviewer-1"
     look = line(reviewer, "look", outcome="review-fail", run=[f"cd {full.clone} && {c}" for c in finding(
@@ -464,8 +465,8 @@ def failing(full):
     check("the builder gets the failed suite and the reviewer's finding", "The suite failed" in told[0]["text"]
           and [r["passed"] for r in results("suite.result") if head in (r["head"], r.get("commit"))] == [False],
           told[0]["text"])
-    check("the whole log it is told of is in its clone", full.log_named().startswith(".git/")
-          and WHY in run_inside(full.builder, "cat", f"{full.clone}/{full.log_named()}").stdout, full.log_named())
+    check("the whole log it is told of is in its own container",
+          WHY in run_inside(full.builder, "cat", full.log_named()).stdout, full.log_named())
     check("and nothing was published: the forge has no branch, no push and no PR",
           forge.branches() == ["master"] and not forge.pushed(full.branch) and not forge.prs() and not forge.opened(),
           forge.branches())
@@ -479,6 +480,7 @@ def publishing(full, gate, foreman, reviewer):
     proof = f"sh {FOUND}/existing/1/index.sh"
     head = full.builds("fix", f"! {proof}", "echo fixed > one.txt", "git rm -q fail-suite.txt", proof, "git add -A",
                        "git commit -qm Fix")
+    full.runs(head)
     full.round_on(head)
     again_ = line(reviewer, "again", outcome="review-pass",
                   run=[f"cd {full.clone} && {c}" for c in (proof, f"mork ctl resolve {gate} 1")])
@@ -505,9 +507,10 @@ def publishing(full, gate, foreman, reviewer):
           and forge.opened() == 1 and len(forge.prs()) == pr == 1, (forge.pushed(full.branch), forge.opened()))
     ran = {kind: [r.get("image") for r in tied(kind, head)] for kind in ("checks.result", "suite.result")}
     image = docker("image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip()
-    check("its head is the commit that passed the checks, the suite and the review, in the builder's container",
+    check("its head is the commit that passed the checks, the suite and the review, and the builder's container ran only"
+          " the install",
           forge.head(pr) == head == full.there("rev-parse", "HEAD") and all(set(v) == {image} for v in ran.values())
-          and f"test {head}" in inside(full.builder, "sh", "-c", 'cat "$HOME/runs"')[1], ran)
+          and installs_alone(full.builder), ran)
     return pr, head
 
 
@@ -591,6 +594,7 @@ def outside_pushes(forge):
     full.starts()
     base = forge.tip("master")
     head = full.builds("two", "echo ours > two.txt", "git add two.txt", "git commit -qm Two")
+    full.runs(head)
     full.passes(head)
     pr = full.published(head)
     commit = forge.outside(full.branch, "origin/master", "Rewrite the branch", two_txt="ours\n", needs_txt="gives\n")
@@ -606,7 +610,7 @@ def outside_pushes(forge):
     check("acknowledged, Mork's merge of both heads is checked in a verification container, and nothing is published",
           seen == {commit, head} and forge.pushed(full.branch) == [head] and forge.merges(pr) == 0, seen)
     full.replaced("anew")
-    ran = inside(full.builder, "sh", "-c", 'cat "$HOME/runs"')[1].splitlines()
+    ran = noted(full.builder)
     check("Docker loses the builder's container during that run: the next one gets the project's install, and the run"
           " goes on", ran == [f"install {head}"] and container(full.verify)["name"] == box["name"], ran)
     let("checks", "test", of=full.id)
@@ -643,6 +647,7 @@ def on_github(forge):
     full.starts()
     github.opening.arm()
     head = full.builds("one", "echo ours > one.txt", "git add one.txt", "git commit -qm One")
+    full.runs(head)
     full.passes(head)
     wait("the PR's opening", github.opening.reached.is_set)
     kill_main()

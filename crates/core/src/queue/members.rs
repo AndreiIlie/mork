@@ -1,4 +1,4 @@
-//! A card's membership of its merge queue (fac-10, fac-375): verified once its gates pass, it enters at the back; a
+//! A card's membership of its merge queue (fac-10, fac-375): verified once submitted, it enters at the back; a
 //! run that can't be trusted holds it, with a red ask, until `/resume`; it leaves without its candidate.
 
 use mork_types::action::{Action, ActionStatus};
@@ -6,7 +6,7 @@ use mork_types::ask::{AskKind, Color};
 use mork_types::card::{Card, FixImport, Landing, Stage};
 use mork_types::state::{MessageKind, Sender};
 use mork_types::suites::Told;
-use mork_types::work::{Purpose, TrainRetry};
+use mork_types::work::Purpose;
 use mork_types::{CardId, Sha};
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ use crate::post::Poster;
 use crate::state::State;
 
 /// `merge <card>`, past the buzz (3.6.2): a card merging is told where its landing stands; one at
-/// `ready`, which an own card leaves for its verification when its gates pass, starts it.
+/// `ready`, which an own card leaves for its verification at once, starts it.
 pub fn admit(state: &State, card: &str, ctx: Ctx<'_>) -> Decision {
     let id = CardId::new(card);
     let Some(c) = state.cards.get(&id).cloned() else { return Decision::refused(format!("no card `{card}`")) };
@@ -32,7 +32,7 @@ pub fn admit(state: &State, card: &str, ctx: Ctx<'_>) -> Decision {
     }
     let passed = |h: &Sha| c.gates.passed.as_ref() == Some(h);
     if c.head.clone().filter(passed).is_none() {
-        return Decision::refused(format!("{card} has no head that passed its checks to merge"));
+        return Decision::refused(format!("{card} has no submitted head to merge"));
     }
     if c.stage != Stage::Ready {
         return Decision::refused(format!("{card} isn't ready: it is at {}", c.stage.as_str()));
@@ -69,7 +69,7 @@ fn step(l: Option<&Landing>) -> &'static str {
 /// The headline of the notice that a card's verification started.
 pub const VERIFICATION_STARTED: &str = "verification started";
 
-/// An own card whose gates passed is verified on its base, no `/merge` waited for (fac-68, decision 3): its
+/// An own card's submitted head is verified on its base, no `/merge` waited for (fac-68, decision 3): its checks, its
 /// round and its suite, then the back of its project's merge queue, or its PR (fac-375).
 pub fn enter(p: &mut Poster<'_>, mut c: Card, ctx: Ctx<'_>) {
     let (id, project) = (c.id.clone(), c.project.clone());
@@ -120,7 +120,6 @@ pub fn retry(p: &mut Poster<'_>, card: &CardId, purpose: &Purpose, ctx: Ctx<'_>)
         | Purpose::Bundle { .. }
         | Purpose::SeatClone { .. }
         | Purpose::Opening { .. }
-        | Purpose::Check { .. }
         | Purpose::Build { .. } => super::leases::start_job(p, purpose.clone(), ctx),
     }
 }
@@ -232,31 +231,20 @@ pub fn job_failed(p: &mut Poster<'_>, mut c: Card, purpose: &Purpose, words: &st
         false if untrusted => AskKind::Checks,
         false => AskKind::Error,
     };
-    let retry = if cut || crate::container::verify::serves(&c) { fresh_train_retry(p, &mut c, purpose) } else { None };
-    hold(p, c, retry.unwrap_or_else(|| purpose.clone()), kind, &why);
+    let retry = anew(p, &mut c, purpose);
+    hold(p, c, retry, kind, &why);
 }
 
-/// The same run of a candidate made anew: what a held run left can't stop the next. A verification container's is in a new
-/// one, whose clone needs no candidate made again.
-pub(super) fn fresh_train_retry(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Option<Purpose> {
-    let Purpose::TrainRun { card, commit, on, clone, checks, test, .. } = purpose else { return None };
-    let Some(Landing::Test(k)) = &mut c.landing else { return None };
-    k.clone = p.now.max(clone.saturating_add(1));
-    let (clone, apart) = (k.clone, k.apart);
-    if crate::container::verify::serves(c) {
+/// What `/resume` runs after a held job: a candidate's run again in a new container, where nothing that the held one left
+/// can stop it, and any other job as it was.
+pub(super) fn anew(p: &mut Poster<'_>, c: &mut Card, purpose: &Purpose) -> Purpose {
+    let mut again = purpose.clone();
+    if let (Purpose::TrainRun { clone, .. }, Some(Landing::Test(k))) = (&mut again, &mut c.landing) {
+        k.clone = p.now.max(clone.saturating_add(1));
+        *clone = k.clone;
         crate::container::verify::given_up(p, c);
-        let (card, commit, on, test) = (card.clone(), commit.clone(), on.clone(), test.clone());
-        return Some(Purpose::TrainRun { card, commit, on, clone, checks: *checks, test, apart });
     }
-    // The run's base is pinned even if the queue has since moved to an equivalent tree.
-    Some(Purpose::Candidate {
-        card: card.clone(),
-        head: commit.clone(),
-        on: on.clone(),
-        pushed: None,
-        clone,
-        retry: Some(TrainRetry { checks: *checks, test: test.clone() }),
-    })
+    again
 }
 
 /// Leaves verification or the merge queue without waking any seat, returning the candidate's base tip (fac-680).

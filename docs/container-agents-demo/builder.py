@@ -8,7 +8,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import common
@@ -19,6 +18,7 @@ from common import (
 )
 
 BUILDER, RESEARCHER = f"{CARD}/builder", f"{CARD}/researcher-1"
+VERIFY = f"{CARD}/verify"  # What the container of the project's commands is recorded under: no seat has this key.
 REVIEW = f"branch-demo-{CARD}"  # The card of its review, named after its branch.
 FOREMAN, REVIEWER, SECOND = (f"{REVIEW}/{name}" for name in ("foreman", "reviewer-1", "reviewer-2"))
 CLONE, MIRROR, SPARE = "/work/demo", f"{HOME}/mirrors/demo", f"{ROOT}/spare.git"
@@ -40,20 +40,22 @@ PLANTING = ["mkdir -p .git/hooks",
 SCRIPT = '#!/bin/sh\ntest "$(cat one.txt)" = "$(cat "$(dirname "$0")/wanted")"\n'
 OUTLINE = ["'First part | Add one file | backend=2.0'", "'Second part | Add another | backend=2.0'"]
 BACKED_UP = 'forge = { kind = "local", backup = "spare" }'
-# The project's own commands, by the settings that name them. The suite leaves a report that Git sees at first.
+# The project's own commands, by the settings that name them. The suite leaves a file that Git sees, which is no fault in
+# a clone made for it alone.
 CHECKS = 'test "$#" -eq 0 && sh tools/checks.sh'
 COMMANDS = {
     "install": "echo installed > node_modules/installed",
     "checks": 'test "$#" -eq 0',
     "test": "echo passed > report.txt",
 }
-# Each notes the commit it runs on, and goes on once nothing in its home holds it.
+# Each notes the commit it runs on. The checks and the suite then wait for `let`.
 COMMAND = """set -e
 %(planted)s
 echo "%(name)s $(git rev-parse HEAD)" >> "$HOME/runs"
-while test -e "$HOME/hold-%(name)s"; do sleep 0.1; done
+%(waits)s
 %(does)s
 """
+WAITS = 'until test -e "$HOME/go-%s"; do sleep 0.1; done'
 
 
 def card():
@@ -106,13 +108,48 @@ def noted(seat=BUILDER):
     return text.splitlines() if code == 0 else []
 
 
-def under_way(name, head):
-    """Waits until that command runs on the commit. It goes on once `release` is called."""
-    wait(f"the {name} to begin", lambda: noted()[-1] == f"{name} {head}")
+def candidate(of=CARD):
+    """The commit that the card's candidate is, and its container, once that has a clone and nothing older is left."""
+    def ready():
+        # A held run gives its candidate a new tag at once, while the container it was in is only removed a little later.
+        made = [c for c in entities("container") if c["agent"] == f"{of}/verify"]
+        its = next(c for c in entities("card") if c["id"] == of)
+        tag = (its.get("landing") or {}).get("clone")  # None before the card has a candidate.
+        fits = lambda c: tag and c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
+        return len(made) == 1 and fits(made[0]) and made
+
+    box = wait(f"{of}'s verification container", ready)[0]
+    return box["stands"], box
 
 
-def release(name):
-    inside(BUILDER, "sh", "-c", f'rm "$HOME/hold-{name}"')
+def let(*names, of=CARD):
+    """Has those commands go on in the card's verification container, now or once they begin."""
+    for name in names:
+        code, said = inside(f"{of}/verify", "sh", "-c", f': > "$HOME/go-{name}"')
+        if code:
+            raise RuntimeError(f"{of} {name} can't go on: {said}")
+
+
+def under_way(name, commit, of=CARD):
+    wait(f"{of} {name} to begin", lambda: noted(f"{of}/verify")[-1:] == [f"{name} {commit}"])
+
+
+def gone(box, patience=30, losing=True):
+    """Whether nothing is left of a container, in Docker, its network, Mork's records or its folder."""
+    left = lambda: (any(c["name"] == box["name"] for c in entities("container"))
+                    or docker("container", "inspect", box["id"], ok=False).returncode == 0
+                    or docker("network", "inspect", box["name"], ok=False).returncode == 0
+                    or os.path.exists(f"{HOME}/containers/{box['name']}"))
+    try:
+        return bool(wait(f"{box['name']} to go", lambda: not left(), patience=patience, losing=losing))
+    except TimeoutError as e:
+        print(e)
+        return False
+
+
+def installs_alone(seat=BUILDER):
+    """Whether the builder's own container ran nothing of the project's but its install."""
+    return all(ran.startswith("install ") for ran in noted(seat))
 
 
 def rounds():
@@ -180,7 +217,9 @@ def prepare():
     write(f"{ROOT}/repo/.gitignore", "node_modules/\n")
     os.makedirs(f"{ROOT}/repo/tools")
     for name, does in COMMANDS.items():
-        write(f"{ROOT}/repo/tools/{name}.sh", COMMAND % {"planted": PLANTED, "name": name, "does": does})
+        waits = "" if name == "install" else WAITS % name
+        text = COMMAND % {"planted": PLANTED, "name": name, "waits": waits, "does": does}
+        write(f"{ROOT}/repo/tools/{name}.sh", text)
     git("add", "-A")
     git("commit", "-qm", "Add the project's commands")
     git("init", "-q", "--bare", SPARE)
@@ -335,46 +374,47 @@ def losing(head, tip):
 
 
 def voiding(tip):
-    scene("7. The last commit is checked and tested in its builder's clone, and a file that a run leaves there voids it")
+    scene("7. The last commit is checked in a container of its own, and a run that changes a tracked file counts for nothing")
     ends("plan-2", "brief-ready")
     wait("the request to build", lambda: len(asked("Build it")) == 2)
     idle(BUILDER)
     wait("the researcher's container to go", lambda: len(entities("container")) == 1)
-    ends("three", "built", ["git merge -q --no-edit origin/master", "echo three > three.txt", "git add three.txt",
-                            "git commit -qm Three"], review=2.0)
-    told = wait("the builder to be told", lambda: messages("counts for nothing"))
-    idle(BUILDER)
+    ends("three", "built", ["git merge -q --no-edit origin/master", "echo three > three.txt",
+                            "echo 'echo more >> three.txt' >> tools/checks.sh", "git add -A", "git commit -qm Three"],
+         review=2.0)
     head = there("rev-parse", "HEAD")
-    check("the commit with the newer base was taken, and the checks, the install and the suite ran on it there",
-          head == card()["head"] == mirrored(TAKEN) and there("merge-base", head, tip) == tip
-          and noted()[-3:] == [f"{name} {head}" for name in ("checks", "install", "test")], noted())
-    check("the suite's report voids it: the file is named and stays, no result is recorded, and the card is back at build",
-          len(told) == 1 and "report.txt" in told[0]["text"] and there("status", "--porcelain") == "?? report.txt"
-          and not results("suite.result") and card()["stage"] == "build", told[0]["text"])
-    round_asked(1)
-    common.PLACES[FOREMAN] = REVIEW
-    check("the review's round, which began beside the suite in a container of its own, stays open",
-          rounds()[0]["commit"] == head == there("rev-parse", "HEAD", seat=FOREMAN) and not rounds()[0].get("verdict"))
+    at, box = candidate()
+    under_way("checks", at)
+    check("the commit with the newer base was taken, and the install and the checks run on it in a container of their own",
+          at == head == card()["head"] == mirrored(TAKEN) and there("merge-base", head, tip) == tip
+          and box["id"] != container(BUILDER)["id"]
+          and noted(VERIFY) == [f"{name} {head}" for name in ("install", "checks")], noted(VERIFY))
+    let("checks")
+    told = wait("the builder to be told", lambda: [m for m in messages("counts for nothing") if m["to"] == "builder"])
+    idle(BUILDER)
+    ended = [(r["head"], r["result"]) for r in results("checks.result")]
+    check("the checks change a file that the commit holds: the builder is told which, and the card is back at build",
+          len(told) == 1 and "three.txt" in told[0]["text"] and ended == [(head, "void")]
+          and card()["stage"] == "build", told[0]["text"])
+    check("no round was asked, the container is gone, and the builder's own is as it was",
+          not rounds() and gone(box) and there("status", "--porcelain") == "" and installs_alone(), noted())
 
 
 def joining():
-    scene("8. The checks outlive their Mini-Mork, and a base that moves meanwhile comes back to the builder")
-    ends("ignored", "built", ['touch "$HOME/hold-checks"', "echo report.txt >> .gitignore", "git add .gitignore",
-                              "git commit -qm 'Ignore the report'"], review=2.0)
-    head = there("rev-parse", "HEAD")
-    under_way("checks", head)
+    scene("8. A base that moved comes back to the builder before anything runs")
     tip = move_base("newest.txt")
-    kill_mini(BUILDER)
-    release("checks")
+    runs = lambda: [j for what, j in work() if what == "train-run"]
+    before = len(runs())
+    ends("restored", "built", ["git checkout -q origin/master -- tools/checks.sh",
+                               "git commit -qm 'Have the checks write nothing'"], review=2.0)
     told = wait("the request to join the base", lambda: asked("Join the base"))
     idle(BUILDER)
+    head = there("rev-parse", "HEAD")
     check("it is asked to merge the newer base, which its clone has beside its branch",
           len(told) == 1 and tip in told[0]["text"] and there("rev-parse", "refs/remotes/origin/master") == tip,
           told[0]["text"])
-    check("the checks, whose Mini-Mork was killed while they ran, ran once and count once",
-          noted().count(f"checks {head}") == 1 == counted("checks.result", head), noted())
-    check("Mork merged nothing there, and no suite ran", noted()[-1] == f"checks {head}"
-          and there("rev-parse", "HEAD") == head and there("status", "--porcelain") == "", noted()[-1])
+    check("Mork merged nothing there, and nothing ran on that commit", head == card()["head"]
+          and there("status", "--porcelain") == "" and len(runs()) == before, len(runs()) - before)
     return tip
 
 
@@ -384,42 +424,49 @@ def ours(text):
 
 
 def passing(tip):
-    scene("9. The next round begins beside the suite, which ends while Mork is away, and what passes is tied to one"
-          " commit, image and command")
-    ends("joined", "built", ['touch "$HOME/hold-test"', "git merge -q --no-edit origin/master"], review=2.0)
+    scene("9. The checks outlive their Mini-Mork and the suite outlives Mork, and what passes is tied to one commit, image"
+          " and command")
+    ends("joined", "built", ["git merge -q --no-edit origin/master"], review=2.0)
     head = there("rev-parse", "HEAD")
+    at, box = candidate()
+    under_way("checks", head)
+    check("no review round is asked before the checks passed", at == head and not rounds())
+    kill_mini(VERIFY)
+    let("checks")
     under_way("test", head)
-    round_asked(2)
+    ran = [f"{name} {head}" for name in ("install", "checks", "install", "test")]
+    check("the checks, whose Mini-Mork was killed while they ran, ran once and count once",
+          noted(VERIFY) == ran and counted("checks.result", head) == 1, noted(VERIFY))
+    round_asked(1)
+    common.PLACES[FOREMAN] = REVIEW
     check("while the suite runs, the review's foreman is asked for a round, in a clone of its own at that commit",
-          noted()[-1] == f"test {head}" and rounds()[1]["commit"] == head == there("rev-parse", "HEAD", seat=FOREMAN)
-          and there("branch", "--show-current", seat=FOREMAN) == "" and container(FOREMAN)["id"] != container(BUILDER)["id"],
-          there("status", "-sb", seat=FOREMAN))
+          noted(VERIFY) == ran and rounds()[0]["commit"] == head == there("rev-parse", "HEAD", seat=FOREMAN)
+          and there("branch", "--show-current", seat=FOREMAN) == ""
+          and len({container(s)["id"] for s in (FOREMAN, BUILDER, VERIFY)}) == 3, there("status", "-sb", seat=FOREMAN))
     first = prompts(FOREMAN, 0)[0]
     check("nothing was installed in it, and its first turn is told so and given the project's commands",
           not noted(FOREMAN) and "Mork installed nothing in your clone" in first
           and all(f"`{cmd}`" in first for cmd in ("sh tools/install.sh", CHECKS, "sh tools/test.sh")))
+    suites = lambda: [j for what, j in work() if what == "train-run" and j["purpose"].get("test")]
     tell(BUILDER, "meanwhile", outcome="working")
-    sent = time.time() * 1000
-    suites = lambda: [j for what, j in work() if what == "train-run"]
-    before, requests = len(suites()), len(turns(FOREMAN))
-    during = ends_without_mork(suites()[-1], lambda: release("test"))
     did(BUILDER, "meanwhile")
+    check("the builder answers a message while the suite runs", not suites()[-1].get("settled"))
+    requests = len(turns(FOREMAN))
+    during = ends_without_mork(suites()[-1], lambda: let("test"))
+    wait("the suite's result", lambda: results("suite.result"))
     check("Mork was killed during the suite, which ended without it: it ran once and counts once",
-          during and noted().count(f"test {head}") == 1 == counted("suite.result", head) and len(suites()) == before,
-          (noted(), len(suites()) - before))
-    check("and the round isn't asked again", len(rounds()) == 2 and len(turns(FOREMAN)) == requests,
-          len(turns(FOREMAN)) - requests)
+          during and len(suites()) == 1 == counted("suite.result", head), len(suites()))
+    check("the container went with the suite's end, the round isn't asked again, and the builder's own ran only installs",
+          gone(box) and len(rounds()) == 1 and len(turns(FOREMAN)) == requests and installs_alone(),
+          (len(turns(FOREMAN)) - requests, noted()))
     image = docker("image", "inspect", "--format", "{{.Id}}", IMAGE).stdout.strip()
     check("the commit is the one taken, with the newest base",
           head == card()["head"] == mirrored(TAKEN) and there("merge-base", head, tip) == tip)
     of = lambda kind: [(r["head"], r["image"], r["command"]) for r in results(kind)]
-    check("the journal ties the checks of three commits, and the one suite that counts, to one image and their commands",
-          len({at for at, _, _ in of("checks.result")}) == 3
+    check("the journal ties the checks of two commits, and the one suite, to one image and their commands",
+          len({at for at, _, _ in of("checks.result")}) == 2
           and {(i, c) for _, i, c in of("checks.result")} == {(image, CHECKS)}
           and of("suite.result") == [(head, image, "sh tools/test.sh")], of("checks.result") + of("suite.result"))
-    ran, turn = suites()[-1], turns(BUILDER)[-1]
-    check("a message sent to the builder during the suite waited for its end",
-          sent < ran["settled_ms"] <= turn["spec"]["created_ms"], (sent, ran["settled_ms"], turn["spec"]["created_ms"]))
     return head
 
 
@@ -502,9 +549,11 @@ def correcting(head, theirs, first, own, completed):
     proof = f"sh {FOUND}/existing/{first}/index.sh"
     ends("fix", "built", [f"! {proof}", "echo fixed > one.txt", proof, "echo too >> two.txt", *bringing(lambda hook: PLANTED),
                           "git commit -qam 'Fix both files and bring hooks'"], review=2.0)
-    round_asked(3)
+    candidate()
+    let("checks", "test")
+    round_asked(2)
     fixed = there("rev-parse", "HEAD")
-    seen = lambda seat: (there("rev-parse", "HEAD", seat=seat), there("rev-parse", "refs/rounds/2", seat=seat))
+    seen = lambda seat: (there("rev-parse", "HEAD", seat=seat), there("rev-parse", "refs/rounds/1", seat=seat))
     check("the foreman's clone moved to the new commit before the round was asked, with the last round beside it",
           rounds()[-1]["commit"] == fixed == card()["head"] and seen(FOREMAN) == (fixed, head), seen(FOREMAN))
     check("and has every finding again, the one that no verdict accepted too", numbers(FOREMAN) == ["1", "2", "3"],
@@ -590,8 +639,8 @@ def landing(fixed, own):
           says("note.md") == "note\n" and late in commits and "+loose" in says("changes.patch")
           and "theirs" not in says("changes.patch") and "index.sh" not in kept, sorted(kept))
     elsewhere = [(what, common.apart(what, j)) for what, j in work() if not j["spec"].get("container")]
-    check(f"of all {len(work())} jobs of the three cards, turns or not, four ran in no seat's container: the candidates,"
-          " which Git made in containers of their own", elsewhere == [("candidate", True)] * 4, elsewhere)
+    check(f"of all {len(work())} jobs of the three cards, turns or not, four ran in no container that Mork keeps a"
+          " record of: the candidates, which Git made in containers of their own", elsewhere == [("candidate", True)] * 4, elsewhere)
     check("nothing of those containers is left", within("them to go", lambda: not common.candidates_left()),
           common.candidates_left())
     check("no hook, setting, command or program of a clone or of the checkout was set off on the host",
@@ -689,8 +738,9 @@ def visual():
     check("replacement plan: operator approve succeeds", ok, said)
     wait("demo-3's Continue the build", lambda: len(msgs("Continue the build")) == 1)
     idle(seat)
-    take("ship", "built", ["echo report.txt >> .gitignore", "git add .gitignore",
-                           "echo visual > visual.txt", "git add visual.txt", "git commit -qm Visual"], review=2.0)
+    take("ship", "built", ["echo visual > visual.txt", "git add visual.txt", "git commit -qm Visual"], review=2.0)
+    candidate(cid)
+    let("checks", "test", of=cid)
     rev_rounds = lambda: [c["review"]["rounds"] for c in entities("card") if c["id"] == rev]
     wait("demo-3's review round 1", lambda: (r := rev_rounds()) and r[0] and r[0][-1].get("asked"))
     begun(foreman)

@@ -3,7 +3,7 @@
 
 use mork_types::AgentKey;
 use mork_types::ask::Color;
-use mork_types::card::{Card, Stage};
+use mork_types::card::{Card, Landing, Stage};
 use mork_types::view::{AgentLight, Doing, SlotState};
 
 use super::findings::folded_review;
@@ -58,9 +58,30 @@ pub fn status_lines(state: &State) -> Vec<String> {
             let light = card_light(state, c).map_or("none", color_word);
             let carries: String = c.carries.iter().map(|k| format!(" {}", k.id)).collect();
             let carries = if carries.is_empty() { carries } else { format!("  carries{carries}") };
-            format!("{}  {}{paused}  {light}  asks {asks}  {}{carries}", c.id, c.stage.as_str(), c.title)
+            let runs = verifying(state, c).map(|w| format!(" ({w})")).unwrap_or_default();
+            format!("{}  {}{runs}{paused}  {light}  asks {asks}  {}{carries}", c.id, c.stage.as_str(), c.title)
         })
         .collect()
+}
+
+// What a card's verification is at, ahead of the merge queue.
+fn verifying(state: &State, card: &Card) -> Option<&'static str> {
+    if card.stage != Stage::Merging || crate::queue::order::in_queue(card) {
+        return None;
+    }
+    let round = folded_review(state, card).and_then(|rc| rc.review.as_ref()).is_some_and(|r| r.pending().is_some());
+    match card.landing.as_ref()? {
+        Landing::Queued { .. } | Landing::Fetch { .. } | Landing::Prepare(_) => Some("checks"),
+        Landing::Test(k) if !k.checked => Some("checks"),
+        Landing::Test(_) if round => Some("review and suite"),
+        Landing::Test(_) => Some("suite"),
+        Landing::Review(_) => Some("review"),
+        Landing::HandMerged
+        | Landing::Passed(_)
+        | Landing::Published { .. }
+        | Landing::Approval { .. }
+        | Landing::Merge { .. } => None,
+    }
 }
 
 /// What an agent row says it does (5.7.4).

@@ -153,13 +153,13 @@ The last deliverable's `built` submits the finished build with the linked review
 For every project with configured checks, the engine first scans the submitted commits and their final diff for known secrets.
 The same scan runs on an integration candidate when its checks run.
 A match stops checks before review and reports the kind of secret, file, line and commit.
-Once the checks pass, or when none are configured, verification starts.
+Verification starts at once: Mork runs the configured install, checks and suite on that commit in a container of its own, never in the builder's, so neither waits for the other.
 Independent reviewers cover the complete change by topic because interactions between deliverables can first appear there.
-The review round runs on the candidate alongside the whole suite when one is configured.
+Once the checks pass, the review round runs on the candidate alongside the whole suite when one is configured.
 On a repository without PRs the verified card enters the merge queue, which lands only what its review card approved.
 On a repository with PRs, the verified change is published for the operator to merge on the forge by default or to approve when the project uses approval merging.
 
-A full card's stages are `starting`, `brief`, `build`, `checks`, `ready`, `merging` (verifying, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
+A full card's stages are `starting`, `brief`, `build`, `ready`, `merging` (verifying, its checks first, in the merge queue, or waiting outside the queue for a published PR to merge), and `done`.
 Review cards have a `review` stage, report cards have a `report` stage, and a card closed early is `closed`.
 The builder fixes failed checks and suite failures without a failed review round at once.
 Once any suite finishes, the engine normally sends a linked branch review's failed round straight to the builder with any suite failure and each open finding marked Builder decides.

@@ -3,7 +3,7 @@
 use mork_types::ask::{Ask, AskKind, Color};
 use mork_types::card::{Card, Mode, Stage};
 use mork_types::state::{Job, Settlement};
-use mork_types::work::{CheckRun, CloneStatus, Cloned, FinalRun, Made, Purpose};
+use mork_types::work::{CloneStatus, Cloned, FinalRun, Made, Purpose};
 use serde_json::{Value, json};
 
 use super::{Ctx, Decision, Intent, JobEnd};
@@ -28,7 +28,6 @@ fn what(purpose: &Purpose) -> String {
         Purpose::Clone { card, .. } => format!("the clone of {card}"),
         Purpose::Install { card, .. } => format!("the install in {card}'s clone"),
         Purpose::Bundle { card, .. } => format!("the bundle of {card}'s clone"),
-        Purpose::Check { card, head, .. } => format!("the checks of {card} on {}", head.short()),
         Purpose::Candidate { card, on, .. } => format!("the merge train's candidate of {card} on {}", on.short()),
         Purpose::TrainRun { card, commit, .. } => {
             format!("the merge train's run of {card}'s candidate {}", commit.short())
@@ -77,7 +76,7 @@ pub(crate) fn unrun(p: &mut Poster<'_>, purpose: &Purpose, words: &str) {
         let card = purpose.card().and_then(|c| p.card(c));
         failed(p, card, purpose, words);
         // It ends no job, so nothing else frees the slot it was given.
-        if let (Purpose::Check { .. } | Purpose::TrainRun { .. }, Some(card)) = (purpose, purpose.card()) {
+        if let (Purpose::TrainRun { .. }, Some(card)) = (purpose, purpose.card()) {
             crate::queue::leases::release_job_lease(p, card);
         }
     }
@@ -167,7 +166,7 @@ fn finished(
     }
     p.put_card(card.clone());
     if let Some(hit) = v["secret_hit"].as_str()
-        && matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { checks: true, .. })
+        && matches!(purpose, Purpose::TrainRun { checks: true, .. })
     {
         crate::lifecycle::gates::secret_found(p, card, purpose, hit, ctx);
         return Settlement::Applied;
@@ -191,10 +190,6 @@ fn finished(
                 crate::queue::joins::bundle_ran(p, &id, base_in.as_ref());
             }
             Err(e) => return invalid(p, card, purpose, format!("its status.json isn't valid: {e}")),
-        },
-        Purpose::Check { fork, .. } => match serde_json::from_value::<CheckRun>(v.clone()) {
-            Ok(run) => crate::lifecycle::gates::check_ended(p, card, run, fork, ctx),
-            Err(e) => return invalid(p, card, purpose, format!("its result isn't valid: {e}")),
         },
         Purpose::Candidate { .. } => match serde_json::from_value::<Made>(v.clone()) {
             Ok(m) => crate::queue::candidates::made(p, card, purpose, m, ctx),
@@ -249,7 +244,7 @@ fn invalid(p: &mut Poster<'_>, card: Card, purpose: &Purpose, words: String) -> 
 }
 
 // A cut job runs again once, on its own, unless its card is paused; a second cut in a row
-// raises a `cut` ask (1.4.6.5). A cut check runs again at once (4.7.6).
+// raises a `cut` ask (1.4.6.5).
 fn cut(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, ctx: Ctx<'_>) {
     let Some(mut c) = card else {
         crate::queue::leases::start_job(p, purpose.clone(), ctx);
@@ -269,8 +264,7 @@ fn cut(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, ctx: Ctx<'_>) 
     if let (Purpose::SeatClone { agent, .. }, 1..) = (purpose, c.job_cuts) {
         return clones::unmade(p, agent, "making its clone was cut short twice in a row");
     }
-    let check = matches!(purpose, Purpose::Check { .. });
-    if c.job_cuts >= 1 && !check {
+    if c.job_cuts >= 1 {
         if !keeps_held_run(&c, purpose) {
             c.failed_job = Some(purpose.clone());
         }
@@ -292,7 +286,7 @@ fn cut(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, ctx: Ctx<'_>) 
     crate::queue::leases::start_job(p, purpose.clone(), ctx);
 }
 
-// Checks that ended with no result can't be trusted (4.7.5); `resume` runs a failed job again (1.4.10.3).
+// `resume` runs a failed job again (1.4.10.3).
 fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str) {
     let Some(mut c) = card else {
         crate::maintenance::updates::start_failed(p, purpose, words);
@@ -328,23 +322,8 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
     if let Purpose::SeatClone { agent, .. } = purpose {
         return clones::unmade(p, agent, words);
     }
-    if let Purpose::Check { head, .. } = purpose {
-        c.gates.checking = None;
-        c.gates.checks_waiting = Some(head.clone());
-        p.put_card(c);
-        let text = format!(
-            "the checks on {} can't be trusted: {}; /resume runs them again",
-            head.short(),
-            words.lines().next().unwrap_or("")
-        );
-        asks::raise(p, Raise::new(id.as_str(), AskKind::Checks, Color::Red, text));
-        return;
-    }
     if !keeps_held_run(&c, purpose) {
         c.failed_job = Some(purpose.clone());
-    }
-    if matches!(purpose, Purpose::Install { .. }) {
-        clones::uninstalled(p, &mut c);
     }
     p.put_card(c);
     let text = failed_line(&what(purpose), words);
@@ -357,8 +336,8 @@ fn failed(p: &mut Poster<'_>, card: Option<Card>, purpose: &Purpose, words: &str
 // The merge queue's held run stays the card's failed job until `/resume` runs it: another job of
 // the card (a diagnostic turn's bundle) ending, failing, cut or stopped doesn't answer it (fac-10).
 fn keeps_held_run(c: &Card, purpose: &Purpose) -> bool {
-    // Seat clones and checks are owed apart, so neither writes or clears `failed_job`.
-    if matches!(purpose, Purpose::SeatClone { .. } | Purpose::Check { .. }) {
+    // Seat clones are owed apart, so none writes or clears `failed_job`.
+    if matches!(purpose, Purpose::SeatClone { .. }) {
         return true;
     }
     crate::queue::order::is_train(c.failed_job.as_ref()) && !crate::queue::order::is_train(Some(purpose))

@@ -65,21 +65,38 @@ pub(super) fn infra(project: &str, run: &FinalRun, ctx: Ctx<'_>) -> Option<Strin
     }
 }
 
+/// What makes a run's clone not the candidate's alone.
+pub(super) enum Fault {
+    /// It wasn't as the run started, in words.
+    Before(String),
+    /// The run moved its commit or changed what it holds, in words.
+    Changed(String),
+}
+
+impl Fault {
+    pub(super) fn words(self) -> String {
+        let (Self::Before(words) | Self::Changed(words)) = self;
+        words
+    }
+}
+
 // The commit and the tracked files were the candidate's before the run, and still are after.
-pub(super) fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), String> {
+pub(super) fn unchanged(run: &FinalRun, head: &Sha, tree: &str) -> Result<(), Fault> {
     let (b, a) = (&run.before, &run.after);
     let at = |h: &Option<Sha>| h.as_ref().map_or("no commit".to_owned(), |x| x.short().to_owned());
     if b.head.as_ref() != Some(head) {
-        return Err(format!("its clone was at {} as it started, not at {}", at(&b.head), head.short()));
+        let words = format!("its clone was at {} as it started, not at {}", at(&b.head), head.short());
+        return Err(Fault::Before(words));
     }
     if !b.clean || b.tree.as_deref() != Some(tree) {
-        return Err("its clone had changes not committed as it started".to_owned());
+        return Err(Fault::Before("its clone had changes not committed as it started".to_owned()));
     }
     if a.head != b.head {
-        return Err(format!("its clone's commit moved to {} while it ran", at(&a.head)));
+        return Err(Fault::Changed(format!("its clone's commit moved to {} while it ran", at(&a.head))));
     }
     if !a.tracked_clean || a.tree != b.tree {
-        return Err("tracked files of its clone changed while it ran".to_owned());
+        let paths = if a.changed.is_empty() { String::new() } else { format!(": {}", a.changed.join(", ")) };
+        return Err(Fault::Changed(format!("tracked files of its clone changed while it ran{paths}")));
     }
     Ok(())
 }

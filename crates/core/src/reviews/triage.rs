@@ -330,15 +330,7 @@ fn send_chosen(
     }
     if chosen.is_empty() && pending.suite_failure.is_none() {
         crate::queue::suite_news::told(p, &id);
-        if c.paused {
-            c.gates.checks_waiting = c.head.clone();
-            p.put_card(c);
-        } else if crate::lifecycle::check_pass::head_stands(p, &c, ctx) {
-            crate::lifecycle::gates::passed(p, c, ctx);
-        } else {
-            crate::lifecycle::gates::start_checks(p, c, ctx);
-        }
-        return;
+        return crate::lifecycle::gates::verify(p, c, ctx);
     }
     super::registry::give(p, &pending.review);
     let text = request_text(p, &c, pending, chosen, declined, by);

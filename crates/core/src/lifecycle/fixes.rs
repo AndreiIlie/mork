@@ -59,7 +59,7 @@ pub(crate) fn failed_text(run: &CheckRun, code: i32) -> String {
 }
 
 /// The checks' findings, as their fix request lists them.
-pub(super) fn findings_text(run: &CheckRun) -> String {
+pub(crate) fn findings_text(run: &CheckRun) -> String {
     let none = Vec::new();
     let fs = run.report.as_ref().and_then(|r| r.get("findings")).and_then(Value::as_array).unwrap_or(&none);
     fs.iter()

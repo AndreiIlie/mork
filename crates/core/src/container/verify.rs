@@ -1,11 +1,11 @@
-//! The container made for one candidate alone, a standalone review's or a full card's that its builder's clone never had:
-//! with a clone at its commit and no seat, login or turn. It goes once the checks and suite are over, however they ended.
+//! The container made for one candidate alone, a full card's or a standalone review's: with a clone at its commit and no
+//! seat, login or turn. It goes once the checks and suite are over, however they ended.
 
 use mork_types::card::{Candidate, Card, Landing, Mode};
 use mork_types::config::Config;
 use mork_types::container::{Container, Phase};
 use mork_types::review::{Contents, Verdict};
-use mork_types::work::{FinalRun, Made, Purpose};
+use mork_types::work::{FinalRun, Purpose};
 use mork_types::{AgentKey, CardId, Sha};
 use serde_json::json;
 
@@ -20,17 +20,9 @@ use crate::state::{Change, State};
 
 const NAME: &str = "verify";
 
-/// Whether the project's commands for the card run in a verification container: a standalone review's do, and a full
-/// card's while its candidate runs apart.
+/// Whether the card's candidates are checked and tested in verification containers: a report has none.
 pub fn serves(card: &Card) -> bool {
-    owns(card) && (gate::entry(card) || candidate(card).is_some_and(|k| k.apart))
-}
-
-/// Whether the candidate just made of a full card runs apart: Mork made its commit on the PR's head, which was approved or
-/// which the builder's head lacks. Any other commit that isn't the head only has a moved base for the builder to merge.
-pub fn takes(card: &Card, k: &Candidate, made: &Made) -> bool {
-    let full = owns(card) && card.mode == Mode::Full;
-    full && made.commit.is_some() && made.commit != card.head && (k.approved.is_some() || made.onto_pushed)
+    owns(card) && card.mode != Mode::Report
 }
 
 /// What the card's verification containers are recorded under: no agent has this key.
@@ -48,11 +40,9 @@ fn card_of<'a>(state: &'a State, key: &AgentKey) -> Option<&'a Card> {
     state.cards.get(card).filter(|c| name == NAME && serves(c))
 }
 
-/// Whether a verification container does the work: a candidate's run, or the clone before it. A full card's run says so
-/// itself, since a merge by hand can take its candidate from the card first.
+/// Whether a verification container does the work: a candidate's run, or the clone before it.
 pub fn does(card: &Card, w: &Purpose) -> bool {
-    let run = matches!(w, Purpose::TrainRun { apart, .. } if *apart || gate::entry(card));
-    owns(card) && (run || clones(w, &card.id))
+    serves(card) && (matches!(w, Purpose::TrainRun { .. }) || clones(w, &card.id))
 }
 
 fn clones(w: &Purpose, card: &CardId) -> bool {
@@ -68,9 +58,12 @@ fn made_for<'a>(state: &'a State, card: &Card, k: &Candidate) -> Option<&'a Cont
     state.containers.values().filter(|c| c.phase != Phase::Retiring).find(of)
 }
 
-/// The candidate's current verification image ID: its live container's, else the latest run's image once one has run
-/// (or the project's image when the candidate was made).
-pub(super) fn image<'a>(state: &'a State, card: &'a Card) -> Option<&'a str> {
+/// The ID of the image that the card's runs are made in: its candidate's live container's, else its latest run's (or the
+/// project's image when the candidate was made). A landing has no candidate left, so its checks' pass says it.
+pub(crate) fn image<'a>(state: &'a State, card: &'a Card) -> Option<&'a str> {
+    if let Some(Landing::Merge { pass, .. }) = &card.landing {
+        return pass.as_ref()?.by.image.as_deref();
+    }
     let k = candidate(card)?;
     let there = made_for(state, card, k).filter(|c| c.phase != Phase::Gone).and_then(|c| c.image_id.as_deref());
     there.or(k.image.as_deref())
@@ -186,7 +179,7 @@ pub(super) fn needed(p: &Poster<'_>, c: &Container, tag: i64) -> bool {
 /// than its checks, earlier check failure output from the previous image no longer stands.
 pub(crate) fn image_ran(c: &mut Card, k: &mut Candidate, purpose: &Purpose, run: &FinalRun) {
     let Some(image) = run.image.as_ref().filter(|_| serves(c)) else { return };
-    // A full card's are its submitted head's, checked in its builder's container.
+    // A full card's are the report of the pass its head keeps, which names its own image.
     let suite = matches!(purpose, Purpose::TrainRun { test: Some(_), .. });
     if suite && gate::entry(c) && k.image.as_ref() != Some(image) {
         c.checks_output = None;

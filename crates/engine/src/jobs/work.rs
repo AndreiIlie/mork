@@ -198,18 +198,3 @@ pub(super) fn dirty_paths(z: &str) -> Vec<String> {
     }
     out
 }
-
-pub(super) fn sh(dir: &Path, cmd: &str, args: &[&str]) -> (i32, String) {
-    let script = format!("{cmd} \"$@\"");
-    let mut argv = vec!["-c", script.as_str(), "sh"];
-    argv.extend_from_slice(args);
-    match Command::new("sh").args(&argv).current_dir(dir).output() {
-        Ok(o) => {
-            let mut words = String::from_utf8_lossy(&o.stdout).into_owned();
-            words.push_str(&String::from_utf8_lossy(&o.stderr));
-            let tail: Vec<&str> = words.lines().rev().take(20).collect();
-            (o.status.code().unwrap_or(-1), tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
-        }
-        Err(e) => (-1, e.to_string()),
-    }
-}

@@ -17,7 +17,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import builder
 import common
-from builder import BUILDER, CLONE, FOREMAN, RESEARCHER, asked, begun, card, ends, in_clone, release, round_asked, there
+from builder import BUILDER, CLONE, FOREMAN, RESEARCHER, asked, begun, card, ends, in_clone, round_asked, there
 from common import (
     CARD, HOME, ROOT, SOLO_PROJECT, check, cleaned, container, ctl, did, docker, entities,
     git, held_with, idle, inside, install, kill_main, kill_mini, lay_out, log, other_project,

@@ -29,9 +29,9 @@ A board run's `card.start` records its `run`, `mode` and optional `fixes` with t
 `card.base` records the run number in `run` and its initial base SHA in `base`. For a full run, report or linked review, `at` is its initial checkout SHA. For an external PR or branch review, `at` is the incoming head SHA.
 `card.closed.fault` identifies explicit foreman, builder or review fault, defaulting to `none`.
 `suite.result` records the submitted `head`, integrated `commit` and `passed` for a completed candidate suite. Current rows also have the `image` ID and `command`.
-`suite.uncounted` records a run whose result can't count for the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when the clone wasn't that commit alone before or after it, new files not counted in a verification container.
+`suite.uncounted` records a run whose result can't count for the commit, with the same `head`, `commit`, `image` and `command`: `result` is `untrusted` when it couldn't run or its infrastructure failed, or `void` when its clone wasn't that commit alone before it, or it changed a tracked file or moved the commit.
 Older rows may also hold `phases` and `walled_only`, which said which of the old runs of Mork's own suite the result covered.
-`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (0 for one in a container that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification. Current rows also have the `image` ID and `command`. That run writes no `suite.result` row.
+`install.failed` records the submitted `head`, integrated `commit` and the install's `exit` when a candidate's install failed (older rows may hold 0, for one that changed what Git doesn't ignore), sending a full card back to its builder or failing a review entry's verification. Current rows also have the `image` ID and `command`. That run writes no `suite.result` row.
 `card.landed.submitted` and `round` identify the proven submission and accepted review round independently. A JSON null records missing evidence. Rows predating both keys can use matching commits and verdicts for attribution.
 
 A turn's `cost` records `ran` when its stream shows model activity and `by` for the choice applied to that job.
@@ -42,7 +42,7 @@ A stale verdict has no bound round.
 ## Containers
 
 The `container.*` rows name the container in `name` ([container/](../crates/core/src/container/mod.rs)).
-`container.named` comes before Docker is asked for it, with the seat it is for (`agent`), the `run` and the configured `image`. A verification container, a standalone review's or one for a hosted full card's candidate that Mork made on its PR's head, has no seat: its `agent` is `<card>/verify`.
+`container.named` comes before Docker is asked for it, with the seat it is for (`agent`), the `run` and the configured `image`. A verification container has no seat: its `agent` is `<card>/verify`.
 `container.created` says Docker has it, not started yet; `adopted` is true when an interrupted creation had already made it.
 `container.live` follows each check that lets its seat use it, before a turn or during one whose container stopped; `started` is true when that check started it.
 `container.stopped` says a container in use stopped by itself or with Docker.
@@ -50,7 +50,7 @@ The `container.*` rows name the container in `name` ([container/](../crates/core
 `container.failed` records a failed container check or stop with why in `words`, and `gone` true when Docker no longer has the container or has another of that name. For a live seat or verification container it holds the seat or run; for a failed stop or an externally removed stopped container of a completed standalone PR review, Mork retires the container without a hold.
 `container.away` says a running turn can't be followed, with why in `words`: once each time, after Docker brought nothing of it for 30 seconds or more. The turn stays unsettled.
 `container.cloned` says a report or full card's seat (`agent`) has its clone, made at commit `at` with `given` false (a report seat's starting commit is fixed), or for a full card's seat with `given` true that the builder's newer commit `at` came into it. For a review seat `round` is the round it was made for, and a later round adds a row only when that seat's clone is made for it. A verification container has one row, `at` its candidate's commit.
-`checks.result` says how a card's checks ended in a full card's builder's container or in a verification container, on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `failed` for a plain command that exited with a failure, `untrusted`, or `void` when the clone wasn't that commit alone before or after them, new files not counted in a verification container.
+`checks.result` says how a card's checks ended in its verification container (older rows also in a full card's builder's), on commit `head`, with the `image`'s ID and the `command` that ran: `result` is `passed`, `findings` with their number in `findings`, `failed` for a plain command that exited with a failure, `untrusted`, or `void` as a suite's.
 `checkout.opened` says the builder's checkout was read as Mork left it, at commit `at`, so that the request to build follows.
 `login.held` holds a seat (`agent`) whose login couldn't be renewed before its turn, whose Codex has no ChatGPT sign-in, or whose agy login can't be used or may be of another account than the turn it goes on with, with why in `reason`.
 `login.replaced` says that `cli`, for Claude its pool `account`, was signed in to another account during turns of `agents`, which finish on the account they started with. `confirmed` is false when Mork can't tell whether agy's new login is of another account.
@@ -127,11 +127,11 @@ card's branch review, or for a PR finding whose comment was never posted,
 outward action
 ([reviews/responses.rs](../crates/core/src/reviews/responses.rs)).
 
-A submission that would start the checks requests a fresh take, even when an
+A submission that would start the verification requests a fresh take, even when an
 earlier bundle recorded the same head. `built` requires a clean tree and a
 committed change, leaving an unchanged head already at review or beyond in place.
 If the fresh take's branch point differs from the mirror's base tip, a full card
-imports the tip and asks its builder for a join before the checks. The joined head
+imports the tip and asks its builder for a join before verification. The joined head
 returns with `built` and is taken afresh
 ([lifecycle/gates.rs: `bundle_ended`, `built`, `taken`](../crates/core/src/lifecycle/gates.rs)).
 
@@ -187,7 +187,7 @@ In older builds' journals `mock.opened` and `mock.ended` delimit mock, but a `mo
 `brief: true`, or an older one with `baseline: true`, whose mock is made at brief,
 marks nothing;
 `mock.deferred` rows, which closed a mock at brief, end it as `mock.ended` does.
-Checks' stage time counts under review, without changing the engine's checks order
+A candidate's checks count under verify. Older rows' `checks` stage counts under review
 ([views/timeline.rs: `points`, `totals`](../crates/core/src/views/timeline.rs)).
 
 Older journals retain the retired builder challenge's `challenge.asked` and `challenge.answered` rows, their

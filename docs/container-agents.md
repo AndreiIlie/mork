@@ -118,15 +118,15 @@ The repository brings an install, checks and a suite of its own: shell scripts o
 - A researcher gets a clone of its own, with nothing installed in it, and its commit goes nowhere.
 - A newer base comes in beside the builder's work, and a second card's container comes and goes.
 - The builder's container is removed behind Mork's back, and `resume` makes one with a clone at the last commit taken and the install run again.
-- After the last deliverable the checks, the install and the suite run in the builder's clone, on the commit Mork took.
-  The suite leaves a file that Git doesn't ignore, so its result counts for nothing and the card goes back to its builder.
-  The review's first round, asked beside the suite, stays open.
-- The builder's Mini-Mork is killed during the next checks, which run once and count once.
-  The base moves meanwhile, and the builder is asked to merge it: Mork merges nothing in the clone.
-- The merged commit passes the checks and the suite, while a message to the builder waits for the suite's end.
+- After the last deliverable the install and the checks run on the commit Mork took, in a verification container of their own.
+  The checks change a file that the commit holds, so their result counts for nothing and the builder is told which file.
+  No round is asked, and the builder's clone is as it was.
+- The base moves, and the builder is asked to merge it before anything runs: Mork merges nothing in the clone.
+- The merged commit passes the checks, whose Mini-Mork is killed while they run: they run once and count once.
+  The suite then runs in the same container, and the builder answers a message meanwhile.
   Mork itself is killed during that suite and started again after its end: the suite ran once and counts once, and no round is asked twice.
   The journal names that commit, the image's ID and the commands.
-- Meanwhile the review's foreman is asked for the next round, in a container and clone of its own at that commit, and has two reviewers in others.
+- Beside that suite the review's foreman is asked for the first round, in a container and clone of its own at that commit, and has two reviewers in others.
 - Each reviewer fails the commit with a finding, which is a folder in its clone: one with a script that shows it, one that reading settles.
   Mork is killed again before the first of them ends its turn, and started after it: one launch, and one finding with one number.
   Mork numbers them and puts both in the foreman's clone, and the commit that a reviewer makes goes nowhere.
@@ -318,6 +318,7 @@ Each repository writes down every update of a branch, so that the script can tel
 - Mork refuses a project with checks that can't run in a container before it starts a card.
   The first card runs in visual mode, refusing orchestrator `approve` and waiting for operator `approve` on both its outline and its deliverable plan.
 - With Bitbucket, a first commit fails its suite and gets a reviewer's finding, and the forge has no branch, push or PR.
+  The builder reads that suite's whole log in its own container, where the project's commands never ran but for the install.
   The corrected commit passes.
   Mork is killed once the forge took its push and again once it made the PR, and goes on with both: one push and one PR, at the commit that passed the checks, the suite and the review.
 - Nothing merges that PR before the operator approves it.
@@ -562,6 +563,9 @@ Six runs ended early or with failures, and each led to a fix:
 The builder's scenario at the time was shown in both places.
 Only the disposable host shows it with real mounts, with the image's own user as the owner of the clone, and with real containers being lost and removed.
 
+The checks and the suite still ran in the builder's container then.
+The scenario as it is now, with a verification container for each commit, hasn't been run on real Docker yet.
+
 Only the build environment shows these:
 
 - `start` refuses each kind of full card that can't run in containers yet, and nothing is made.
@@ -577,9 +581,9 @@ Only the build environment shows these:
 - An install that fails, moves the commit or leaves a file that Git sees is a red ask with its words or the paths, and the next try starts from a clean clone.
   In a container that replaces a lost one, the builder's turns go on beside that ask.
 - Findings of the checks and a failed suite go back to the builder.
-  The suite's whole log is in its clone, and the host keeps the last 64 MiB of a longer one.
+  The suite's whole log was in its clone then, and the host keeps the last 64 MiB of a longer one.
 - Checks without a valid report, settings that no container can run them under, and an exit that the project counts as the machine's fault wait behind a red ask, and nothing runs on the host in their place.
-- A run that changes a tracked file or moves the commit counts for nothing, like one that leaves a new file.
+- A run that changes a tracked file or moves the commit counts for nothing.
 - A container lost during the install, the checks, the suite or the review is one red ask, and `resume` runs again what was lost.
   Even when Mork first learns of the loss from the job's exit file after a restart, `resume --agent` alone repeats the lost clone, install, checks or suite once.
   When the new container is from another image, the checks and the suite run again in it before the card lands.
@@ -587,7 +591,6 @@ Only the build environment shows these:
   One that went down with every process of the machine, all of them killed at once, waits for `resume`.
 - A suite that passed on a tree is remembered for its image alone.
 - A known secret in the commit stops the submission before the checks can print it.
-- The checks wait for a running turn of the builder.
 - A round that is replaced before it was asked is asked for the newer commit alone, and a new round on the same commit has its clone made again like any other.
 - After a base that moved, the review's clone shows the round before as it would be on the new base, so that comparing the two gives the card's own change alone.
 - A failed round and a failed suite reach the builder in one request.
@@ -657,6 +660,7 @@ The binary was the first build of the PR review's block, made in a Cargo target 
 In each run all 55 turns of the cards in containers ran there, and for those cards the host ran only the Git jobs that make candidates.
 Each of the 8 commits that Mork pushed was pushed once, after its review had passed.
 No container, network, volume, Mini-Mork or clone was left.
+The builders' own commits were still checked and tested in the builders' containers then: the script as it is now, with a verification container for each, hasn't been run on real Docker yet.
 
 On the same commit and host the builder's run passed its 64 checks and the branch review's run its 45, both with unpatched release builds, and the PR review's run its 59.
 
@@ -1108,7 +1112,8 @@ A real project's image also has that project's tools, since its checks and suite
 ### The project
 
 Its install, checks and suite are part of the repository, because the host's files aren't in the container.
-Everything they write must be ignored by Git: a file that isn't voids the result.
+The install also runs in the builder's clone, so Git must ignore everything it writes.
+The checks and the suite may leave new files, but a change to a file that the commit holds voids their result.
 
 ```sh
 git init -b main ~/pilot && cd ~/pilot && mkdir tools
@@ -1200,7 +1205,7 @@ Stop at the first step that goes otherwise, as [below](#when-something-goes-wron
    While the builder works, end Mork's main process with `kill <its process ID>`, leaving its `mork mini` processes alone, and start it again.
    The same turn goes on, and `docker ps` shows the same container.
 4. **Checks and suite.**
-   They run once the builder has ended its build, on the commit Mork took.
+   They run once the builder has ended its build, on the commit Mork took, in a verification container that goes when they end.
 
    ```sh
    mork ctl history.journal pilot-1 200 --kinds checks.result,suite.result
@@ -1240,7 +1245,7 @@ Stop at the first step that goes otherwise, as [below](#when-something-goes-wron
 |---|---|
 | A red ask that names what the image lacks | Build the image again with it. `resume` keeps the container and so its old image: `mork ctl close pilot-1 'the image'`, then start the card again |
 | A container is gone from Docker | Its ask names the commit that a new clone starts at. Work after it is lost. `mork ctl resume --agent <seat>` |
-| "The result counts for nothing" | A run left files that Git sees, or the commit moved. The builder is told and corrects it; have the repository ignore what the tools write |
+| "The run's result counts for nothing" | The run changed files that the commit holds, or moved the commit. The builder is told which and corrects it |
 | "Join the base" | `main` moved. The builder merges it, and checks, suite and review start again on the new commit |
 | Checks wait behind a red ask | The command couldn't run, ended on a held exit or signal, wrote no valid legacy report, or named the host. Set it right, then `mork ctl resume --card pilot-1` |
 | The backup push is held | The card has landed. Set the remote right, then `mork ctl action.retry <action>`, by the number in `mork ctl actions` |

@@ -37,7 +37,6 @@ enum PreparationError {
 
 fn checks_range(purpose: &Purpose) -> Option<(&Sha, &Sha)> {
     match purpose {
-        Purpose::Check { fork, head, .. } => Some((fork, head)),
         Purpose::TrainRun { on, commit, checks: true, .. } => Some((on, commit)),
         _ => None,
     }

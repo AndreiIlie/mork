@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{File, Permissions};
-use std::io::{self, Read as _, Seek, SeekFrom, Write};
+use std::io::{self, Read as _, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -25,11 +25,9 @@ pub const OUT: &str = "out.bundle";
 pub const OUT_REF: &str = "refs/mork/out";
 /// What a removed container's clone still held.
 pub const KEPT: &str = "kept.tar";
-/// The report of a run's checks, and the output of its suite or of the install that failed before it.
+/// The report of a run's checks, and the whole output of its last command: its install, checks or suite.
 pub const REPORT: &str = "final-checks.json";
 pub const LOG: &str = "suite.out";
-/// The most of a builder's output that leaves the container: a longer one's end.
-pub const LOG_MOST: u64 = 64 << 20;
 /// The largest line of JSON that a result may begin with.
 pub const HEADER_MOST: u64 = 1 << 20;
 /// In a clone: no turn has run in it yet, so its files are still Mork's to put back.
@@ -59,9 +57,7 @@ pub enum Work {
     },
     /// The project's install, whose words and exit are this program's own.
     Install(Install),
-    /// The checks or the suite on one commit, as the merge queue runs them.
-    Run(RunOrder),
-    /// The same in a clone made for them alone, for the merge queue: what they leave beside its files is theirs.
+    /// The install, checks or suite on one commit, in a clone made for them alone.
     Verify(RunOrder),
     /// A candidate, made in a container of its own: no clone is there, and it begins once a byte comes in.
     Candidate(RunOrder),
@@ -178,8 +174,7 @@ fn done(job: &str) -> Result<i32, WorkError> {
             Ok(status) => (status, Vec::new()),
             Err(code) => return Ok(code),
         },
-        Work::Run(run) => ran(dir, run, Some(job), &scratch.0)?,
-        Work::Verify(run) => ran(dir, run, None, &scratch.0)?,
+        Work::Verify(run) => ran(dir, run, &scratch.0)?,
         Work::Candidate(made) => candidate(made, &handed, &scratch.0)?,
     };
     sent(outcome).map(|()| 0)
@@ -257,7 +252,7 @@ fn moving<T>(dir: &Path) -> Result<T, WorkError> {
     ))
 }
 
-pub(super) fn settled(dir: &Path) -> Result<Found, WorkError> {
+fn settled(dir: &Path) -> Result<Found, WorkError> {
     for _ in 0..MOVES {
         if let Some(found) = seen(dir)? {
             return Ok(found);
@@ -282,8 +277,8 @@ fn install(dir: &Path, i: &Install) -> Result<Result<Value, i32>, WorkError> {
     }
 }
 
-/// What an install changed between two reads of the clone that Git sees, in words.
-pub(super) fn changed((branch, head, dirty): &Found, now: &Found) -> Option<String> {
+// What an install changed between two reads of the clone that Git sees, in words.
+fn changed((branch, head, dirty): &Found, now: &Found) -> Option<String> {
     let at = |h: &Option<String>| h.clone().unwrap_or_else(|| "no commit".into());
     if (branch, head) != (&now.0, &now.1) {
         return Some(format!("it moved the clone from {branch} at {} to {} at {}", at(head), now.0, at(&now.1)));
@@ -299,25 +294,13 @@ pub(super) fn changed((branch, head, dirty): &Found, now: &Found) -> Option<Stri
     })
 }
 
-// The run's own files are beside the clone; a failed one's log is copied into its builder's, for `job`, to read there.
-fn ran(dir: &Path, order: &RunOrder, job: Option<&str>, io: &Path) -> Result<Outcome, WorkError> {
-    super::runner::final_run(dir, io, order, job.is_some())?;
+// The run's own files are beside the clone.
+fn ran(dir: &Path, order: &RunOrder, io: &Path) -> Result<Outcome, WorkError> {
+    super::runner::final_run(dir, io, order)?;
     let status: Value = files::read_json(&io.join("final.json"))
         .map_err(io_err("the run's result"))?
         .ok_or_else(|| WorkError::Order("the run left no result".into()))?;
-    let log = io.join(LOG);
-    let failed = status["install"].is_object() || (status["ran"] == true && status["exit"] != 0);
-    if let Some(job) = job.filter(|_| failed) {
-        let copy = dir.join(mork_core::queue::suite_log::copy(job));
-        let to = copy.parent().unwrap_or(dir);
-        let copied = std::fs::create_dir_all(to).and_then(|()| std::fs::copy(&log, &copy));
-        copied.map_err(io_err(copy.display().to_string()))?;
-    }
-    let mut files = vec![(REPORT, io.join(REPORT))];
-    if log.exists() {
-        let sent = if job.is_some() { end_of(log).map_err(io_err("the run's log"))? } else { log };
-        files.push((LOG, sent));
-    }
+    let mut files = vec![(REPORT, io.join(REPORT)), (LOG, io.join(LOG))];
     files.retain(|(_, path)| path.exists());
     Ok((status, files))
 }
@@ -341,23 +324,6 @@ fn candidate(order: &RunOrder, handed: &impl Fn(&BundleIn) -> BundleIn, at: &Pat
         .ok_or_else(|| WorkError::Order("no candidate was made".into()))?;
     let out = io.join(OUT);
     Ok((status, out.exists().then_some((OUT, out)).into_iter().collect()))
-}
-
-// The end of a log too long to leave whole, led by a line that says so.
-fn end_of(log: PathBuf) -> io::Result<PathBuf> {
-    let mut from = File::open(&log)?;
-    let len = from.metadata()?.len();
-    if len <= LOG_MOST {
-        return Ok(log);
-    }
-    let line = format!("[This log is cut: only the end of its {len} bytes is here.]\n");
-    let most = LOG_MOST.saturating_sub(line.len() as u64);
-    from.seek(SeekFrom::Start(len - most))?;
-    let cut = log.with_extension("cut");
-    let mut to = File::create(&cut)?;
-    to.write_all(line.as_bytes())?;
-    io::copy(&mut from.take(most), &mut to)?;
-    Ok(cut)
 }
 
 fn bundled(dir: &Path, head: &str, past: &str, out: &Path) -> Result<bool, WorkError> {

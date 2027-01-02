@@ -20,6 +20,7 @@ pub(crate) mod rooms;
 mod routing;
 pub mod schema;
 mod upgrade;
+mod verification;
 
 use std::path::{Path, PathBuf};
 

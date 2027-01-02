@@ -4,14 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{AgentKey, CardId};
 
-/// What a lease runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LeaseKind {
-    Suite,
-    Checks,
-}
-
 /// A granted lease.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lease {
@@ -20,7 +12,6 @@ pub struct Lease {
     pub card: Option<CardId>,
     /// `engine`: its own runs alone take slots.
     pub holder: AgentKey,
-    pub kind: LeaseKind,
 }
 
 /// A suite run remembered as passed (4.9.6).

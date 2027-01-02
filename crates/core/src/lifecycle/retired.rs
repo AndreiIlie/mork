@@ -1,5 +1,5 @@
-//! A submission its return to brief (fac-638) withdrew: its bundles, takes, checks,
-//! push and PR opening retired by identity: none moves the head, passes or fails a later submission, asks or reruns.
+//! A submission its return to brief (fac-638) withdrew: its bundles, takes, push and PR opening retired by identity:
+//! none moves the head, asks or reruns.
 
 use mork_types::action::{Action, ActionStatus, ActionWhat};
 use mork_types::card::Card;
@@ -8,30 +8,21 @@ use mork_types::work::Purpose;
 use mork_types::{CardId, JobId, Sha};
 use serde_json::json;
 
-use crate::decide::{Ctx, Intent, JobEnd};
+use crate::decide::{Ctx, JobEnd};
 use crate::messages::asks;
 use crate::post::Poster;
 use crate::state::Change;
 
 const WHY: &str = "its submission was withdrawn: the card went back to brief";
 
-/// Retires the card's submission: its bundles and checks running and its takes under way listed, its checks stopped,
-/// its takes not yet started dropped, and its bundle and checks owed but unrecorded given up. The clone is left as is.
+/// Retires the card's submission: its bundles running and its takes under way listed, its takes not yet started dropped,
+/// and its bundle owed but unrecorded given up. The clone is left as is.
 pub fn retire(p: &mut Poster<'_>, id: &CardId, ctx: Ctx<'_>) {
     let Some(c) = p.card(id) else { return };
     let mut listed: Vec<JobId> = c.retired.iter().filter(|j| live(p, id, j)).cloned().collect();
-    let running: Vec<_> = (p.state.jobs.values())
-        .filter(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| submission(w, id, true)))
-        .cloned()
-        .collect();
-    for mut j in running {
-        listed.push(j.id.clone());
-        if matches!(j.purpose, Some(Purpose::Check { .. })) && !j.stop_requested {
-            j.stop_requested = true;
-            p.intent(Intent::StopJob { id: j.id.clone() });
-            p.other.push(Change::PutJob(Box::new(j)));
-        }
-    }
+    let running = (p.state.jobs.values())
+        .filter(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(|w| submission(w, id, true)));
+    listed.extend(running.map(|j| j.id.clone()));
     listed.extend(takes(p, id));
     publishing(p, id);
     let removed =
@@ -86,10 +77,9 @@ fn publishing(p: &mut Poster<'_>, id: &CardId) {
     }
 }
 
-// A bundle reading the card's clone for a head, or a check of one; with `imports`, a base's import's bundle too.
+// A bundle reading the card's clone for a head; with `imports`, a base's import's bundle too.
 fn submission(w: &Purpose, id: &CardId, imports: bool) -> bool {
-    let bundle = matches!(w, Purpose::Bundle { card, base_in, refresh: None, .. } if card == id && (imports || base_in.is_none()));
-    bundle || matches!(w, Purpose::Check { card, .. } if card == id)
+    matches!(w, Purpose::Bundle { card, base_in, refresh: None, .. } if card == id && (imports || base_in.is_none()))
 }
 
 // Still to settle or return: a job not settled, or a take of it under way.
@@ -101,8 +91,8 @@ fn live(p: &Poster<'_>, id: &CardId, job: &JobId) -> bool {
         })
 }
 
-/// A retired bundle's or check's end, settled with nothing routed: no head taken, no check counted, no ask, no run
-/// again. None for a job not retired, or a base's import, whose join goes on.
+/// A retired bundle's end, settled with nothing routed: no head taken, no ask, no run again. None for a job not retired,
+/// or a base's import, whose join goes on.
 pub(crate) fn ended(p: &mut Poster<'_>, job: &JobId, purpose: &Purpose, end: &JobEnd) -> Option<Settlement> {
     let card = purpose.card().cloned()?;
     if !p.card(&card).is_some_and(|c| c.retired.contains(job)) || !submission(purpose, &card, false) {
@@ -112,9 +102,7 @@ pub(crate) fn ended(p: &mut Poster<'_>, job: &JobId, purpose: &Purpose, end: &Jo
     Some(match end {
         JobEnd::Finished { reply: Ok(_), .. } => {
             // A base's import waiting for the clone starts once this read of it ended, as any bundle's end has it.
-            if matches!(purpose, Purpose::Bundle { .. }) {
-                crate::queue::joins::bundle_ran(p, &card, None);
-            }
+            crate::queue::joins::bundle_ran(p, &card, None);
             Settlement::Applied
         }
         JobEnd::Finished { reply: Err(words), .. } | JobEnd::Failed { words } => {

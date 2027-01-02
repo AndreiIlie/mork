@@ -84,6 +84,10 @@ When Mork runs as another user, `$MORK_HOME` names its access folder instead (`M
   Compatible container work can continue from version 95 with Mini-Mork protocol 8. The earlier upgrade restrictions still apply to older states.
   Finished cards keep their history. A new commit reopens an old host PR review in containers.
   Older builds can't open the upgraded state.
+- **Upgrading to state version 99.**
+  Live cards go on. A full card's install, checks and suite run in a verification container from then on, so a card at its checks moves to `merging` and a run under way in a builder's container stops and starts again in a container of its own.
+  A moved card that waits for no run starts at the project's next fetch, within about five minutes, and a stopped one at its `resume`.
+  Older builds can't open the state afterwards.
 - With `[mork] project` set, apply a config change or a new build with `mork ctl --as orchestrator:<project> reload [--target <commit>]`, then wait until commands stop answering `reloading`.
   With `orchestrator_waits = true`, a pending `wakes` reconnects automatically after reload. Start the next wait after it prints its batch and exits.
 - When a finished reload's wake line brings a change that breaks how orchestrators use commands or skills, tell the others what changed and what to do now: `mork ctl --as orchestrator:<project> say main --to orchestrators --kind update "<text>"`.

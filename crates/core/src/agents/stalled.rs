@@ -245,7 +245,7 @@ fn busy(p: &Poster<'_>, c: &Card, seats: &[Agent], aside: Aside<'_>) -> bool {
     });
     let lease = crate::queue::leases::live(p).values().any(|l| l.card.as_ref() == Some(&c.id));
     let round = crate::queue::runs::round_open(p, c);
-    let gates = c.gates.checking.is_some() || c.gates.slot_wait.is_some() || c.gates.built_pending;
+    let gates = c.gates.slot_wait.is_some() || c.gates.built_pending;
     let approval = matches!(c.landing, Some(Landing::Approval { verified: true, .. }));
     job || owed
         || crate::queue::order::member(c)

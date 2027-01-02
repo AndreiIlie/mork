@@ -58,7 +58,6 @@ fn a_moved_base_requires_the_builder_to_join_and_verify_again_before_landing() {
 fn a_base_conflict_leaves_verification_and_goes_to_the_builder() {
     let mut e = Engine::local();
     e.submit(CARD, HEAD, BASE);
-    e.check(CARD, HEAD, 0);
     e.fetch("new-base");
     assert!(matches!(e.work(CARD), Purpose::Candidate { on, .. } if on == "new-base"));
     e.answer(CARD, json!({"conflicts":["clash.rs"]}));
@@ -157,10 +156,12 @@ fn withdraw_during_publication(opening: bool) -> Engine {
 fn back_to_brief_discards_pending_results_but_keeps_successful_pushes_and_openings() {
     let mut e = Engine::local();
     e.submit(CARD, HEAD, BASE);
-    let check = e.start_job(CARD);
+    e.fetch(BASE);
+    e.candidate(CARD, HEAD, BASE, HEAD, HEAD);
+    let checks = e.start_job(CARD);
     withdraw(&mut e);
-    e.finish(check, checks(HEAD, IMAGE, 0), vec![]);
-    assert!(e.records("merge.queued").next().is_none() && e.records("checks.result").next().is_none());
+    e.finish(checks, run(HEAD, HEAD, IMAGE, 0, true), vec![]);
+    assert!(e.records("checks.result").next().is_none());
 
     let mut e = Engine::local().with_suite();
     e.verify(CARD, HEAD, BASE);

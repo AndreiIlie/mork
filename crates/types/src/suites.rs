@@ -11,7 +11,7 @@ use crate::reply::Role;
 /// A failed candidate's news, until it is told: its log's copies.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SuiteNews {
-    /// Its whole log copied into each told card's clone: the copy's path, by card.
+    /// Its whole log copied for each told card: the copy's path, by card.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub logs: BTreeMap<CardId, String>,
 }

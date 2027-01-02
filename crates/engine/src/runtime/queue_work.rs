@@ -3,12 +3,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mork_core::container::{runs as contained, verify};
+use mork_core::container::runs as contained;
 use mork_core::decide::JobEnd;
 use mork_core::lifecycle::gates::report_verdict;
 use mork_core::queue::failing;
 use mork_core::queue::suite_log;
 use mork_types::Sha;
+use mork_types::card::Mode;
 use mork_types::checks::ChecksBy;
 use mork_types::work::{CheckRun, Checkout, Failing, FinalRun, Purpose};
 use serde_json::Value;
@@ -58,7 +59,7 @@ pub(super) struct Judge {
     pub checks: Option<ChecksBy>,
     /// The review's findings that the operator resolved.
     pub resolved: Vec<u64>,
-    /// Where a verification container's failed log is copied.
+    /// Where a failed run's log is copied.
     pub logs: Vec<suite_logs::Place>,
 }
 
@@ -67,8 +68,8 @@ fn exit_of(v: &Value) -> Option<i32> {
 }
 
 impl Worktree {
-    /// The end of the checks or the suite that ran in the builder's container, or in a verification one: the image, the
-    /// commit and the command supplied the checks.
+    /// The end of the install, checks or suite that ran in a verification container: the image, the commit and the command
+    /// supplied the checks.
     pub(super) fn ran_in_container(
         &self,
         purpose: &Purpose,
@@ -77,34 +78,21 @@ impl Worktree {
         by: &Judge,
     ) -> Result<JobEnd, String> {
         let handed = crate::files::read_json::<Handed>(&io.join(ORDER)).ok().flatten();
-        let Some(
-            Work::Run(Order::Final { checks: ran, install, .. })
-            | Work::Verify(Order::Final { checks: ran, install, .. }),
-        ) = handed.map(|h| h.work)
-        else {
+        let Some(Work::Verify(Order::Final { checks: ran, install, .. })) = handed.map(|h| h.work) else {
             return Err("the order it ran by is gone".into());
         };
         let command = ran.as_ref().map(FinalChecks::command).unwrap_or_default();
-        let (head, checks) = match purpose {
-            Purpose::Check { head, .. } => (head, true),
-            // An install that failed first left them unrun.
-            Purpose::TrainRun { commit, checks, .. } => (commit, *checks && j["install"].is_null()),
-            _ => return Err("not a run in a container".into()),
-        };
-        let own = verify::does(&self.card, purpose);
-        let mut run = run_result(head, j, None)?;
-        run.checks = checks.then(|| self.checks_in_container(&run, (command, own), j, io, by)).transpose()?;
-        if let (Purpose::Check { .. }, Some(checks)) = (purpose, &run.checks) {
-            return Ok(finished(serde_json::to_value(checks).map_err(|e| e.to_string())?));
-        }
+        let Purpose::TrainRun { commit, checks, .. } = purpose else { return Err("not a run in a container".into()) };
+        // An install that failed first left them unrun.
+        let checks = *checks && j["install"].is_null();
+        let mut run = run_result(commit, j, None)?;
+        run.checks = checks.then(|| self.checks_in_container(commit, command, j, io, by)).transpose()?;
         run.image = Some(by.image.clone());
-        // A verification container's clone goes with it, so its log is copied to where each card told of it reads it.
-        if tell_failure(&mut run, io) {
-            run.logs = if own {
-                suite_logs::copies(&by.logs, io, &by.job)
-            } else {
-                BTreeMap::from([(self.card.id.clone(), suite_log::copy(&by.job))])
-            };
+        // A standalone review's round weighs what its checks found: only a full card's builder reads their log.
+        let checks_failed = self.card.mode == Mode::Full && run.checks.as_ref().is_some_and(|c| c.exit != Some(0));
+        // The clone goes with its container, so the log is copied to where each card told of it reads it.
+        if tell_failure(&mut run, io) || checks_failed {
+            run.logs = suite_logs::copies(&by.logs, io, &by.job);
         }
         if let Some(failed) = run.install.as_mut() {
             failed.command = install;
@@ -114,35 +102,32 @@ impl Worktree {
 
     fn checks_in_container(
         &self,
-        run: &FinalRun,
-        (command, own): (&str, bool),
+        head: &Sha,
+        command: &str,
         j: &Value,
         io: &Path,
         by: &Judge,
     ) -> Result<CheckRun, String> {
         let made = by.checks.clone().map(|b| ChecksBy { image: Some(by.image.clone()), ..b });
         let folder_commit = contained::supplied(&by.image, command);
-        // In a clone of its own it is weighed by the whole run.
-        let void = contained::void(&run.before, &run.after, &run.head).filter(|_| !own);
         if let Some(plain) = made.clone().filter(|b| b.plain) {
-            return Ok(CheckRun { folder_commit, void, ..plain_run(&run.head, j, plain, &by.secrets) });
+            return Ok(CheckRun { folder_commit, ..plain_run(head, j, plain, &by.secrets) });
         }
         let report = read_report(io, REPORT);
         let places: Vec<(&str, i64)> = findings(report.as_ref());
         let m = mirror::ensure(&self.home, &self.card.project)?;
-        let located = super::locate::in_commit(&self.home, &m, run.head.as_str(), &places);
+        let located = super::locate::in_commit(&self.home, &m, head.as_str(), &places);
         let exit = exit_of(&j["checks_exit"]);
         // Whatever kept them from a report is in the last lines they printed.
         let words = j["checks_output"].as_str().unwrap_or_default().trim();
         let failed = report_verdict(exit, report.as_ref(), &located).is_err() && !words.is_empty();
         Ok(CheckRun {
-            head: run.head.clone(),
+            head: head.clone(),
             exit,
             failure_output: failed.then(|| by.secrets.mask(words)),
             folder_commit,
             located,
             report,
-            void,
             by: made,
             signal: None,
         })
@@ -160,7 +145,6 @@ fn plain_run(head: &Sha, j: &Value, by: ChecksBy, secrets: &Secrets) -> CheckRun
         failure_output: (exit != Some(0) && !words.is_empty()).then(|| secrets.mask(words)),
         folder_commit: String::new(),
         located: Vec::new(),
-        void: None,
         by: Some(by),
         signal: exit_of(&j["checks_signal"]),
     }

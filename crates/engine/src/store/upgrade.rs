@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, Transaction};
 
-use super::{Result, StoreError, drain, inline_asks, retired, schema, set_meta_in};
+use super::{Result, StoreError, drain, inline_asks, retired, schema, set_meta_in, verification};
 
 // The version of a state this build may open, 0 for an empty file. Read before any pragma or row is written, so a
 // refused state stays as its own build left it.
@@ -59,6 +59,9 @@ fn convert(tx: &Transaction<'_>, version: u32) -> Result<()> {
     }
     if version < schema::ROOMS {
         schema::create_rooms(tx)?;
+    }
+    if version < schema::VERIFIED_APART {
+        verification::migrate(tx, crate::clock::now_ms())?;
     }
     Ok(())
 }

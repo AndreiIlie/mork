@@ -39,31 +39,11 @@ pub enum Purpose {
     },
     /// The checkout of a container card's builder read when an approved plan opens it: unchanged, or put back first.
     Opening { card: CardId },
-    /// The checks gate on a head (4.7).
-    Check { card: CardId, head: Sha, fork: Sha },
     /// A merge train's candidate (fac-68): the card's head, on the commit it pushed last when it
     /// has one, with `on` merged in, made in a disposable clone of its own (`clone`, its tag).
-    Candidate {
-        card: CardId,
-        head: Sha,
-        on: Sha,
-        pushed: Option<Sha>,
-        clone: i64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        retry: Option<TrainRetry>,
-    },
+    Candidate { card: CardId, head: Sha, on: Sha, pushed: Option<Sha>, clone: i64 },
     /// The candidate's install, owed checks against `on`, and suite; `test` binds its pass key.
-    TrainRun {
-        card: CardId,
-        commit: Sha,
-        on: Sha,
-        clone: i64,
-        checks: bool,
-        test: Option<String>,
-        /// A full container card's run in a verification container, whatever its card is at when it starts.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        apart: bool,
-    },
+    TrainRun { card: CardId, commit: Sha, on: Sha, clone: i64, checks: bool, test: Option<String> },
     /// A build of Mork's own repo at a commit: a card of it landed there (1.8.4, M3.22), or an update was found.
     Build { commit: Sha },
 }
@@ -81,35 +61,24 @@ impl Purpose {
             | Self::Bundle { card, .. }
             | Self::SeatClone { card, .. }
             | Self::Opening { card }
-            | Self::Check { card, .. }
             | Self::Candidate { card, .. }
             | Self::TrainRun { card, .. } => Some(card),
             Self::Build { .. } => None,
         }
     }
 
-    /// Whose container does it for a container card: its builder's, its verification container's for a run `apart`, or
-    /// the seat's a clone is for. None for what no container does.
+    /// Whose container does it for a container card: its builder's, its verification container's for a run, or the seat's
+    /// a clone is for. None for what no container does.
     pub fn contained_seat(&self) -> Option<AgentKey> {
         match self {
-            Self::Clone { card, .. }
-            | Self::Install { card }
-            | Self::Bundle { card, .. }
-            | Self::Opening { card }
-            | Self::Check { card, .. }
-            | Self::TrainRun { card, apart: false, .. } => Some(AgentKey::new(format!("{card}/builder"))),
-            Self::TrainRun { card, apart: true, .. } => Some(AgentKey::new(format!("{card}/verify"))),
+            Self::Clone { card, .. } | Self::Install { card } | Self::Bundle { card, .. } | Self::Opening { card } => {
+                Some(AgentKey::new(format!("{card}/builder")))
+            }
+            Self::TrainRun { card, .. } => Some(AgentKey::new(format!("{card}/verify"))),
             Self::SeatClone { agent, .. } => Some(agent.clone()),
             _ => None,
         }
     }
-}
-
-/// The interrupted run to start after recreating its candidate.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrainRetry {
-    pub checks: bool,
-    pub test: Option<String>,
 }
 
 /// Result of projecting a review card's preceding candidate onto a moved base (fac-628).
@@ -184,7 +153,7 @@ pub struct Taken {
     pub contents: crate::review::Contents,
 }
 
-/// A run of the checks gate (4.7).
+/// A run of the project's checks (4.7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckRun {
     pub head: Sha,
@@ -198,9 +167,6 @@ pub struct CheckRun {
     pub folder_commit: String,
     /// Each finding's place in the clone, located (4.8.2): the path read, or why not.
     pub located: Vec<Result<String, String>>,
-    /// Why a run in a container counts for nothing: its clone wasn't the head alone before or after it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub void: Option<String>,
     /// What it was made with, kept since its launch; none on a run an older build launched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<crate::checks::ChecksBy>,
@@ -238,8 +204,7 @@ pub struct Made {
     /// A PR's changes since its last reviewed source head, read in the mirror.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_changes: Option<crate::review::Contents>,
-    /// The ID of the project's image, for a candidate that a verification container may run the project's commands on: a
-    /// container review's, or a full card's that runs apart.
+    /// The ID of the project's image, for a candidate that a verification container may run the project's commands on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
 }
@@ -253,9 +218,9 @@ pub struct Checkout {
     pub tracked_clean: bool,
     /// Nor is any file untracked, ignored ones aside.
     pub clean: bool,
-    /// The first paths that aren't clean.
+    /// The first tracked paths that differ from the head.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dirty: Vec<String>,
+    pub changed: Vec<String>,
 }
 
 /// The merge queue's final run (fac-10): the checkout around it, the checks' run, the suite's.
@@ -276,7 +241,7 @@ pub struct FinalRun {
     /// Its failing tests by file, when a reader recognised its output (fac-164).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failing: Option<Vec<Failing>>,
-    /// Its whole log copied into each card's clone its failure is told in: the copy's path, by card.
+    /// Its whole log copied for each card its failure is told in: the copy's path, by card.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub logs: std::collections::BTreeMap<CardId, String>,
     /// The ID of the image its container was made from; none for a run on the host.
@@ -290,9 +255,6 @@ pub struct FinalRun {
 pub struct InstallFailure {
     pub exit: Option<i32>,
     pub output: String,
-    /// What it changed of a container's clone that Git doesn't ignore, which fails it whatever its exit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed: Option<String>,
     /// The command that failed in a container; none on the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,

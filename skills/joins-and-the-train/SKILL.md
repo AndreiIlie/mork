@@ -6,7 +6,7 @@ description: "Use when the base moved under a card (a join), or when a candidate
 # Joins, verification and the merge queue
 
 **Its entries.**
-Our card's branch enters verification once its head's checks pass or when none are configured.
+Our card's branch enters verification as soon as its builder submits a commit.
 The operator can request verification of an eligible PR or a branch with `review`, `review.merge` or `review.branch`.
 No `/merge` is waited for.
 Each entry goes straight to verification on its own candidate, in `merging`.
@@ -16,7 +16,7 @@ This covers reviews of a colleague's PR and reviews of our card's PR at a head n
 A full card's own candidate checks still need a slot even when its PR is open.
 A new head the poller reads on a pull request or branch under review starts verification again on the same card.
 A running PR review keeps its round when the new head has the same diff against the same destination commit and produces the same candidate tree.
-Our card's new head takes it out, and passing its checks puts it back.
+Our card's new head takes it out, and submitting that head puts it back.
 
 **Verification, in order:** its destination merged into the branch (`Merge <base> into <branch>`), then the project's checks, unless a matching pass already stands for that commit, base, command and environment; then, on that same commit, its review card's round and, when one is configured, the whole suite side by side, neither waiting for the other.
 The round starts from the files no passed round approved as it has them.
@@ -26,14 +26,15 @@ Reviewers trace fixes and merged base changes into affected callers and dependen
 The suite is skipped when the project has no suite configured or the same tree already passed it under the same command and the same container image.
 Both results come back together once the round and any suite ended: a failed round never stops the suite, nor returns the card before it ends.
 
-**A full card** is checked and tested in its builder's container and clone, on the commit Mork took there, with the builder's turns held meanwhile.
-A commit that moved, or a path that isn't clean, new files included, voids the run and comes back to the builder with the paths named: stop the script that wrote there, and commit, remove or ignore what it left.
+**A full card's** every submitted commit is checked and tested in a verification container of its own, in a clean clone of that commit with no seat in it, gone once the checks and any suite are over.
+The builder's turns go on meanwhile, and nothing in the builder's clone reaches the run.
+A failure comes back to the builder with the path of the whole log, under `/run/mork/inputs/suite-logs/`.
+So does a run that changed a tracked file or moved the commit, with the paths or the commit named: commit what the project's commands write there, or have them write elsewhere.
 Its review's seats run in containers too, each with a clone of its own at that commit, and a finding goes from one to another, and to the builder, as a folder.
 A moved base is never merged into it by the engine before it is published, at the queue's front neither: it comes back as a join, and the new commit is checked and tested from the start.
 On a repository with pull requests the engine does make two commits itself: the approved head merged with a moved base, and the pull request's pushed head merged with a builder's head that lacks it.
 Git makes each merge candidate in a fresh container without a network.
-Those two kinds of PR merge are checked and tested in a separate verification container.
-A failure comes back to the builder.
+Those two kinds of PR merge are checked and tested the same way.
 
 **A standalone branch or PR review** has its candidate made in a container of its own too, then checked and tested in a verification container: made for that candidate alone, with a clone at its commit carrying `origin/<dest>` (`origin/<base>` when targeting the base) and no seat in it, and gone once the checks and any suite are over.
 Its results name the commit, the image and the command, and a remembered suite pass counts only for the same tree, command and image.
@@ -53,7 +54,7 @@ With `forge.backup` configured, each local landing also queues a non-forced push
 A colleague's pull request and a branch review are verified the same way off the queue, on their destination's tip, and report once their round and any configured suite ended; a branch review only reports, and never lands.
 
 **A join.**
-"Join the base" reaches the card's builder before the checks when its submitted head lacks the newest base tip the engine has seen, whatever files it changes.
+"Join the base" reaches the card's builder before verification when its submitted head lacks the newest base tip the engine has seen, whatever files it changes.
 It also comes when a peer lands on the card's files, the local base moves past the verified head at landing, or the card's pull request conflicts with the base, in its run, on a moved base while waiting, or in the operator's approved merge.
 Use `git merge <base tip>` with the message `Merge <base> into <branch>`, resolve the conflicts, commit, then run the checks and the tests of what the join touched (until the merge is committed, the checks read the old branch point, so the base's changes look like the card's), end `built`.
 To check a join, compare per file `git diff -U0 <old base> <old head>` with `git diff -U0 <incoming base> <merge head>`: every remaining difference is a conflict resolution to inspect.
@@ -124,6 +125,6 @@ A proof is written to fail on the bug and pass once fixed: run it from the clone
 Before ending `built` on a review round's findings, read every caller of the code each fix changed, and check the fix breaks none of them.
 Search the repository for its siblings, the same pattern, rule or wording in code, manuals, roles, skills and prompt strings, and fix the same defect wherever it recurs.
 
-**What can't be trusted holds the card:** a suite or install that couldn't run (exit 126 or 127, a signal, an exit the project's `infra_exits` lists, such as a test database down), plain checks that failed to launch or ended with a signal, exit 126, 127, 129, 130, 131, 137, 143 or `infra_exits` (reporting the observed exit without asserting a cause), legacy checks without a valid report, an interrupted run, or a checkout that changed under it.
+**What can't be trusted holds the card:** a suite or install that couldn't run (exit 126 or 127, a signal, an exit the project's `infra_exits` lists, such as a test database down), plain checks that failed to launch or ended with a signal, exit 126, 127, 129, 130, 131, 137, 143 or `infra_exits` (reporting the observed exit without asserting a cause), legacy checks without a valid report, an interrupted run, or, in a standalone review, a run that changed its own checkout.
 The card keeps its place, the queue's front holding the queue, a red ask says why, and only the operator's or an orchestrator's `resume` runs it again.
 A stopped card steps out until its `resume`, which verifies it again.

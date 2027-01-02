@@ -91,10 +91,10 @@ Each seat starts at `/work/<project>` in its own container. Git creates the clon
 | Work | Where it runs |
 | --- | --- |
 | Reports and look-backs | Each seat has a detached scratch clone at the report's starting commit. |
-| Full cards | Mork takes commits only from the room builder. Its container runs the install, checks, suite, preview and demo. Other seats get captured heads as refs in their own clones. |
+| Full cards | Mork takes commits only from the room builder. Its container runs the install, preview and demo. Other seats get captured heads as refs in their own clones. |
 | Review rounds | Each seat gets its own clone at the round's commit. Mork transfers finding folders between reviewers, the foreman and the builder. |
 | Making merge candidates | Git runs in a disposable container with no network. |
-| Verifying standalone reviews and merges made on a full card's PR head | A separate container at the candidate commit runs the project's commands without a seat or a login. |
+| Verifying a candidate | A separate container at the candidate commit runs the project's install, checks and suite without a seat or a login. |
 | Building Mork | A fresh container from the configured Mork project's image receives the source archive and returns the program, manifest and any web assets. |
 
 `crates/core/src/container/clones.rs` selects where work runs and `crates/engine/src/runtime/container_work.rs` prepares it. The host supervisor in `crates/engine/src/jobs/supervisor.rs` starts the Docker clients for candidates and builds. Project commands have no host fallback.

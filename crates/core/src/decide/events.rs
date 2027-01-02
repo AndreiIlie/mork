@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mork_types::ProjectId;
 use mork_types::action::{Action, ActionStatus, ActionWhat};
-use mork_types::card::{BoardCard, Stage};
+use mork_types::card::BoardCard;
 
 use super::{Ctx, Decision, Intent};
 use crate::post::Poster;
@@ -45,10 +45,6 @@ pub(super) fn started(state: &State, ctx: Ctx<'_>) -> Decision {
 pub(super) fn tick(state: &State, ctx: Ctx<'_>) -> Decision {
     let mut p = Poster::for_ctx(state, ctx);
     crate::queue::holds::advance(&mut p, ctx);
-    // What ended after a card's `resume` leaves its checks owed.
-    for c in state.cards.values().filter(|c| c.stage == Stage::Checks && !c.paused) {
-        crate::lifecycle::gates::owed_checks(&mut p, &c.id, ctx);
-    }
     retry_fetches(&mut p, ctx);
     crate::queue::leases::start_waiting(&mut p, ctx);
     crate::agents::closing::expire(&mut p, ctx);

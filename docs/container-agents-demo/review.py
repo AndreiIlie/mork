@@ -5,6 +5,7 @@ usage: review.py <scratch folder> <image> <the other build's commit>, as common.
 """
 
 import contextlib
+import functools
 import os
 import signal
 import sqlite3
@@ -16,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import builder
 import common
 from builder import (
-    CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, begun, ends, finding, found, holds, in_clone, numbers, ours,
+    CHECKS, CLONE, FOUND, HAND, MARK, MIRROR, PLANTED, begun, ends, finding, found, gone, holds, in_clone, numbers, ours,
     results, round_asked, rounds, there, work,
 )
 from common import (
@@ -51,48 +52,14 @@ def card(of=REVIEW):
 
 
 def candidate(of=REVIEW):
-    """The commit that the review's candidate is, and its container, once that has a clone and nothing older is left."""
-    vkey = f"{of}/verify"
-
-    def ready():
-        # A held run gives its candidate a new tag at once, while the container it was in is only removed a little later.
-        made = [c for c in entities("container") if c["agent"] == vkey]
-        tag = (card(of).get("landing") or {}).get("clone")  # None before the review has a candidate.
-        fits = lambda c: tag and c["candidate"] == tag and c["phase"] == "live" and c.get("stands")
-        return len(made) == 1 and fits(made[0]) and made
-
-    box = common.wait(f"{of}'s verification container", ready)[0]
-    return box["stands"], box
+    return builder.candidate(of)
 
 
-def let(*names, of=REVIEW):
-    vkey = f"{of}/verify"
-    for name in names:
-        code, said = inside(vkey, "sh", "-c", f': > "$HOME/go-{name}"')
-        if code:
-            raise RuntimeError(f"{of} {name} can't go on: {said}")
+let, under_way = (functools.partial(does, of=REVIEW) for does in (builder.let, builder.under_way))
 
 
-def noted(of=REVIEW):
-    code, text = inside(f"{of}/verify", "sh", "-c", 'cat "$HOME/runs"')
-    return text.splitlines() if code == 0 else []
-
-
-def under_way(name, commit, of=REVIEW):
-    common.wait(f"{of} {name} to begin", lambda: noted(of)[-1:] == [f"{name} {commit}"])
-
-
-def gone(box, patience=30, losing=True):
-    """Whether nothing is left of a container, in Docker, its network, Mork's records or its folder."""
-    left = lambda: (any(c["name"] == box["name"] for c in entities("container"))
-                    or docker("container", "inspect", box["id"], ok=False).returncode == 0
-                    or docker("network", "inspect", box["name"], ok=False).returncode == 0
-                    or os.path.exists(f"{HOME}/containers/{box['name']}"))
-    try:
-        return bool(common.wait(f"{box['name']} to go", lambda: not left(), patience=patience, losing=losing))
-    except TimeoutError as e:
-        print(e)
-        return False
+def noted():
+    return builder.noted(VERIFY)
 
 
 def commit(at, branch, message, **files):

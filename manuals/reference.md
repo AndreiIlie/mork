@@ -85,7 +85,7 @@ Omit `test` or set it to `""` or whitespace when the project has no verification
 Set `checks` to a plain shell command string (`checks = "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings"`) or the legacy table `{ command, folder }`; a blank command in either form disables checks.
 A plain `checks` command runs via `sh -c` with the exact configured text from the clone's root, with no appended arguments and no report file.
 Exit 0 passes, any ordinary non-zero exit (including silent exits, 134 and 139) fails checks and returns the exit code and the masked last 60 lines of combined output to the builder or colleague review, and launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and configured `infra_exits` hold behind a red `checks` ask for `/resume`, reporting the observed exit and diagnostics without asserting a cause.
-Legacy `checks = { command, folder }` keeps its `--base <fork> --json <report>` arguments and report validation.
+Legacy `checks = { command, folder }` keeps its `--base <base> --json <report>` arguments and report validation.
 Set `folder` to the project's checkout or a directory inside it.
 The command runs in the clone without mounting the host checkout.
 
@@ -95,7 +95,7 @@ Commands an agent runs directly take none either.
 
 Every checks pass records its commit, base, command kind and text, legacy folder and container image; passes recorded before state version 86 carry no record and run once more.
 A pass is reused only while every applicable field matches the current settings and container image (and base when reusing the submitted head's pass).
-A stale pass runs again before verification starts, when verification completes, at the front of the merge queue and before any unstarted local base move runs on retry or recovery (where the card keeps its queue place); published PRs are not rechecked for settings changes.
+A stale pass runs again before the review round starts, when verification completes, at the front of the merge queue and before any unstarted local base move runs on retry or recovery (where the card keeps its queue place); published PRs are not rechecked for settings changes.
 A held or slot-waiting checks run whose setting was removed moves on instead of holding.
 `infra_exits` applies to the suite, `install` and plain `checks`.
 
@@ -155,9 +155,10 @@ Mork never pulls one.
 
 **Where card work runs.**
 Report cards, look-backs, full cards with the reviews of their branches, and standalone branch or PR reviews (`review.branch`, `review`, `review.merge`, `rereview` of an ended PR review and automatic PR reviews).
-A full card is planned, built and fixed in its containers, Mork takes its builder's commits, and its `install`, checks and suite run in its builder's container, but for a commit that Mork makes on its PR's head, as "A hosted full card's own candidates" below says.
+A full card is planned, built and fixed in its containers, and Mork takes its builder's commits.
+Its `install`, checks and suite run on each commit it submits in a verification container that no seat has, as "Verification" below says.
 Its review's foreman and reviewers have containers of their own.
-A standalone branch or PR review has them too, and the project's commands run for it in a verification container that no seat has, as "A standalone review's verification" below says.
+A standalone branch or PR review has them too, and a verification container for the project's commands.
 On the host Mork uses Git in its own mirrors and the operator's checkout for bundles, imports, landings and pushes.
 The host also runs the forge calls, the door, sign-in, login renewals and usage reads, the Docker client and Mini-Morks.
 A full card's `start` is refused with nothing made when a plain `checks` command names the project's host `repo` path, or when a legacy table's `checks.folder` is neither its `repo` nor a folder in it or `checks.command` names either host path: no container has those host folders, so run checks from paths inside the clone or image.
@@ -330,63 +331,49 @@ Until then its files are in `candidates/<job>/` under Mork home.
 If Docker doesn't answer, isn't rootless or lacks the image, a red ask says so and `resume` tries again: nothing falls back to the host.
 The job of such a candidate has no `container` in its record, which only a seat's or a verification container's has: its command `container-candidate` and its environment's `MORK_CANDIDATE_IMAGE` tell it.
 
-**A full card's install, checks and suite.**
-Mork runs them in the builder's container and clone, never on the host, as its other work there, but for the candidates that "A hosted full card's own candidates" below names.
-The project's `install` runs once the clone is made and before the builder's first turn, again in a container that replaces a lost one, and again before each suite.
+**The install in the builder's clone.**
+The project's `install` runs in the builder's container once its clone is made and before its first turn, and again in a container that replaces a lost one.
 It may change only what the repository ignores: one that moves the commit, or leaves any other file changed or new, fails and names the paths.
 An install that fails at the start holds the card behind a red ask until `resume`.
 In a replaced container the builder's turns go on beside that ask, since only the builder can repair an install that its own commit broke.
 Mork installs nothing in the other seats' clones.
 
-After the last `built` any configured checks run on the commit Mork took, then, when a suite is configured, any configured install and the whole suite.
-They wait for the builder's running turn, and its turns wait for them.
-Mork reads HEAD and `git status` before and after each run.
-A commit that moved, or a path that isn't clean, new files included, voids the result, and the card goes back to its builder with the paths named: the project must ignore what its tools write.
-Its review's round, which starts beside the suite once the checks have passed, goes on then; one that had failed by then goes back in the same request.
+**Verification.**
+Mork runs the configured `install`, checks and suite in a verification container, `<card>/verify`, made from the project's image for one commit alone, never on the host nor in a seat's container.
+It has a clone at that commit on the branch, `origin/<base>` (or `origin/<dest>` for a PR into another branch) beside it, and no seat, login, forge token or turn is ever in it.
+Nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
+Each candidate gets one: each commit that a full card submits, a fix's or a join's too, the merges that Mork makes on a hosted card's PR head, and a standalone review's candidate, the branch or PR with its destination merged in, made as "Merge candidates" above says.
+The install and checks run first, then the install and any suite beside the review round.
+The container goes once the checks and the suite are over, though the round goes on, and when the card is stopped, closed or submitted again, or the candidate is made anew.
+When neither checks nor a suite need to run, no verification container is made.
 
-Each result names that commit, the ID of the image the container was made from and the command, in the card's room and in the journal.
+Results name the commit, the image's ID and the command, in the card's room and in the journal, and say that they come from "its verification container".
 Checks passes must still match the commit, command kind and text, legacy folder and image.
 A suite pass counts again only for the same tree, command and image.
 Plain checks fail on any ordinary non-zero exit (including silent runs, 134 and 139) and hold behind a red ask on launch failures, signals, exits 126, 127, 129, 130, 131, 137, 143 and `infra_exits`.
 Legacy table checks that write no valid report also hold behind a red ask with the command's last lines, as do settings that no container can run them under any more.
-A container made before plain checks were added runs an older `mork` binary that refuses a plain checks order, so replace that container before switching its project to a plain command.
-`resume` tries again: they are never skipped and never run on the host.
-When an install or suite fails during verification in the builder's container, Mork copies its whole log to `.git/mork/suite-logs/<job>.out` in that clone.
-The window shows no live counts for it.
+A container that Docker lost or couldn't make, and a run cut short, as when the machine goes down, hold the card behind a red ask too.
+`resume` runs the same commit again in a new container: a run is never skipped and never falls back to the host.
+New files that a run leaves beside the tracked ones are no fault.
 
+**A full card's runs.**
+They and the builder's turns don't wait for each other, and nothing in the builder's clone reaches them.
+A failed install, checks or suite goes back to the builder, together with a review round that failed meanwhile.
+Its whole log is put in the card's `work/` folder, so that the builder's next turn finds it at `/run/mork/inputs/suite-logs/<job>.out`, the path the request names, within that copy's limits.
+A run that moves the commit or changes a tracked file counts for nothing and goes back to the builder the same way, with the commit or the first paths named: the project's commands may write only to paths that the commit doesn't hold.
 Mork never merges a newer base into such a card before it is published: its builder gets a join, and the new commit is checked and tested from the start.
-A container lost during a run raises its seat's red ask alone.
-`resume` makes the container, the clone and the install again, and then runs again what was lost.
-A run cut short otherwise, as when the machine goes down, isn't tried again by itself: a red ask says why, and `resume` runs it again.
+These runs catch mistakes, not malice: a commit can change what the project's commands do.
 
-These runs catch mistakes, not malice: a builder can change a tool or fake a result in its own container.
-A process that a suite leaves in a process group of its own goes on after it.
-
-**A hosted full card's own candidates.**
 On Bitbucket and GitHub a full card is published, waits for its merge and merges as the `pull-requests` skill says.
-Mork makes two kinds of commit itself, which its builder's clone never had: the approved head merged with a base that moved, and the PR's pushed head merged with a builder's head that lacks it, as after somebody else's push that the operator acknowledged.
-Each is checked and tested in a verification container `<card>/verify` made for it alone, by the rules of "A standalone review's verification" below: no seat, login or forge token, a clone at that commit with `origin/<base>` beside it, and the same red asks and `resume`.
-The builder's container has no part in it, and its turns go on meanwhile.
-When the approved head passes there, nothing is pushed and the approval stands; when the pushed head's merge passes, with its review round, it is published to the same PR and waits for the operator as any new head does.
-A failure goes back to the builder.
-A failed install's or suite's whole log is put in the card's `work/` folder, so that the builder's next turn finds it at `/run/mork/inputs/suite-logs/<job>.out`, within that copy's limits.
+There Mork makes two kinds of commit itself, which its builder's clone never had: the approved head merged with a base that moved, and the PR's pushed head merged with a builder's head that lacks it, as after somebody else's push that the operator acknowledged.
+When the approved head passes, nothing is pushed and the approval stands; when the pushed head's merge passes, with its review round, it is published to the same PR and waits for the operator as any new head does.
 
 **A standalone review's verification.**
-Its candidate, the branch or PR with its destination merged in, is made as "Merge candidates" above says.
-Mork then makes another container for it from the project's image, with a clone at that commit on the branch and `origin/<base>` (or `origin/<dest>` for a PR into another branch) beside it.
-No seat, login or turn is ever in it, nothing of the host's checkouts and clones is mounted there, and what a process in it asks of Mork is refused.
-Mork runs the configured install and checks there, then the install and any suite beside the review round.
 A PR review's checks alone take no slot.
 For a PR review, Mork reads open findings' threads from the forge on the host before each round, after the foreman's clone is made.
-What they leave beside the tracked files is no fault, and a failed install's or suite's whole log stays in its job's folder on the host.
-When a live full card of ours holds the reviewed PR, the log is also copied for its builder to the card's `work/` folder, as a hosted full card's own is.
-The container goes once the checks and the suite are over, though the round goes on, and when the review is stopped, closed or asked again, or the candidate is made anew.
-When neither checks nor a suite need to run, no verification container is made.
-
-Results name the commit, the image's ID and the command, and say that they come from "its verification container".
-A suite's pass is remembered for its tree, command and image; the checks run for every candidate.
-A run that moves the commit or changes a tracked file, checks that can't be trusted, a container that Docker lost or couldn't make, and a run cut short hold the review behind a red ask.
-`resume` runs it again in a new container at the same commit, never on the host.
+A failed install's or suite's whole log stays in its job's folder on the host.
+When a live full card of ours holds the reviewed PR, the log is also copied for its builder to the card's `work/` folder, as a full card's own is.
+A run that moves the commit or changes a tracked file holds the review behind a red ask, and `resume` runs it again.
 
 A new commit or `review.branch` during a live review keeps the seats and their containers, and the new candidate gets a verification container of its own.
 When a branch review ends, its seat containers go; a later review keeps its seats, their open findings and scripts, and starts new sessions in new containers.
@@ -983,7 +970,7 @@ Example: the newest rows, `mork ctl history.journal ex-550 40`; around an event,
 
 The live cards, one line each; job records only when requested, the live ones by default.
 
-Answers `{"status": {"lines": ["ex-550  brief  yellow  asks 1  Its title"], "revision": n}}`; a run that carries cards names them at its line's end (`  carries ex-551 ex-552`).
+Answers `{"status": {"lines": ["ex-550  brief  yellow  asks 1  Its title"], "revision": n}}`; a card being verified says what runs after its stage (`merging (checks)`, `merging (review and suite)`, `merging (suite)` or `merging (review)`), and a run that carries cards names them at its line's end (`  carries ex-551 ex-552`).
 On the operator socket, `status.web` also gives `{"port": <bound port>}` when the bridge can serve the dashboard, or `{"unavailable": "<reason>"}`.
 With `--jobs` (JSON: `{"status":{"jobs":true}}`), also includes `jobs`: a list of `{"id", "kind", "settled", "settled_ms", "outcome"}` records for the jobs not yet settled.
 `outcome` is `applied`, `failed`, `cut` or `stopped` for a settled job, or `null` when no settlement is recorded.
@@ -1538,7 +1525,7 @@ A plain completion or a reviewer's verdict with `ask` false, reaching its parent
 A retry or correction keeps them.
 A report reaching a parent held by a `cut` ask leaves it held.
 Resuming the parent restores a wake that a stop dropped or a held cut kept, after the replay if one is owed.
-A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before the checks run in its clone.
+A submitted head lacking the newest base tip the engine has seen gets a join request, the tip imported first, before its checks run.
 Each researcher has a private scratch clone at `$MORK_CLONE` in its container.
 A review card's reviewer (`pr-ex-12/reviewer-1`) is one of its blind reviewers, one per topic, with its topic in the first task in its DM.
 Its `review-pass` or `review-fail` reaches the foreman's next turn with the finding folders.
@@ -1687,17 +1674,17 @@ Example: `mork ctl brief ex-120 'The fix belongs in the parser, not the view.'`,
 ### merge
 
 Says where a card stands in verification or in its project's merge queue.
-For a card still at `ready` whose head passed checks, it starts verification.
+For a card still at `ready` with a submitted head, it starts verification.
 A landed card answers `landed`.
 An unknown card is refused.
 
 Only the operator may, on both kinds of project.
-A full card starts verification automatically when its head's checks pass or when none are configured.
-The review round runs alongside the whole suite when one is configured, then the card enters its project's merge queue at the back.
+A full card starts verification automatically when it submits a commit.
+Its checks run first, if any are configured, then the review round runs alongside the whole suite when one is configured, then the card enters its project's merge queue at the back.
 Only the front lands, as the `joins-and-the-train` skill says.
 On a repository with PRs its project’s forge merge setting applies, as the `pull-requests` skill says.
-Answers `{"merge": {"card", "landing", "ahead"}}`: its step (`none`; `queued`, `fetch`, `prepare` and `test` while it is being verified, `review` while its suite ended and its round runs; `passed`, verified and in the queue; `merge` landing; `published`, `approval` and `hand-merged` for its PR) and the cards of the merge queue before it, all of them while it is still being verified.
-Refused when it has no head that passed its checks, isn't ready, or (buzz) from anyone but the operator.
+Answers `{"merge": {"card", "landing", "ahead"}}`: its step (`none`; `queued`, `fetch`, `prepare` and `test` while it is being verified, its checks included, `review` while its suite ended and its round runs; `passed`, verified and in the queue; `merge` landing; `published`, `approval` and `hand-merged` for its PR) and the cards of the merge queue before it, all of them while it is still being verified.
+Refused when it has no submitted head, isn't ready, or (buzz) from anyone but the operator.
 
 Example: `mork ctl merge ex-120`
 
@@ -1736,7 +1723,7 @@ Each live seat whose open `blocked` ask closes wakes for a turn when none is alr
 The card's failed job runs again.
 Only `resume` retries a held verification or merge queue run.
 An agent with news it hasn't read is woken for it, once any turn run again has ended.
-A card at Checks runs its checks once, on its newest head, when none is running, owed or waiting: untrusted ones, and those its stop ended or kept from starting, after its failed job when that saves a head or installs what they need.
+A card stopped during its verification is verified again from the start, on its newest head.
 Only `resume` lifts a red `cut` ask's hold: a message never does, and the news that waited is read once, after the turn run again or in the fresh turn that takes its place.
 Resuming one agent closes that agent's `cut` and `error` asks, and no other agent's.
 While its container is gone from Docker and can't be replaced yet, its `error` asks stay open.
@@ -1890,7 +1877,7 @@ Report and review cards serve none.
 The command runs in the builder's container, in its clone at `/work/<project>`, and never on the host.
 It gets the container's own environment with `MORK_PORT`, `MORK_CARD` and `MORK_PROJECT`, and may listen on the container's loopback alone.
 Mork opens the port on the host's `127.0.0.1` and passes its connections on as they are, WebSockets included, up to 128 at once.
-It takes no turn or slot, so it runs beside the builder's turns and Mork's checks in the same clone: have Git ignore what it writes, or their results count for nothing.
+It takes no turn or slot, so it runs beside the builder's turns in the same clone: have Git ignore what it writes, or the next `built` finds the clone unclean.
 Stopping it ends only what the command started.
 It is refused until the builder's container has its clone and its first install is done, when another program uses its port on the host, and while another command starts it; `stop` cancels that one.
 A start that takes over 60 seconds fails.
@@ -2518,7 +2505,7 @@ An unchanged value posts no update.
 
 Visual mode keeps a full card's outline and each deliverable's plan for the operator's own `approve`: their `approve-brief` asks are never given, and an `approve` of them from anyone else is refused.
 The tracked checkout is read-only before a plan's approve, as on any full card.
-Once its checks pass, or when none are configured, a visual card goes straight to `ready` and on to verification, then the merge queue or publication on a repository with PRs, like any other full card.
+Once submitted, a visual card goes straight to verification, then the merge queue or publication on a repository with PRs, like any other full card.
 Turning visual mode on at brief withdraws any outstanding approval offer and asks the builder, with “Visual approval is on”, to recap again; a recap from a turn that began before that request isn't offered.
 Turning it on during an approved build applies from the next plan, after a deliverable's rollover or on a return to brief.
 Turning visual mode off at brief changes who approves what waits.

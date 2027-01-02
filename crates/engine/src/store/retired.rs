@@ -145,7 +145,7 @@ pub(super) fn drop_host_work(tx: &Transaction<'_>) -> super::Result<usize> {
 
 // Owed work is stored under its own JSON: a field that is gone would leave a key no build makes, so the work would never
 // be removed and would run again at every start.
-fn owe_under_new_keys(tx: &Transaction<'_>) -> super::Result<usize> {
+pub(super) fn owe_under_new_keys(tx: &Transaction<'_>) -> super::Result<usize> {
     let mut stmt = tx.prepare("SELECT id, data FROM entities WHERE kind = 'owed-work'")?;
     let owed =
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()?;

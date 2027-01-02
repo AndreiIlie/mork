@@ -4,11 +4,12 @@ use super::*;
 fn only_passing_checks_on_the_submitted_commit_allow_landing_or_publication() {
     for mut e in [Engine::local(), Engine::hosted(MergeMode::Approval)] {
         e.submit(CARD, HEAD, BASE);
-        assert!(e.records("merge.queued").next().is_none());
         assert!(e.landings().is_empty());
-        e.check(CARD, HEAD, 1);
-        assert!(!e.pending().any(|a| matches!(a.what, ActionWhat::Fetch { .. })));
+        e.checked(CARD, (HEAD, HEAD), BASE, 1);
+        assert!(!e.state.owed_work.values().any(|w| matches!(w, Purpose::SeatClone { .. })));
         assert!(e.landings().is_empty());
+        e.import(BASE);
+        assert!(only(e.requests()).contains("checks"));
         e.verify(CARD, "fixed", BASE);
         assert!(e.landings().is_empty());
         e.review(CARD, "fixed", None);
@@ -63,7 +64,6 @@ fn declining_every_finding_covers_only_the_reviewed_head_base_and_contents() {
         // A merge onto an outside push can change the candidate's files with the submitted head and base unchanged.
         e.state.cards.get_mut(CARD).unwrap().pushed = Some("outside".into());
         e.submit_file(CARD, head, base, HEAD);
-        e.check(CARD, head, 0);
         e.fetch(base);
         assert!(matches!(e.work(CARD), Purpose::Candidate { pushed:Some(p), .. } if p == "outside"));
         e.answer(
@@ -159,26 +159,23 @@ fn a_suite_failure_returns_once_with_any_findings_after_both_finish() {
 }
 
 #[test]
-fn a_late_check_on_an_older_commit_neither_passes_nor_fails_the_new_submission() {
+fn a_late_run_on_an_older_commit_neither_passes_nor_fails_the_new_submission() {
     for exit in [0, 1] {
         let mut e = Engine::local();
         e.submit(CARD, "new", BASE);
-        let old = e.record(Purpose::Check { card: CARD.into(), head: HEAD.into(), fork: BASE.into() });
-        e.finish(old, checks(HEAD, IMAGE, exit), vec![]);
+        let (card, commit, on) = (CARD.into(), HEAD.into(), BASE.into());
+        let old = e.record(Purpose::TrainRun { card, commit, on, clone: 0, checks: true, test: None });
+        e.finish(old, run(HEAD, HEAD, IMAGE, exit, true), vec![]);
         assert!(e.records("checks.result").next().is_none());
-        assert!(e.records("merge.queued").next().is_none());
         assert!(e.requests().next().is_none());
-        e.check(CARD, "new", 0);
-        e.fetch(BASE);
-        assert!(matches!(e.work(CARD), Purpose::Candidate {head, ..} if head == "new"));
+        e.checked(CARD, ("new", "new"), BASE, 0);
+        assert_eq!(only(e.records("checks.result"))["head"], "new");
     }
 }
 
 fn interrupt(e: &mut Engine, card: &str, cut: bool) {
     if cut {
         e.cut(card);
-    } else if card == CARD {
-        e.check(card, HEAD, 127);
     } else if matches!(e.work(card), Purpose::TrainRun { checks: true, .. }) {
         e.candidate_checks(card, HEAD, HEAD, IMAGE, 127);
     } else {
@@ -191,16 +188,15 @@ fn interrupted_and_untrusted_runs_need_a_fresh_pass_and_hold_candidates_for_resu
     for cut in [true, false] {
         let mut e = Engine::local();
         e.submit(CARD, HEAD, BASE);
-        interrupt(&mut e, CARD, cut);
-        if !cut {
-            e.held(CARD, AskKind::Checks);
-        }
-        assert!(e.records("merge.queued").next().is_none());
-        e.resume(CARD);
-        assert!(e.records("merge.queued").next().is_none());
-        e.check(CARD, HEAD, 0);
         e.fetch(BASE);
-        assert!(matches!(e.work(CARD), Purpose::Candidate {head, ..} if head == HEAD));
+        e.candidate(CARD, HEAD, BASE, HEAD, HEAD);
+        interrupt(&mut e, CARD, cut);
+        e.held(CARD, if cut { AskKind::Cut } else { AskKind::Checks });
+        assert!(e.requests().next().is_none());
+        e.resume(CARD);
+        e.candidate_checks(CARD, HEAD, HEAD, IMAGE, 0);
+        e.review(CARD, HEAD, None);
+        e.expect_move(CARD, BASE, HEAD);
 
         let mut e = Engine::pr_candidate();
         interrupt(&mut e, PR, cut);

@@ -120,7 +120,4 @@ pub struct Candidate {
     /// Post-suite checks recheck of a standalone container review: passing checks skip asking another round.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recheck: bool,
-    /// Its runs are made in a verification container: a full container card's commit that its builder's clone never had.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub apart: bool,
 }

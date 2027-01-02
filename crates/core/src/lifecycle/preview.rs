@@ -6,7 +6,7 @@ use mork_types::card::{Card, Mode, Stage};
 use mork_types::config::Config;
 use mork_types::container::{Container, Phase};
 use mork_types::reply::Role;
-use mork_types::state::{Agent, Job, Sender, Settlement};
+use mork_types::state::{Agent, Job, Sender};
 use mork_types::work::Purpose;
 use serde_json::json;
 
@@ -56,7 +56,7 @@ pub fn wanted<'a>(state: &State, config: &'a Config) -> Vec<(CardId, &'a str, u1
 
 /// The builder's container, once its card's preview can run there: its clone was made and installed, and nothing is
 /// owed to make it whole.
-pub fn place<'a>(state: &'a State, card: &Card, config: &Config) -> Result<&'a Container, String> {
+pub fn place<'a>(state: &'a State, card: &Card) -> Result<&'a Container, String> {
     let key = clones::builder(&card.id);
     let c = state.agents.get(&key).and_then(|a| of_seat(state, a)).filter(|c| c.phase != Phase::Gone);
     let c = c.ok_or_else(|| format!("{key} has no container to serve a preview from"))?;
@@ -69,34 +69,10 @@ pub fn place<'a>(state: &'a State, card: &Card, config: &Config) -> Result<&'a C
         || c.stands.is_none()
         || state.owed_work.values().any(makes)
         || state.jobs.values().any(runs)
-        || waits_for_run(state, card, config, &c.name)
     {
         return Err(format!("{key}'s container has no clone ready to serve a preview from yet"));
     }
     Ok(c)
-}
-
-// A replacement clone skips its own `Install` while a candidate's run waits to install there first (`clones::made`).
-fn waits_for_run(state: &State, card: &Card, config: &Config, container: &str) -> bool {
-    let train = |w: &Purpose| clones::installs_in_clone(card, config, w);
-    let waits = state.owed_work.values().any(train)
-        || state.jobs.values().any(|j| j.settled.is_none() && j.purpose.as_ref().is_some_and(train))
-        || card.failed_job.as_ref().is_some_and(train);
-    if !waits {
-        return false;
-    }
-    let in_this = |j: &Job| j.spec.container.as_ref().is_some_and(|x| x.name == container);
-    let cloned = |j: &Job| {
-        in_this(j)
-            && j.settled == Some(Settlement::Applied)
-            && matches!(&j.purpose, Some(Purpose::SeatClone { at, .. }) if card.head.as_ref() == Some(at))
-    };
-    let installed = |j: &Job| {
-        let install = matches!(j.purpose, Some(Purpose::Install { .. }));
-        let ran = j.purpose.as_ref().is_some_and(train) && card.failed_job.as_ref() != j.purpose.as_ref();
-        in_this(j) && j.settled == Some(Settlement::Applied) && (install || ran)
-    };
-    state.jobs.values().any(cloned) && !state.jobs.values().any(installed)
 }
 
 /// A card's preview link: its own host name, so its login cookie is its own (fac-222).
@@ -118,7 +94,7 @@ fn servable<'a>(state: &'a State, card: &str, config: &Config, demo: bool, stop:
         return Err(format!("{card} is at brief: nothing is built yet to demo"));
     }
     if !stop {
-        place(state, c, config)?;
+        place(state, c)?;
     }
     Ok(c)
 }

@@ -9,6 +9,7 @@ mod queue;
 mod quota;
 mod rooms;
 mod stops;
+mod verification;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -237,11 +238,7 @@ impl Engine {
 
     fn record(&mut self, work: Purpose) -> JobId {
         let card = work.card().unwrap();
-        let kind = if matches!(work, Purpose::Check { .. } | Purpose::TrainRun { .. }) {
-            JobKind::Check
-        } else {
-            JobKind::Bundle
-        };
+        let kind = if matches!(work, Purpose::TrainRun { .. }) { JobKind::Check } else { JobKind::Bundle };
         let job = self.job(&format!("{card}/work"), kind, Some(work));
         let id = job.id.clone();
         self.send(Event::JobRecorded { job });
@@ -388,9 +385,11 @@ impl Engine {
         self.answer(CARD, json!({"branch":CARD, "head":head, "clean":true, "dirty":[], "bundle":true}));
     }
 
-    fn check(&mut self, card: &str, head: &str, exit: i32) {
-        assert!(matches!(self.work(card), Purpose::Check { head:h, .. } if h == head));
-        self.answer(card, checks(head, IMAGE, exit));
+    // The submitted head's candidate on `base`, which is the head itself, and its checks.
+    fn checked(&mut self, card: &str, (head, tree): (&str, &str), base: &str, exit: i32) {
+        self.fetch(base);
+        self.candidate(card, head, base, head, tree);
+        self.candidate_checks(card, head, tree, IMAGE, exit);
     }
 
     fn candidate(&mut self, card: &str, head: &str, base: &str, commit: &str, tree: &str) {
@@ -407,9 +406,7 @@ impl Engine {
 
     fn verify_file(&mut self, card: &str, head: &str, base: &str, file: &str) {
         self.submit_file(card, head, base, file);
-        self.check(card, head, 0);
-        self.fetch(base);
-        self.candidate(card, head, base, head, file);
+        self.checked(card, (head, file), base, 0);
     }
 
     fn suite(&mut self, card: &str, commit: &str, tree: &str, image: &str, exit: i32) {

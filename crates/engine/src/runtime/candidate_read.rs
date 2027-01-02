@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mork_core::container::verify;
 use mork_core::decide::JobEnd;
-use mork_core::queue::order::candidate;
 use mork_types::review::DiffSize;
 use mork_types::state::Job;
 use mork_types::work::{Made, Purpose};
@@ -63,18 +61,18 @@ impl Worktree {
         paths: &BTreeSet<String>,
         before: Option<&(Sha, Sha)>,
     ) -> Result<JobEnd, String> {
-        let Purpose::Candidate { head, retry, .. } = purpose else { return Err("not a candidate".into()) };
-        let made = received(&io.join(RESULT), io, false)?;
+        if !matches!(purpose, Purpose::Candidate { .. }) {
+            return Err("not a candidate".into());
+        }
+        let made = received(&io.join(RESULT), io)?;
         let mut m: Made = serde_json::from_value(made).map_err(|e| format!("what it made: {e}"))?;
-        if !m.conflicts.is_empty() || (retry.is_some() && m.commit.as_ref() != Some(head)) {
+        if !m.conflicts.is_empty() {
             return Ok(finished(serde_json::to_value(m).map_err(|e| e.to_string())?));
         }
         let mir = mirror::ensure(&self.home, &self.card.project)?;
         self.import_apart(&m, &mir, purpose, &io.join(OUT))?;
-        if retry.is_none() {
-            self.read_contents(&mut m, &mir, purpose, paths, before)?;
-        }
-        m.image = self.image(&m)?;
+        self.read_contents(&mut m, &mir, purpose, paths, before)?;
+        m.image = self.image()?;
         let end = finished(serde_json::to_value(m).map_err(|e| e.to_string())?);
         // All of it is in the job's `io/` under its own names now.
         let _ = std::fs::File::create(io.join(RESULT));
@@ -107,14 +105,10 @@ impl Worktree {
     }
 
     // The image that a verification container would run the candidate's commands in, if it has any to run.
-    fn image(&self, m: &Made) -> Result<Option<String>, String> {
+    fn image(&self) -> Result<Option<String>, String> {
         let p = &self.project;
         let runs = p.active_checks().is_some() || !p.test.trim().is_empty();
-        let apart = candidate(&self.card).is_some_and(|k| verify::takes(&self.card, k, m));
-        if !runs || !(apart || verify::serves(&self.card)) {
-            return Ok(None);
-        }
-        super::containers::image_id(&p.container.image).map(Some)
+        runs.then(|| super::containers::image_id(&p.container.image)).transpose()
     }
 
     fn read_contents(

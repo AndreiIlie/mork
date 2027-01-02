@@ -109,7 +109,6 @@ pub(super) fn owner_of(purpose: &Purpose) -> AgentKey {
         Purpose::Bundle { card, .. } => (card.as_str().to_owned(), "bundle"),
         Purpose::SeatClone { agent, .. } => (agent.as_str().to_owned(), "clone"),
         Purpose::Opening { card } => (card.as_str().to_owned(), "opening"),
-        Purpose::Check { card, .. } => (card.as_str().to_owned(), "check"),
         Purpose::Candidate { card, .. } => (card.as_str().to_owned(), "candidate"),
         Purpose::TrainRun { card, .. } => (card.as_str().to_owned(), "train"),
         Purpose::Build { .. } => ("mork".to_owned(), "build"),

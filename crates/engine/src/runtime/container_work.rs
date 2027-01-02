@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use mork_core::container::clones::{self, Work as Place};
 use mork_core::container::verify;
 use mork_core::decide::{Event, JobEnd};
+use mork_types::card::Mode;
 use mork_types::checks::Checks;
 use mork_types::job::{InContainer, JobKind};
 use mork_types::state::Job;
@@ -24,7 +25,7 @@ use crate::git::{import, mirror};
 use crate::jobs::container_candidate::{self, IMAGE_ENV};
 use crate::jobs::container_clone::{Beside, Fresh};
 use crate::jobs::container_work::{
-    HEADER_MOST, Header, Install, KEPT, LOG, LOG_MOST, ORDER, OUT, Order, REPORT, Read as Reading, Work, hand,
+    HEADER_MOST, Header, Install, KEPT, LOG, ORDER, OUT, Order, REPORT, Read as Reading, Work, hand,
 };
 use crate::jobs::docker_attach::owned::BINARY;
 use crate::jobs::docker_attach::rootless;
@@ -81,15 +82,14 @@ impl Engine {
         };
         let image = self.state.containers.get(&within.name).and_then(|c| c.image_id.clone()).unwrap_or_default();
         // Only the words of failed checks are masked by them.
-        let checks = matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { .. });
-        let secrets = if checks { self.settings_secrets() } else { Default::default() };
+        let run = matches!(purpose, Purpose::TrainRun { .. });
+        let secrets = if run { self.settings_secrets() } else { Default::default() };
         // A finding the operator resolved is no longer to be raised by the round (fac-298).
         let resolved = match purpose {
             Purpose::SeatClone { card, round: Some(_), .. } => self.operator_resolved(card),
             _ => Vec::new(),
         };
-        let verify = verify::does(&work.card, purpose) && matches!(purpose, Purpose::TrainRun { .. });
-        let logs = if verify { self.log_places(&work.card) } else { Vec::new() };
+        let logs = if run { self.log_places(&work.card) } else { Vec::new() };
         let by = Judge { job: job.id.to_string(), image, secrets, checks: job.checks_by.clone(), resolved, logs };
         let handed = Folder::of(&self.opts.home, &within.name).map(|f| f.work().join(job.id.as_str()));
         let lock = self.pipe.locks.of(&work.card.project);
@@ -97,8 +97,7 @@ impl Engine {
         let (job, purpose, out, io, tx) = (job.id.clone(), purpose.clone(), dir.out(), dir.io(), self.tx.clone());
         std::thread::spawn(move || {
             let _held = lock.lock();
-            let end =
-                received(&out, &io, verify).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
+            let end = received(&out, &io).and_then(|status| work.ended_in_container(&purpose, status, &io, &by));
             // The whole result is in the job's `io/` now: its files aren't kept twice.
             if end.is_ok() {
                 let _ = File::create(&out);
@@ -132,28 +131,27 @@ pub(super) fn apart(job: &mut Job, home: &Home, image: String) {
     spec.argv.extend([home.root().display().to_string(), job.id.to_string()]);
 }
 
-// The most a file that leaves a container may hold; none for a name nothing brings out.
-// A verification container goes with its run, so its install or suite log leaves whole.
-fn most(name: &str, verify: bool) -> Option<u64> {
+// The most a file that leaves a container may hold; none for a name nothing brings out. A run's container goes with it, so
+// its log leaves whole.
+fn most(name: &str) -> Option<u64> {
     match name {
         OUT => Some(import::MOST),
         KEPT => Some(KEPT_MOST),
         REPORT => Some(REPORT_MOST),
-        LOG if verify => Some(u64::MAX),
-        LOG => Some(LOG_MOST),
+        LOG => Some(u64::MAX),
         _ => None,
     }
 }
 
 // The work brings out one file, or a run's report and log.
-fn expected(files: &[(String, u64)], verify: bool) -> bool {
+fn expected(files: &[(String, u64)]) -> bool {
     let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
     let together = names.len() < 2 || names == [REPORT, LOG];
-    together && files.iter().all(|(name, len)| most(name, verify).is_some_and(|m| *len <= m))
+    together && files.iter().all(|(name, len)| most(name).is_some_and(|m| *len <= m))
 }
 
 /// Reads what the work brought out: its status, written to `io` beside the files it names.
-pub(super) fn received(out: &Path, io: &Path, verify: bool) -> Result<Value, String> {
+pub(super) fn received(out: &Path, io: &Path) -> Result<Value, String> {
     let words = |e: io::Error| format!("its result couldn't be read: {e}");
     let opened = File::open(out).map_err(words)?;
     // Emptied once it was read whole: a try before this one did.
@@ -166,7 +164,7 @@ pub(super) fn received(out: &Path, io: &Path, verify: bool) -> Result<Value, Str
     let mut line = Vec::new();
     from.by_ref().take(HEADER_MOST).read_until(b'\n', &mut line).map_err(words)?;
     let header: Header = serde_json::from_slice(&line).map_err(|e| format!("its result isn't valid: {e}"))?;
-    if !expected(&header.files, verify) {
+    if !expected(&header.files) {
         return Err("its result names a file that isn't expected, or one that is too large".into());
     }
     for (name, len) in &header.files {
@@ -198,7 +196,7 @@ impl Worktree {
             }
             Purpose::SeatClone { .. } => Ok(done()),
             Purpose::Install { .. } => status["changed"].as_str().map_or(Ok(done()), |words| Err(words.to_owned())),
-            Purpose::Check { .. } | Purpose::TrainRun { .. } => self.ran_in_container(purpose, &status, io, by),
+            Purpose::TrainRun { .. } => self.ran_in_container(purpose, &status, io, by),
             _ => Ok(finished(status)),
         }
     }
@@ -231,7 +229,7 @@ impl Worktree {
         let argv = vec![BINARY.to_owned(), "container-work".to_owned()];
         let kind = match purpose {
             Purpose::Install { .. } => JobKind::Install,
-            Purpose::Check { .. } | Purpose::TrainRun { .. } => JobKind::Check,
+            Purpose::TrainRun { .. } => JobKind::Check,
             _ => JobKind::Bundle,
         };
         let mut pl = plan(purpose, kind, argv, At::In(within.name.clone()));
@@ -265,37 +263,27 @@ impl Worktree {
                 let at = within.stands.as_ref().ok_or("the builder has no clone yet")?.to_string();
                 Work::Install(Install { command, branch, at })
             }
-            Purpose::Check { head, fork, .. } => Work::Run(self.run_order((head, false), Some(fork), None, None)?),
             Purpose::TrainRun { commit, on, checks, test, .. } => {
-                let base = checks.then_some(on);
-                let own = verify::does(&self.card, purpose);
-                let order = self.run_order((commit, own), base, self.project.install.clone(), test.clone())?;
-                if own { Work::Verify(order) } else { Work::Run(order) }
+                Work::Verify(self.run_order(commit, checks.then_some(on), test.clone())?)
             }
             _ => return Err("the work has no container".into()),
         };
         let order = Order { dir: clones::place(&self.card.project), work };
-        if matches!(purpose, Purpose::Check { .. } | Purpose::TrainRun { checks: true, .. }) {
+        if matches!(purpose, Purpose::TrainRun { checks: true, .. }) {
             pl.checks_by = self.project.active_checks().map(Checks::by);
         }
         pl.files.insert(ORDER.into(), serde_json::to_string(&order).map_err(|e| e.to_string())?);
         Ok(pl)
     }
 
-    // `own`, the clone is the run's alone; `base`, for the checks to run against it.
-    fn run_order(
-        &self,
-        (expect, own): (&Sha, bool),
-        base: Option<&Sha>,
-        install: Option<String>,
-        test: Option<String>,
-    ) -> Result<RunOrder, String> {
+    // `base`, for the checks to run against it.
+    fn run_order(&self, expect: &Sha, base: Option<&Sha>, test: Option<String>) -> Result<RunOrder, String> {
         let checks = base.map(|base| {
             let k = self.project.active_checks().ok_or("the project has no checks any more")?;
-            Ok::<_, String>(FinalChecks::of(k, base.as_str(), own))
+            Ok::<_, String>(FinalChecks::of(k, base.as_str(), self.card.mode == Mode::Full))
         });
         let (expect, checks) = (expect.to_string(), checks.transpose()?);
-        Ok(RunOrder::Final { expect, install, checks, test })
+        Ok(RunOrder::Final { expect, install: self.project.install.clone(), checks, test })
     }
 
     fn seat_clone(

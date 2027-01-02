@@ -10,17 +10,23 @@ use mork_types::config::Checks;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::container_work::{changed, settled};
-use super::work::{BundleIn, Order, WorkError, dirty_paths, io_err, sh, write};
+use super::container_work::{LOG, REPORT};
+use super::work::{BundleIn, Order, WorkError, dirty_paths, io_err, write};
 
-/// A final run's checks. A plain command shares no field with the older form, so a binary that knows only that one, as a
-/// container kept since then may hold, refuses the order and never runs the command with arguments added.
+/// A final run's checks. `disposable` is set when the clone is the run's own: what the command leaves there is removed.
+// A plain command has no `command` of the older form, so a binary that knows only that one, as a container kept since
+// then may hold, refuses the order and never runs the command with arguments added.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum FinalChecks {
     /// Run with `--base` and `--json`, for its report.
-    Legacy { command: String, base: String },
-    /// Run exactly as written. `disposable`: the clone is the run's own, and what the command leaves there is removed.
+    Legacy {
+        command: String,
+        base: String,
+        #[serde(default)]
+        disposable: bool,
+    },
+    /// Run exactly as written, always in a disposable clone; the field stays for a container whose binary reads it.
     Plain { plain: String, disposable: bool },
 }
 
@@ -31,10 +37,13 @@ impl FinalChecks {
         }
     }
 
+    /// The project's checks against `base`. `disposable` is the older form's: a standalone review reads what it left.
     pub fn of(checks: &Checks, base: &str, disposable: bool) -> Self {
         match checks {
-            Checks::Plain(command) => Self::Plain { plain: command.clone(), disposable },
-            Checks::Legacy { command, .. } => Self::Legacy { command: command.clone(), base: base.to_owned() },
+            Checks::Plain(command) => Self::Plain { plain: command.clone(), disposable: true },
+            Checks::Legacy { command, .. } => {
+                Self::Legacy { command: command.clone(), base: base.to_owned(), disposable }
+            }
         }
     }
 }
@@ -130,46 +139,43 @@ pub fn candidate(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> 
 }
 
 fn checkout(dir: &Path) -> Result<Value, WorkError> {
-    let tracked = porcelain(dir, "--untracked-files=no")?.is_empty();
-    let dirty = porcelain(dir, "--untracked-files=all")?;
+    let changed = porcelain(dir, "--untracked-files=no")?;
+    let clean = porcelain(dir, "--untracked-files=all")?.is_empty();
     let tree = git(dir, &["rev-parse", "HEAD^{tree}"]).ok();
-    let named: Vec<&String> = dirty.iter().take(20).collect();
-    Ok(json!({"head": head(dir), "tree": tree, "tracked_clean": tracked, "clean": dirty.is_empty(), "dirty": named}))
+    let named: Vec<&String> = changed.iter().take(20).collect();
+    Ok(json!({"head": head(dir), "tree": tree, "tracked_clean": changed.is_empty(), "clean": clean, "changed": named}))
 }
 
-// Its whole output goes to `io/suite.out`; the result keeps its tail, as a review card's suite's.
-fn suite(dir: &Path, io: &Path, test: &str) -> Result<(Option<i32>, String), WorkError> {
-    logged(dir, io, "suite.out", test).map(|(status, tail)| (status.code(), tail))
-}
-
-// Exactly the command, its whole output in `log` under `io`: how it ended, and the output's tail.
-fn logged(dir: &Path, io: &Path, log: &'static str, command: &str) -> Result<(ExitStatus, String), WorkError> {
-    let path = io.join(log);
-    // Made anew, never the install's truncated: the engine reads the suite's as it grows (fac-697).
+// Exactly the script, `$@` its arguments, its whole output in the run's log under `io`: how it ended, and the output's
+// tail.
+fn logged(dir: &Path, io: &Path, script: &str, args: &[&str]) -> Result<(ExitStatus, String), WorkError> {
+    let path = io.join(LOG);
+    // Made anew, never an earlier command's truncated: the engine reads the suite's as it grows (fac-697).
     match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io_err(log)(e)),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io_err(LOG)(e)),
         _ => {}
     }
-    let out = std::fs::File::create(&path).map_err(io_err(log))?;
-    let err = out.try_clone().map_err(io_err(log))?;
+    let out = std::fs::File::create(&path).map_err(io_err(LOG))?;
+    let err = out.try_clone().map_err(io_err(LOG))?;
     let status = Command::new("sh")
-        .args(["-c", command])
+        .args(["-c", script, "sh"])
+        .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err)
         .status()
         .map_err(io_err("sh"))?;
-    Ok((status, tail(io, log)))
+    Ok((status, tail(io)))
 }
 
 // The most of the output's end the tail is read from: the whole of a noisy run is never held (fac-970).
 const TAIL_WINDOW: u64 = 256 * 1024;
 
-// The last 60 lines of `log` under `io`, the first of them cut where the window starts inside it.
-fn tail(io: &Path, log: &str) -> String {
+// The last 60 lines of the run's log under `io`, the first of them cut where the window starts inside it.
+fn tail(io: &Path) -> String {
     let read = || -> std::io::Result<Vec<u8>> {
-        let mut file = crate::files::regular_file_beneath(io, Path::new(log))?;
+        let mut file = crate::files::regular_file_beneath(io, Path::new(LOG))?;
         let start = file.metadata()?.len().saturating_sub(TAIL_WINDOW);
         file.seek(SeekFrom::Start(start))?;
         let mut bytes = Vec::new();
@@ -182,41 +188,28 @@ fn tail(io: &Path, log: &str) -> String {
     tail.into_iter().rev().collect::<Vec<_>>().join("\n")
 }
 
-// The install's failure, if it failed. In a `kept` clone, one that a seat goes on with, it fails too when it changes what
-// Git doesn't ignore.
-fn install_failure(dir: &Path, io: &Path, install: &str, kept: bool) -> Result<Option<Value>, WorkError> {
-    if !kept {
-        let (code, words) = suite(dir, io, install)?;
-        return Ok((code != Some(0)).then(|| json!({"exit": code, "output": words})));
-    }
-    let before = settled(dir)?;
-    let (code, words) = suite(dir, io, install)?;
-    let changed = changed(&before, &settled(dir)?);
-    let failed = code != Some(0) || changed.is_some();
-    Ok(failed.then(|| json!({"exit": code, "output": words, "changed": changed, "command": install})))
+fn install_failure(dir: &Path, io: &Path, install: &str) -> Result<Option<Value>, WorkError> {
+    let (status, output) = logged(dir, io, install, &[])?;
+    Ok((!status.success()).then(|| json!({"exit": status.code(), "output": output})))
 }
 
 fn run_checks(dir: &Path, io: &Path, checks: &FinalChecks) -> Result<Checked, WorkError> {
-    match checks {
-        FinalChecks::Legacy { command, base } => {
-            let json_out = io.join("final-checks.json").display().to_string();
-            let (code, output) = sh(dir, command, &["--base", base, "--json", &json_out]);
-            Ok(Checked { ran: true, exit: Some(code), signal: None, output })
+    let ((status, output), disposable) = match checks {
+        FinalChecks::Legacy { command, base, disposable } => {
+            let report = io.join(REPORT).display().to_string();
+            (logged(dir, io, &format!("{command} \"$@\""), &["--base", base, "--json", &report])?, *disposable)
         }
-        FinalChecks::Plain { plain, disposable } => {
-            let (status, output) = logged(dir, io, "checks.out", plain)?;
-            // The suite that may follow in this clone runs only on a clean one.
-            if *disposable {
-                git(dir, &["clean", "-q", "-ffd"])?;
-            }
-            Ok(Checked { ran: true, exit: status.code(), signal: status.signal(), output })
-        }
+        FinalChecks::Plain { plain, disposable } => (logged(dir, io, plain, &[])?, *disposable),
+    };
+    // The suite that may follow in this clone runs only on a clean one.
+    if disposable {
+        git(dir, &["clean", "-q", "-ffd"])?;
     }
+    Ok(Checked { ran: true, exit: status.code(), signal: status.signal(), output })
 }
 
-/// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after. `kept`
-/// says that its clone is a container's builder's own.
-pub(super) fn final_run(dir: &Path, io: &Path, order: &Order, kept: bool) -> Result<(), WorkError> {
+/// Runs the install, checks and suite only on the expected clean candidate, recording its state before and after.
+pub(super) fn final_run(dir: &Path, io: &Path, order: &Order) -> Result<(), WorkError> {
     let Order::Final { expect, install, checks, test } = order else {
         return Err(WorkError::Order("not a train's run".into()));
     };
@@ -225,7 +218,7 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order, kept: bool) -> Res
     let (mut checked, mut ran, mut exit, mut output) = (Checked::default(), false, None, String::new());
     // The project's install first, in a clone just made: its failure is told as its own, no suite having run.
     if let Some(i) = install.as_deref().filter(|_| ready)
-        && let Some(failure) = install_failure(dir, io, i, kept)?
+        && let Some(failure) = install_failure(dir, io, i)?
     {
         let j = json!({"before": before, "after": checkout(dir)?, "checks_exit": null, "ran": false,
                        "exit": null, "output": "", "install": failure});
@@ -236,8 +229,8 @@ pub(super) fn final_run(dir: &Path, io: &Path, order: &Order, kept: bool) -> Res
             checked = run_checks(dir, io, k)?;
         }
         if let Some(t) = test {
-            (exit, output) = suite(dir, io, t)?;
-            ran = true;
+            let (status, tail) = logged(dir, io, t, &[])?;
+            (ran, exit, output) = (true, status.code(), tail);
         }
     }
     let after = checkout(dir)?;

@@ -44,6 +44,5 @@ After the last `built` Mork runs the configured gates itself.
 With checks configured it scans committed history and the final diff for known secrets.
 Plain checks run as written via `sh -c`.
 Legacy table checks take `--base` and `--json` and must write a valid report.
-A builder's clone must stay clean, new files included.
-A commit Mork made on the PR's head runs in a separate verification container.
+They run in a verification container, in a clean clone of the commit: only what is committed counts, and a run that changes a tracked file fails.
 The `joins-and-the-train` skill explains the order, slots and reuse of passes.
