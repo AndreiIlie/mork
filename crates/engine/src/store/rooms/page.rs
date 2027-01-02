@@ -89,7 +89,7 @@ impl Side {
     }
 }
 
-/// Where a page lies: `pivot`, and how many rows on each side of it.
+// Where a page lies: `pivot`, and how many rows on each side of it.
 struct Cut {
     pivot: i64,
     before: u64,

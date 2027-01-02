@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::{Result, Store, schema};
 
-/// The most requests of unknown outcome one take lists.
+// The most requests of unknown outcome one take lists.
 const UNKNOWN: i64 = 100;
 
 impl Store {

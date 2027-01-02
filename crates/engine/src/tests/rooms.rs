@@ -20,7 +20,7 @@ struct World {
     config: Config,
     masks: Secrets,
     now: i64,
-    /// What the PA's stand-in started.
+    // What the PA's stand-in started.
     started: Vec<String>,
 }
 
@@ -68,7 +68,7 @@ impl World {
         self.ask(&orch("app"), cmd).unwrap()
     }
 
-    /// The stand-in starts a request only on the answer that hands it over.
+    // The stand-in starts a request only on the answer that hands it over.
     fn take(&mut self, request: &str) -> Result<Value, ErrorBody> {
         let taken = self.ask(&orch("app"), json!({"room.take": {"room": "r", "request": request}}))?;
         self.started.push(request.to_owned());
